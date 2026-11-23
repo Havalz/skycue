@@ -1,12 +1,18 @@
-// AudioCues (spec v1, sections 3 and 9).
+// AudioCues (spec v1, sections 3 and 9, P2 and P3).
 //
-// P2 has one cue: the soft UI tick on every console press, in low-latency
-// playback mode (Specs defaults every AudioComponent to LowPower, which adds
-// latency; button feedback needs LowLatency, and it is settable only from
-// script). A small pool lets fast repeated presses overlap instead of cutting
-// each other off. The swell, conflict tone and resolve chime arrive in P3.
+// Every sound is original, made with the CLAD build-sfx skill
+// (Assets/_Prototype/Audio). No music.
 //
-// Sources stay well under the spec limit of 6 playing at once.
+//   tick      soft UI tick on every console press, low latency, 2 voices
+//   swell     gentle swell when a show starts from 0:00
+//   conflict  low two-note tone, mono, spatialized at the conflict location
+//             (its voice moves to the ring; the camera has the AudioListener)
+//   chime     soft resolve chime after a fix
+//
+// Five voices in total, under the spec limit of 6 sources at once. Button
+// feedback (tick, chime) uses LowLatency; the swell and the conflict tone
+// keep the Specs default LowPower, where a few tens of ms do not matter.
+// Specs settings (playbackMode, spatial audio) are written in OnStart.
 
 const TAG = "[AudioCues]"
 
@@ -15,33 +21,56 @@ const TICK_POOL = 2
 
 @component
 export class AudioCues extends BaseScriptComponent {
-  /** Soft UI tick (Assets/_Prototype/Audio/ui_tick.wav, made with build-sfx). */
+  /** Soft UI tick (ui_tick.wav). */
   @input tick: AudioTrackAsset
+  /** Show-start swell (show_swell.wav). */
+  @input swell: AudioTrackAsset
+  /** Low two-note conflict tone, mono (conflict_tone.wav). */
+  @input conflictTone: AudioTrackAsset
+  /** Soft resolve chime (resolve_chime.wav). */
+  @input chime: AudioTrackAsset
 
   /** Tick volume, 0..1. */
   @input tickVolume: number = 0.7
+  @input swellVolume: number = 0.45
+  @input conflictVolume: number = 0.8
+  @input chimeVolume: number = 0.6
 
   private readonly voices: AudioComponent[] = []
+  private swellVoice: AudioComponent | null = null
+  private chimeVoice: AudioComponent | null = null
+  private conflictVoice: AudioComponent | null = null
+  private conflictObject: SceneObject | null = null
   private next = 0
-  private ticks = 0
+  private readonly counts = {tick: 0, swell: 0, conflict: 0, chime: 0}
 
   onAwake(): void {
-    if (!this.tick) {
-      print(`${TAG} ERROR: tick input is not wired`)
+    if (!this.tick || !this.swell || !this.conflictTone || !this.chime) {
+      print(`${TAG} ERROR: an input is not wired (tick, swell, conflictTone, chime)`)
       return
     }
+    const host = this.getSceneObject()
     for (let i = 0; i < TICK_POOL; i++) {
-      const audio = this.getSceneObject().createComponent("Component.AudioComponent") as AudioComponent
-      audio.audioTrack = this.tick
-      audio.volume = this.tickVolume
-      this.voices.push(audio)
+      this.voices.push(this.voice(host, this.tick, this.tickVolume))
     }
-    // Property writes belong in OnStart (specs-audio).
+    this.swellVoice = this.voice(host, this.swell, this.swellVolume)
+    this.chimeVoice = this.voice(host, this.chime, this.chimeVolume)
+    // The conflict voice sits on its own object so it can move to the conflict.
+    this.conflictObject = global.scene.createSceneObject("ConflictTone")
+    this.conflictObject.setParent(host)
+    this.conflictVoice = this.voice(this.conflictObject, this.conflictTone, this.conflictVolume)
+
     this.createEvent("OnStartEvent").bind(() => {
       for (const v of this.voices) {
         v.playbackMode = Audio.PlaybackMode.LowLatency
       }
-      print(`${TAG} ${this.voices.length} tick voices, LowLatency`)
+      ;(this.chimeVoice as AudioComponent).playbackMode = Audio.PlaybackMode.LowLatency
+      const spatial = (this.conflictVoice as AudioComponent).spatialAudio
+      spatial.enabled = true
+      spatial.positionEffect.enabled = true
+      spatial.distanceEffect.enabled = false
+      spatial.directivityEffect.enabled = false
+      print(`${TAG} ${this.voices.length + 3} voices: ${this.voices.length} ticks + chime LowLatency, swell, conflict tone spatial`)
     })
   }
 
@@ -52,15 +81,64 @@ export class AudioCues extends BaseScriptComponent {
     }
     const v = this.voices[this.next]
     this.next = (this.next + 1) % this.voices.length
-    if (v.isPlaying()) {
-      v.stop(false)
+    restart(v)
+    this.counts.tick++
+  }
+
+  /** Gentle swell when a show starts. */
+  playSwell(): void {
+    if (this.swellVoice) {
+      restart(this.swellVoice)
+      this.counts.swell++
     }
-    v.play(1)
-    this.ticks++
+  }
+
+  /** Low two-note tone from a world position (cm), the conflict location. */
+  playConflictAt(worldPosition: vec3): void {
+    if (!this.conflictVoice || !this.conflictObject) {
+      return
+    }
+    this.conflictObject.getTransform().setWorldPosition(worldPosition)
+    restart(this.conflictVoice)
+    this.counts.conflict++
+  }
+
+  /** Stops the conflict tone (issue cleared). */
+  stopConflict(): void {
+    if (this.conflictVoice && this.conflictVoice.isPlaying()) {
+      this.conflictVoice.stop(true)
+    }
+  }
+
+  /** Soft resolve chime. */
+  playChime(): void {
+    if (this.chimeVoice) {
+      restart(this.chimeVoice)
+      this.counts.chime++
+    }
   }
 
   /** How many ticks have played since start (for tests and logs). */
   get tickCount(): number {
-    return this.ticks
+    return this.counts.tick
   }
+
+  /** Cue counts since start: tick, swell, conflict, chime (for tests and logs). */
+  get cueCounts(): Readonly<{tick: number; swell: number; conflict: number; chime: number}> {
+    return this.counts
+  }
+
+  private voice(obj: SceneObject, track: AudioTrackAsset, volume: number): AudioComponent {
+    const audio = obj.createComponent("Component.AudioComponent") as AudioComponent
+    audio.audioTrack = track
+    audio.volume = volume
+    return audio
+  }
+}
+
+function restart(v: AudioComponent): void {
+  if (v.isPlaying()) {
+    v.stop(false)
+  }
+  v.play(1)
 }

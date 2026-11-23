@@ -1,4 +1,4 @@
-// LEAF helpers for the SKYCUE console (P2). Test-owned; not part of the Lens.
+// LEAF helpers for the SKYCUE console (P2, P3). Test-owned; not part of the Lens.
 //
 // Reads live state straight from the components the console drives, so the
 // scenarios assert on behavior (play state, show time, preset, ticks), not on
@@ -9,6 +9,7 @@ import {findInteractableByName} from "Leaf.lspkg/Interactors/InteractableUtils"
 import {findSceneObjectByName, sleep} from "Leaf.lspkg/Utils/common/Utils"
 import {AudioCues} from "../../_Prototype/Scripts/Lens/AudioCues"
 import {ConsoleUI} from "../../_Prototype/Scripts/Lens/ConsoleUI"
+import {SafetyView} from "../../_Prototype/Scripts/Lens/SafetyView"
 import {ShowPlayer} from "../../_Prototype/Scripts/Lens/ShowPlayer"
 
 export const CONTROL = {
@@ -17,12 +18,14 @@ export const CONTROL = {
   scrub: "Scrub",
   opening: "ChipOpening",
   celebration: "ChipCelebration",
+  fix: "CardFix",
 } as const
 
 export interface ConsoleRig {
   player: ShowPlayer
   audio: AudioCues
   ui: ConsoleUI
+  safety: SafetyView
   sceneLabel: Text
   timeLabel: Text
 }
@@ -38,10 +41,12 @@ export function rig(): ConsoleRig {
   const engine = must(findSceneObjectByName("ShowEngine"), "ShowEngine")
   const audioObj = must(findSceneObjectByName("Audio"), "Audio")
   const consoleObj = must(findSceneObjectByName("Console"), "Console")
+  const safetyObj = must(findSceneObjectByName("SafetyView"), "SafetyView")
   return {
     player: must(engine.getComponent(ShowPlayer.getTypeName()) as ShowPlayer, "ShowPlayer"),
     audio: must(audioObj.getComponent(AudioCues.getTypeName()) as AudioCues, "AudioCues"),
     ui: must(consoleObj.getComponent(ConsoleUI.getTypeName()) as ConsoleUI, "ConsoleUI"),
+    safety: must(safetyObj.getComponent(SafetyView.getTypeName()) as SafetyView, "SafetyView"),
     sceneLabel: must(must(findSceneObjectByName("SceneLabel"), "SceneLabel").getComponent("Component.Text") as Text, "SceneLabel Text"),
     timeLabel: must(must(findSceneObjectByName("TimeLabel"), "TimeLabel").getComponent("Component.Text") as Text, "TimeLabel Text"),
   }
@@ -57,6 +62,27 @@ export async function ready(): Promise<ConsoleRig> {
     await sleep(100)
   }
   throw new Error("ShowPlayer never loaded a show")
+}
+
+/** Waits until a safety verdict on the status row has given way to the scene label. */
+export async function labelSettled(r: ConsoleRig, timeoutMs: number = 4000): Promise<void> {
+  for (let waited = 0; waited < timeoutMs; waited += 100) {
+    if (r.sceneLabel.text === r.player.label) {
+      return
+    }
+    await sleep(100)
+  }
+}
+
+/** Waits until the player raises a safety issue (playback reached it). */
+export async function issueRaised(r: ConsoleRig, timeoutMs: number = 6000): Promise<void> {
+  for (let waited = 0; waited < timeoutMs; waited += 50) {
+    if (r.player.activeIssue) {
+      return
+    }
+    await sleep(50)
+  }
+  throw new Error("no safety issue was raised")
 }
 
 export class ConsoleInteractor extends DefaultLeafInteractor {

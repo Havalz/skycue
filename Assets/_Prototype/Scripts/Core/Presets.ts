@@ -1,12 +1,20 @@
 // Preset shows (spec v1, section 7).
 //
 // Core module: engine-agnostic, no Lens APIs. The console shows Opening and
-// Celebration as chips. Crossfire (dev only, a speed issue) arrives with the
-// safety work in P3.
+// Celebration as chips. Crossfire is dev only and never appears in the UI.
+//
+// Takeoff and landing are computed by the compiler from the speed limit, so
+// scene 1's transitionS is not used (it stays in the spec only because the
+// schema requires it). Transition durations below are chosen so every move
+// stays within 5 m/s, measured with tools/core-tests.ts:
+//   Opening      Sun -> Heart 15.2 m in 5 s (4.6 m/s), Heart -> HELLO 22.3 m in 8 s (4.2 m/s)
+//   Celebration  Sphere -> Starburst 29.5 m in 10 s (4.4 m/s), Starburst -> 2027 36.1 m in 12 s
+//                (4.5 m/s; 34.1 m and 4.3 m/s after Respace)
 
+import type {CompileOptions} from "./Compiler"
 import {SHOW_SPEC_VERSION, type ShowSpec} from "./ShowSpec"
 
-/** 44 s: takeoff 8 s, sun, heart, "HELLO", landing 10 s. Safe; also the AI fallback. */
+/** About 78 s: takeoff (computed), sun, heart, "HELLO", landing (computed). Passes every check; also the AI fallback. */
 export const OPENING: ShowSpec = {
   version: SHOW_SPEC_VERSION,
   title: "Opening",
@@ -14,14 +22,14 @@ export const OPENING: ShowSpec = {
   scenes: [
     {shape: "sun", color: "gold", sizeM: 50, holdS: 5, transitionS: 8, note: "A warm rise to open the night"},
     {shape: "heart", color: "coral", sizeM: 45, holdS: 5, transitionS: 5, note: "A heart for the people here"},
-    {shape: "text", text: "HELLO", color: "sky", sizeM: 70, holdS: 6, transitionS: 5, note: "A clear greeting"},
+    {shape: "text", text: "HELLO", color: "sky", sizeM: 70, holdS: 6, transitionS: 8, note: "A clear greeting"},
   ],
 }
 
 /**
- * 42 s: takeoff 8 s, sphere, starburst, "2027" with all 300 drones
- * forced, landing 10 s. "2027" is too dense on purpose: the P3 safety check
- * must flag it and Respace must fix it.
+ * About 84 s: takeoff (computed), sphere, starburst, "2027" with all 300
+ * drones forced, landing (computed). "2027" is too dense on purpose: the
+ * safety check must flag it (density only) and Respace must fix it.
  */
 export const CELEBRATION: ShowSpec = {
   version: SHOW_SPEC_VERSION,
@@ -29,8 +37,8 @@ export const CELEBRATION: ShowSpec = {
   droneCount: 300,
   scenes: [
     {shape: "sphere", color: "white", sizeM: 40, holdS: 4, transitionS: 8, note: "A glowing globe rises"},
-    {shape: "starburst", color: "gold", sizeM: 60, holdS: 4, transitionS: 5, note: "It bursts open"},
-    {shape: "text", text: "2027", color: "warm", sizeM: 24, holdS: 6, transitionS: 5, drones: 300, note: "The new year"},
+    {shape: "starburst", color: "gold", sizeM: 60, holdS: 4, transitionS: 10, note: "It bursts open"},
+    {shape: "text", text: "2027", color: "warm", sizeM: 24, holdS: 6, transitionS: 12, drones: 300, note: "The new year"},
   ],
 }
 
@@ -43,6 +51,36 @@ export type PresetId = keyof typeof PRESETS
 
 /** Console order. */
 export const PRESET_IDS: readonly PresetId[] = ["opening", "celebration"]
+
+/**
+ * Dev only (behind the DEV flag): a ring on the left moves to a ring on the
+ * right, 80 m in 2 s, so the transition is far too fast and Slow down must fix
+ * it. 40 drones, all in the rings: with spare drones the optimal assignment
+ * would relay through the reserve layer instead of flying the full 80 m.
+ */
+export const CROSSFIRE: ShowSpec = {
+  version: SHOW_SPEC_VERSION,
+  title: "Crossfire",
+  droneCount: 40,
+  scenes: [
+    {shape: "ring", color: "sky", sizeM: 30, holdS: 3, transitionS: 8, drones: 40, note: "Left"},
+    {shape: "ring", color: "sky", sizeM: 30, holdS: 3, transitionS: 2, drones: 40, note: "Right, 80 m in 2 s"},
+  ],
+}
+
+/** Crossfire's ring centers: 40 m left and right of the venue center. */
+export const CROSSFIRE_OPTIONS: CompileOptions = {
+  sceneOffsetsM: [
+    {x: -40, y: 0, z: 0},
+    {x: 40, y: 0, z: 0},
+  ],
+}
+
+/**
+ * Crossfire with the optimal assignment turned off (the spec's toggle): paths
+ * cross, so the separation sampler must find density issues in the moves.
+ */
+export const CROSSFIRE_NAIVE_OPTIONS: CompileOptions = {...CROSSFIRE_OPTIONS, assignment: "reversed"}
 
 /**
  * Dev only: a 5-scene, 300-drone show for the compile benchmark (spec P2:

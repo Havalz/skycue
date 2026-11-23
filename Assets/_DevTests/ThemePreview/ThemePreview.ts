@@ -152,13 +152,13 @@ export class ThemePreview extends BaseScriptComponent {
     this.text(root, "WordmarkCaption", "Wordmark · SemiBold 600 · +8 % tracking · inner glow", "label", "textMuted", left, 6.3)
 
     this.text(root, "Title", "Opening", "title", "text", left, 3.8)
-    this.text(root, "TitleCaption", `Title · ${Typography.titleCapCm} cm cap · SemiBold 600`, "label", "textMuted", left, 2.0)
+    this.text(root, "TitleCaption", `Title · ${Typography.titleCapDeg}° = ${Theme.capCm("title").toFixed(2)} cm cap at 70 cm · SemiBold 600`, "label", "textMuted", left, 2.0)
 
     this.text(root, "Body", "A warm rise to open the night", "body", "text", left, -0.4)
-    this.text(root, "BodyCaption", `Body · ${Typography.bodyCapCm} cm cap · Medium 500`, "label", "textMuted", left, -2.0)
+    this.text(root, "BodyCaption", `Body · ${Typography.bodyCapDeg}° = ${Theme.capCm("body").toFixed(2)} cm cap at 70 cm · Medium 500`, "label", "textMuted", left, -2.0)
 
     this.text(root, "Label", Copy.playing(2, 4, "Heart"), "label", "text", left, -4.3)
-    this.text(root, "LabelCaption", `Label · ${Typography.labelCapCm} cm cap · Medium 500`, "label", "textMuted", left, -5.8)
+    this.text(root, "LabelCaption", `Label · ${Typography.labelCapDeg}° = ${Theme.capCm("label").toFixed(2)} cm cap at 70 cm · Medium 500`, "label", "textMuted", left, -5.8)
 
     this.text(root, "NumbersA", "00:11.1   48.0 m   1.5 m/s", "label", "text", left, -8.0)
     this.text(root, "NumbersB", "00:48.0   11.1 m   9.4 m/s", "label", "text", left, -9.5)

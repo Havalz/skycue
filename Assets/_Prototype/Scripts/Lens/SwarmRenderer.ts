@@ -50,6 +50,9 @@ const CORNERS = [
 /** Quantization steps for color and LED writes (6 bits per channel). */
 const Q = 63
 
+/** Packed-color marker for a drone parked on the pad, outside a smaller show. */
+const PARKED = -2
+
 /** Device power modes (SnapOS ThrottleMode None / Medium / High). */
 export enum PowerMode {
   Full = 0,
@@ -202,11 +205,14 @@ export class SwarmRenderer extends BaseScriptComponent {
    * Draws one evaluated show frame. Positions are show-space meters (xyz per
    * drone), colors 0..1 rgb per drone, LED levels 0..1 per drone. Positions are
    * written every call; colors only for drones whose quantized value changed.
+   * A frame with fewer drones than the swarm (the 40-drone Crossfire dev show)
+   * leaves the extra drones parked on their pad slots with LEDs off.
    * Returns how many drones got a color write.
    */
   applyFrame(positionsM: Float32Array, colors: Float32Array, led: Float32Array): number {
+    const m = Math.min(this.n, Math.floor(led.length))
     const p = this.pos
-    for (let d = 0; d < this.n; d++) {
+    for (let d = 0; d < m; d++) {
       p.x = positionsM[d * 3] * CM_PER_M
       p.y = positionsM[d * 3 + 1] * CM_PER_M
       p.z = positionsM[d * 3 + 2] * CM_PER_M
@@ -214,11 +220,21 @@ export class SwarmRenderer extends BaseScriptComponent {
     }
     let writes = 0
     for (let d = 0; d < this.n; d++) {
-      const r = Math.round(colors[d * 3] * Q)
-      const g = Math.round(colors[d * 3 + 1] * Q)
-      const b = Math.round(colors[d * 3 + 2] * Q)
-      const l = Math.round(led[d] * Q)
-      const key = r | (g << 6) | (b << 12) | (l << 18)
+      const inShow = d < m
+      if (!inShow && this.packed[d] === PARKED) {
+        continue
+      }
+      if (!inShow) {
+        p.x = this.xyz[d * 3]
+        p.y = this.xyz[d * 3 + 1]
+        p.z = this.xyz[d * 3 + 2]
+        this.transforms[d].setLocalPosition(p)
+      }
+      const r = inShow ? Math.round(colors[d * 3] * Q) : 0
+      const g = inShow ? Math.round(colors[d * 3 + 1] * Q) : 0
+      const b = inShow ? Math.round(colors[d * 3 + 2] * Q) : 0
+      const l = inShow ? Math.round(led[d] * Q) : 0
+      const key = inShow ? r | (g << 6) | (b << 12) | (l << 18) : PARKED
       if (key === this.packed[d]) {
         continue
       }

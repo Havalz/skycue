@@ -47,7 +47,10 @@ export interface SceneSpec {
   sizeM: number
   /** Hold time in seconds, 2 to 10. */
   holdS: number
-  /** Transition into this scene in seconds, 2 to 12. */
+  /**
+   * Transition into this scene in seconds, 2 to 12. Scene 1's value is not
+   * used: the takeoff into scene 1 is computed from the speed limit.
+   */
   transitionS: number
   /** At most 80 characters, explaining the choice to a client. */
   note?: string

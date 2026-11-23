@@ -177,3 +177,80 @@ One entry per session, newest last. Format: date, goal, agents and skills, what 
 **Next step.** Haval reviews the capture for G3 and the open issues. Then P3 (safety, G4).
 
 **Learned.** The Lens JS engine ran this compiler about 19 times slower than Node, so compile budgets must be measured inside the Lens: LAPJV with a capped row reduction took Celebration from about 3 s to 0.72 s there.
+
+## 2026-11-23 · P2 review decisions and P3 (interrupted, no code changed)
+
+**Goal.** Apply the P2 review decisions (computed takeoff and landing, Opening passes every check, Celebration with only the density issue, text sized by visual angle, console up to about 21 x 9.5 cm, a distinct slider knob, elapsed / total time), then P3 Safety. Stopped early: the usage limit was reached.
+
+**Agents and skills.** specs-build-ui, specs-audio, build-sfx (read only). No agents.
+
+**What changed.**
+- Before screenshots only: `docs/prototype/p3-console-before-gaze-20.png` (Preview 1, gaze −20°, Opening held at 0:31) and `p3-console-before-closeup.png`.
+- `_DevTest ShowDriver` was enabled for the capture, then put back as it was (frames list restored, seekS 0, disabled). No scripts, assets or project save changed.
+
+**How it was verified.** `tools/core-tests.ts` baseline: 247 passed, 0 failed. Peak speeds confirmed: takeoff 15 to 17 m/s, landing 10 to 11 m/s, Opening Heart to HELLO 6.7 m/s, Celebration transitions 8.8 and 10.8 m/s.
+
+**Findings for the next session (measured, not built).**
+- Rethink Sans widths at 0.68° (1.14 cm cap at the console's 96 cm): "Scene 1 of 3 · Starburst" 17.4 cm, "0:31 / 1:12" 8.0 cm, "Celebration" 8.75 cm, "Safe · closest pass 2.1 m" 18.3 cm, "Fixed · closest pass 1.6 m" 18.9 cm, "Too dense · 1.1 m (min 1.5 m)" 22.1 cm. The scene label and the time cannot share a row at 21 cm. Plan: status row = scene label (19 cm content); transport row = play, restart, then a column with the slider over a right-aligned time; chip row.
+- Python model of the console zone (it matches P2's measured −13.0°): 21 x 9.5 is fully visible from −13.9° down and in view at −20°, with the same top edge (section 4 still passes). A safety card below the console is only visible from −18° down and its leader line would cross the console. A card docked on the console's right edge with three-line copy ("Too dense" / "0.1 m" / "(min 1.5 m)"), about 12 x 9.5 cm, ends near 14° (the half-view is 16.15°). "Safe" and "Fixed" copy fits on the status row.
+- UIKit 4.0.1 System 3.0 hides the slider knob through theme componentData (`SliderKnob.knobVisible: false`, `Slider.createDefaultKnobVisual` → `setKnobRenderMeshEnabled`). A distinct knob needs a supported override, for example assigning `knobVisual` or a `knobIcon`; this is not decided yet.
+- Celebration "2027" (24 m, 300 forced) has a minimum separation of 0.10 m, so Respace will reach the size bound and then turn drones off. Its transition into "2027" must be speed-safe for both the original and the respaced formation (12 s gives at most 40 m).
+- Crossfire's Slow down gives 25 s, above the authoring limit `transitionS` ≤ 12; the fix must write the compiled timeline without re-validating.
+
+**Open issues.** None of the requested work is built yet. An `AgentInspectScript` handler showed up in the runtime scene during inspection; check for AiPreviewAgent objects before the next save.
+
+**Next step.** Apply the P2 decisions (Compiler, Presets, Tokens/Theme, ConsoleUI, FitCheck, LEAF durations), take the after screenshots, then P3.
+
+**Learned.** At the 0.68° minimum, the safety copy is wider than the whole 21 cm console, so the card has to sit beside it and its copy has to break across lines.
+
+## 2026-11-23 · P2 review decisions applied, P3 Safety (gate G4)
+
+**Goal.** Apply the P2 review decisions, show before/after console screenshots, then build P3 only: `Safety`, `Fixes`, `SafetyView` (ring, leader line, card), the audio cues and the Crossfire dev preset, with core tests for detection and both fixes.
+
+**Agents and skills.** build-sfx, specs-audio, specs-build-ui, specs-leaf-write-scenarios, specs-leaf-run-in-preview, editor-api (`save-project-safe`). No agents.
+
+**What changed.**
+- P2 decisions: the compiler computes takeoff and landing durations at the speed limit. Opening (78 s) passes every check, closest pass 1.53 m. Celebration (84 s) has only density issues, all on "2027". Text is sized by visual angle from the start pose (`Theme.capCm`, `textSize`, `styleTextAt`; labels 0.68° = 1.143 cm cap at 96.3 cm). The console is 21 x 9.5 cm with a status row, a transport row (play, restart, then the slider over a right-aligned "0:52 / 1:18") and a chip row. The slider has a round white knob (`RoundedRectangleVisual` as `knobVisual`, `knobCornerRadiusOverride`). Chip and button labels use Rethink Sans; chips are sized to their labels (8 and 10.5 cm). The label during takeoff reads "Takeoff".
+- `Core/Safety.ts`: spatial hash (cell 1.5 m), 24 samples per move, speed 1.5·d/T, bounds, closest pass. Issues of the same type and fix target form one group, so the player pauses once per cause.
+- `Core/Fixes.ts`: Respace scales by the needed factor + 5 % in up to 4 rounds, within 80 m and the envelope, then turns drones off evenly. Slow down sets T = ceil(1.5·d/5 + 0.5). Each fix recompiles and rechecks only the affected segments.
+- `ShowPlayer`: pauses at an issue, precomputes the fix one frame later, applies it at the same point of the move, plays on after the 600 ms ripple. Crossfire and Crossfire with assignment off load only with the `devPresets` flag.
+- `SafetyView`: conflict ring (1.8 cm, 1.2 Hz pulse), `cue` leader line, a 12 x 10.5 cm card docked 0.5 cm right of the console (top edges aligned, three label lines, one 3 cm fix button), 180 ms fade with scale 0.96 to 1, green ripple 600 ms.
+- `AudioCues`: show swell, mono conflict tone spatialized at the conflict, resolve chime (all new, made with build-sfx), 5 voices. AudioListener on the camera.
+- `UiLayout.ts` (shared flex, frame and brand-label helpers). `SwarmRenderer` parks drones a show does not use.
+- Fixed: a dev show kept the Opening chip lit, because `toggle(false)` is explicit and the ToggleGroup turned it back on. The console now mirrors the player with `isOn`.
+- Scene: `ScrubColumn`, `SafetyCard` hosts under `Console`, `SafetyView` under `StageRoot`. FitCheck inputs set to 21 x 9.5. `AiPreviewAgent Handler` removed. All `_DevTest` objects and `LEAF Plugin Bridge` disabled. Saved.
+- Dev tests: `ShowDriver` gained `fixAfterS` and `holdAfterFixS`. New LEAF scenarios `celebration-conflict-respace` and `crossfire-slowdown`; P2 scenarios updated for the new durations and the "Takeoff" label.
+
+**How it was verified.**
+- `npx tsx tools/core-tests.ts`: 318 passed, 0 failed. This includes the hash vs brute force (60/60), detection, Respace (Celebration and a mild 30 m ring), Slow down and Crossfire.
+- LEAF in Preview 1, 7/7 passed:
+  - celebration-conflict-respace: 3 density issues, worst 0.10 m, paused at 54.75 s, card "Too dense / 0.1 m / (min 1.5 m)". After Respace: 0 issues, closest pass 1.59 m, status "Fixed · closest pass 1.6 m", tick +1, chime +1, plays on.
+  - crossfire-slowdown: 60.0 m/s at 31.00 s. After Slow down: 0 issues, transition 25 s, show 62 to 85 s. With assignment off: 2 crossing issues, closest 0.11 m.
+  - Also passed: opening-plays, scrub-pauses, console-buttons, console-reach-ik and system-events.
+- Logger after the last recompile and run: 0 errors. Warnings: UIKit's deprecated `capitilizationOverride` (package code, 2 lines), the engine depth-format notice, SceneMaterialBatcher.
+- In-Lens timings:
+  - Compile + check: Opening 296 + 270 ms, Celebration 675 + 245 ms, Crossfire 4 + 23 ms.
+  - Fix precompute: Respace 411 to 448 ms, Slow down 7.6 ms. Both run during the pause, so the press itself is instant.
+- FitCheck at 21 x 9.5:
+  - Console: fully visible for gazes −44.9° to −13.9°, inside the view at −20°, covers no venue feature, 2.4° below the plaque.
+  - Card at −20°: 13.7° horizontal (limit 16°), −6.1° to −12.4° vertical (limit 18.5°).
+- Screenshots in `docs/prototype/`:
+  - `p3-console-before-gaze-20.png`, `p3-console-before-closeup.png`, `p3-console-after-gaze-20.png`, `p3-console-after-closeup.png`, `p3-console-before-after.png` (same cm per pixel)
+  - `p3-celebration-issue.png`, `p3-celebration-after-respace.png`, `p3-crossfire-speed-issue.png`, `p3-crossfire-after-slowdown.png`, `p3-card-closeup.png`
+
+**Open issues.**
+- About 1.5 s of compile and check blocks `OnStart` (Opening + Celebration). Device cost unmeasured.
+- The spec lists a `SafetyRing` shader; the ring, ripple and leader use clones of `BlueprintLine.mat` instead.
+- Durations are 78 s and 84 s against "about 70" and "about 60": computed takeoff and landing at 5 m/s take most of the difference.
+- Respace on "2027" reaches the 80 m bound and lights 69 of 300 drones. This follows the spec rule; the formation reads well in the capture.
+- The card is 1 cm taller than the console, to give its three lines about 1.1 em leading above a 3 cm button. Not in the spec.
+- During an issue, 6 targets are visible (the limit).
+- `Copy.outOfBoundsLines` is not in the copy table; no preset produces a bounds issue.
+- The "assignment off" toggle is a dev show id (`crossfireNaive`), not a UI toggle.
+- The 3 s "Fixed" status flash is proven by LEAF and the log, not by a screenshot.
+- Conflict tone direction, ripple and pulse: feel unproven (needs hardware).
+- Preview 1's camera was left at pitch −20°, position (0, 0, 18.05).
+
+**Next step.** Haval reviews G4, the screenshots and the open issues. Then P4.
+
+**Learned.** UIKit's ToggleGroup treats `toggle(false)` as a user action and re-enables the last chip, so UI that mirrors model state must set `isOn` instead.

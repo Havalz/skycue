@@ -42,6 +42,7 @@
   Components:
     - !<own> 00000000-0000-0065-0000-000000000065
     - !<own> e5553c8a-0b7e-4ef4-92d9-3e1318fb82c1
+    - !<own> d159d571-6587-4a2f-82ee-42d952c80689
 - !<Camera/00000000-0000-0065-0000-000000000065>
   PrefabRemaps:
     []
@@ -518,6 +519,21 @@
   BlendNormals: false
   BlendShapes:
     {}
+- !<SceneObject/1c10eae5-133b-4068-86c2-16d4ea1f98d3>
+  PrefabRemaps:
+    []
+  Name: CardLimit
+  Enabled: true
+  Layers: 1
+  LocalTransform: !<TransformEntity>
+    Position: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Rotation: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
+    HasSegmentScaleCompensation: false
+  Children:
+    []
+  Components:
+    []
 - !<SceneObject/1c7fa723-af64-47ce-98e8-a2f7a7568de8>
   PrefabRemaps:
     []
@@ -685,6 +701,21 @@
     []
   Components:
     - !<own> 291822ed-7c9f-4770-9203-79d79d31dd2b
+- !<SceneObject/27c273bb-9ce9-4658-8cd8-825d7abbf4ce>
+  PrefabRemaps:
+    []
+  Name: CardPanel
+  Enabled: true
+  Layers: 1
+  LocalTransform: !<TransformEntity>
+    Position: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Rotation: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
+    HasSegmentScaleCompensation: false
+  Children:
+    []
+  Components:
+    []
 - !<SceneObject/28ff4076-2169-4f57-b8cd-763942f3fb24>
   PrefabRemaps:
     []
@@ -876,6 +907,7 @@
   Children:
     - !<own> 5dbe7566-a495-432a-903a-8b73a2e9f25b
     - !<own> 930f807a-130d-46b9-921a-96688ca754a5
+    - !<own> 3f52dc9a-b336-47dc-b591-8002af7d57a9
     - !<own> b6a3e29a-83bb-40e9-88b0-7e86e0fff285
   Components:
     - !<own> 57f8a4f5-cd36-49be-ab44-30f877a311f9
@@ -893,7 +925,7 @@
   Children:
     - !<own> 5f33221c-e885-4542-a085-db1ca99c69e5
     - !<own> c67ae811-e71e-4a3c-85a2-2ff3636bdb88
-    - !<own> 28ff4076-2169-4f57-b8cd-763942f3fb24
+    - !<own> cb70486e-987f-4ecf-80b4-2bc1e6cb0648
   Components:
     []
 - !<ScriptComponent/36180150-bf49-4486-98ea-1edef0f09573>
@@ -905,7 +937,6 @@
   ScriptInputsDefault:
     drawOverlay: true
     frameDistanceCm: true
-    consoleHeightCm: true
     consoleFrontCm: true
     consoleTiltDeg: true
   ScriptTypesDefault:
@@ -917,8 +948,8 @@
       lineMaterial: !<reference.Material> 6fdd5cad-ab29-4207-a3a8-93534f11e428
       drawOverlay: true
       frameDistanceCm: !<float> 100.000000
-      consoleWidthCm: !<float> 18.000000
-      consoleHeightCm: !<float> 8.000000
+      consoleWidthCm: !<float> 21.000000
+      consoleHeightCm: 9.500000
       consoleFrontCm: !<float> 4.000000
       consoleDropCm: !<float> 3.000000
       consoleTiltDeg: !<float> -1.000000
@@ -932,13 +963,14 @@
   Enabled: true
   ScriptAsset: !<reference> e66cef70-3930-4858-8563-978e28bdce99
   ScriptInputsDefault:
-    {}
+    devPresets: true
   ScriptTypesDefault:
     {}
   ScriptInputs:
     "":
       swarm: !<MappingBased.AssignableType_1> 2d9b41ae-a9bf-49ae-b998-46fed58ae93d
       systemEvents: !<MappingBased.AssignableType_2> 7449d0e5-35b6-46e0-98d1-c25b3ab00929
+      devPresets: false
   ScriptTypes:
     "":
       {}
@@ -972,6 +1004,36 @@
     - !<own> 7f6091b0-571c-4590-a201-3fe0cb64a111
   Components:
     []
+- !<SceneObject/3a618eba-accd-4528-b84e-b022a59a4d0e>
+  PrefabRemaps:
+    []
+  Name: CardHeadline
+  Enabled: true
+  Layers: 1
+  LocalTransform: !<TransformEntity>
+    Position: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Rotation: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
+    HasSegmentScaleCompensation: false
+  Children:
+    []
+  Components:
+    []
+- !<SceneObject/3f52dc9a-b336-47dc-b591-8002af7d57a9>
+  PrefabRemaps:
+    []
+  Name: SafetyView
+  Enabled: true
+  Layers: 1
+  LocalTransform: !<TransformEntity>
+    Position: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Rotation: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
+    HasSegmentScaleCompensation: false
+  Children:
+    []
+  Components:
+    - !<own> c61dc42c-b619-4e9d-adaf-dc2420217a05
 - !<ScriptComponent/3f85ca4b-2bf3-42eb-9dc4-0761783b522f>
   PrefabRemaps:
     []
@@ -981,6 +1043,8 @@
   ScriptInputsDefault:
     preset: true
     play: true
+    fixAfterS: true
+    holdAfterFixS: true
   ScriptTypesDefault:
     {}
   ScriptInputs:
@@ -990,6 +1054,8 @@
       seekS: !<float> 0.000000
       play: false
       frames: "0,4,8,14,15.5,17,20.5,24,25.5,27,31,37,44"
+      fixAfterS: !<float> -1.000000
+      holdAfterFixS: !<float> -1.000000
   ScriptTypes:
     "":
       {}
@@ -1142,6 +1208,21 @@
   LocalTransform: !<TransformEntity>
     Position: {x: -41.099998, y: -29.500000, z: -56.599998}
     Rotation: {x: 0.000000, y: 36.000000, z: 0.000000}
+    Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
+    HasSegmentScaleCompensation: false
+  Children:
+    []
+  Components:
+    []
+- !<SceneObject/565b320e-8206-4a21-9b68-26cf484df148>
+  PrefabRemaps:
+    []
+  Name: CardFix
+  Enabled: true
+  Layers: 1
+  LocalTransform: !<TransformEntity>
+    Position: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Rotation: {x: 0.000000, y: 0.000000, z: 0.000000}
     Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
     HasSegmentScaleCompensation: false
   Children:
@@ -1895,12 +1976,21 @@
   ScriptAsset: !<reference> 101eacec-6098-4d3f-b11d-8333d822efa5
   ScriptInputsDefault:
     tickVolume: true
+    swellVolume: true
+    conflictVolume: true
+    chimeVolume: true
   ScriptTypesDefault:
     {}
   ScriptInputs:
     "":
       tick: !<reference.AudioTrackAsset> 342cc79e-cc8a-477b-9a0e-0e7685d46577
+      swell: !<reference.AudioTrackAsset> dad3f8ea-781d-43d8-beb7-3dae6d84448c
+      conflictTone: !<reference.AudioTrackAsset> 7dabbb8a-b5c9-4431-bd7e-244f07a2b227
+      chime: !<reference.AudioTrackAsset> 9ed4fb4c-8a71-470f-91a9-562e413b4fe2
       tickVolume: 0.700000
+      swellVolume: 0.450000
+      conflictVolume: 0.800000
+      chimeVolume: 0.600000
   ScriptTypes:
     "":
       {}
@@ -2006,7 +2096,6 @@
     HasSegmentScaleCompensation: false
   Children:
     - !<own> 6c168414-3233-431e-be71-bdddae760aa6
-    - !<own> fc95b479-8ea1-48ee-bfdf-66483d739660
   Components:
     []
 - !<SceneObject/9e877b75-1daf-46e2-8810-e8cf84bd891c>
@@ -2133,6 +2222,22 @@
     HasSegmentScaleCompensation: false
   Children:
     - !<own> 6f9eee35-7ae8-47ed-bd30-e558cf5598c1
+  Components:
+    []
+- !<SceneObject/a629b692-4516-4ec4-9156-1442a18fdcc7>
+  PrefabRemaps:
+    []
+  Name: SafetyCard
+  Enabled: true
+  Layers: 1
+  LocalTransform: !<TransformEntity>
+    Position: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Rotation: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
+    HasSegmentScaleCompensation: false
+  Children:
+    - !<own> 27c273bb-9ce9-4658-8cd8-825d7abbf4ce
+    - !<own> d4a04144-e5fb-466c-bf40-e45ca854dc96
   Components:
     []
 - !<SceneObject/a7e58f02-9be0-4de9-9945-780d7b29bebe>
@@ -2355,6 +2460,7 @@
   Children:
     - !<own> f2eb31b1-07af-43d1-9b05-5794d8a765ec
     - !<own> c8c818e7-cb70-42bd-b125-091740b91b69
+    - !<own> a629b692-4516-4ec4-9156-1442a18fdcc7
   Components:
     - !<own> f0c2a521-568d-4a8b-b9af-5925e4ab08fd
 - !<SceneObject/b6ada40c-290e-4cde-8dc0-d847c0ca5c28>
@@ -2544,6 +2650,27 @@
   BlendNormals: false
   BlendShapes:
     {}
+- !<ScriptComponent/c61dc42c-b619-4e9d-adaf-dc2420217a05>
+  PrefabRemaps:
+    []
+  Name: SafetyView
+  Enabled: true
+  ScriptAsset: !<reference> 49af51b1-5112-406a-94aa-1cd3bab6a533
+  ScriptInputsDefault:
+    {}
+  ScriptTypesDefault:
+    {}
+  ScriptInputs:
+    "":
+      player: !<MappingBased.AssignableType_1> 3881a909-81ab-4e06-a454-780ffcadc7d4
+      audio: !<MappingBased.AssignableType_2> 9656e11f-b1c8-43b9-b2c8-76d7d5b8fc41
+      console: !<MappingBased.AssignableType_3> f0c2a521-568d-4a8b-b9af-5925e4ab08fd
+      swarm: !<reference.SceneObject> 930f807a-130d-46b9-921a-96688ca754a5
+      lineMaterial: !<reference.Material> 6fdd5cad-ab29-4207-a3a8-93534f11e428
+      font: !<reference.Font> 486be8e2-8f25-4b6f-bfdb-bddb6a79469e
+  ScriptTypes:
+    "":
+      {}
 - !<SceneObject/c67ae811-e71e-4a3c-85a2-2ff3636bdb88>
   PrefabRemaps:
     []
@@ -2619,6 +2746,22 @@
     HasSegmentScaleCompensation: false
   Children:
     - !<own> e126da40-b904-46a4-934d-8efee9075214
+  Components:
+    []
+- !<SceneObject/cb70486e-987f-4ecf-80b4-2bc1e6cb0648>
+  PrefabRemaps:
+    []
+  Name: ScrubColumn
+  Enabled: true
+  Layers: 1
+  LocalTransform: !<TransformEntity>
+    Position: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Rotation: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
+    HasSegmentScaleCompensation: false
+  Children:
+    - !<own> 28ff4076-2169-4f57-b8cd-763942f3fb24
+    - !<own> fc95b479-8ea1-48ee-bfdf-66483d739660
   Components:
     []
 - !<SceneObject/d029bf48-19f5-41ef-add6-c6cc721f8ad4>
@@ -2708,6 +2851,11 @@
     - !<own> ffa6015d-02fb-47d8-9ee9-19fba5cad543
   Components:
     []
+- !<AudioListenerComponent/d159d571-6587-4a2f-82ee-42d952c80689>
+  PrefabRemaps:
+    []
+  Name: Audio Listener
+  Enabled: true
 - !<SceneObject/d2ff795b-4a16-4140-9b01-477088d97678>
   PrefabRemaps:
     []
@@ -2736,6 +2884,24 @@
     HasSegmentScaleCompensation: false
   Children:
     []
+  Components:
+    []
+- !<SceneObject/d4a04144-e5fb-466c-bf40-e45ca854dc96>
+  PrefabRemaps:
+    []
+  Name: CardContent
+  Enabled: true
+  Layers: 1
+  LocalTransform: !<TransformEntity>
+    Position: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Rotation: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
+    HasSegmentScaleCompensation: false
+  Children:
+    - !<own> 3a618eba-accd-4528-b84e-b022a59a4d0e
+    - !<own> e937308d-f385-487b-a162-df8e35c1ada0
+    - !<own> 1c10eae5-133b-4068-86c2-16d4ea1f98d3
+    - !<own> 565b320e-8206-4a21-9b68-26cf484df148
   Components:
     []
 - !<SceneObject/d7dfe169-2fa6-48fb-a50a-050cfa363a76>
@@ -2973,6 +3139,21 @@
     InvertRotation: false
   SurfaceOptions: !<SurfaceOptions>
     EnhanceWithNativeAR: false
+- !<SceneObject/e937308d-f385-487b-a162-df8e35c1ada0>
+  PrefabRemaps:
+    []
+  Name: CardValue
+  Enabled: true
+  Layers: 1
+  LocalTransform: !<TransformEntity>
+    Position: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Rotation: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
+    HasSegmentScaleCompensation: false
+  Children:
+    []
+  Components:
+    []
 - !<SceneObject/ea809365-8119-4c93-84d8-8bd5ba3ba0a9>
   PrefabRemaps:
     []

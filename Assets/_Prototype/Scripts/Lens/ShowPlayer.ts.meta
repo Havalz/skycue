@@ -29,6 +29,7 @@
   ExportUid: 00000000-0000-0000-0000-000000000000
   PackagePolicy: CanBeUnpacked
   ScriptInputsHidden:
+    devPresets: false
     swarm: false
     systemEvents: false
   ScriptTypesHidden:
@@ -42,9 +43,11 @@
   DefaultScriptInputs:
     - swarm: !<MappingBased.AssignableType_1> 00000000-0000-0000-0000-000000000000
       systemEvents: !<MappingBased.AssignableType_2> 00000000-0000-0000-0000-000000000000
+      devPresets: false
   ScriptTypes:
     -
       {}
   InputLines:
     - // @input AssignableType_1 swarm
     - // @input AssignableType_2 systemEvents
+    - // @input bool devPresets

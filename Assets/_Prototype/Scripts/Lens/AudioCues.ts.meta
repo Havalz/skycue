@@ -29,6 +29,12 @@
   ExportUid: 00000000-0000-0000-0000-000000000000
   PackagePolicy: CanBeUnpacked
   ScriptInputsHidden:
+    chime: false
+    chimeVolume: false
+    conflictTone: false
+    conflictVolume: false
+    swell: false
+    swellVolume: false
     tick: false
     tickVolume: false
   ScriptTypesHidden:
@@ -41,10 +47,22 @@
     []
   DefaultScriptInputs:
     - tick: !<reference.AudioTrackAsset> 00000000-0000-0000-0000-000000000000
+      swell: !<reference.AudioTrackAsset> 00000000-0000-0000-0000-000000000000
+      conflictTone: !<reference.AudioTrackAsset> 00000000-0000-0000-0000-000000000000
+      chime: !<reference.AudioTrackAsset> 00000000-0000-0000-0000-000000000000
       tickVolume: 0.700000
+      swellVolume: 0.450000
+      conflictVolume: 0.800000
+      chimeVolume: 0.600000
   ScriptTypes:
     -
       {}
   InputLines:
     - // @input Asset.AudioTrackAsset tick
+    - // @input Asset.AudioTrackAsset swell
+    - // @input Asset.AudioTrackAsset conflictTone
+    - // @input Asset.AudioTrackAsset chime
     - // @input float tickVolume = 0.7
+    - // @input float swellVolume = 0.45
+    - // @input float conflictVolume = 0.8
+    - // @input float chimeVolume = 0.6

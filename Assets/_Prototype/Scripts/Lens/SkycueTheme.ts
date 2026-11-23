@@ -80,19 +80,29 @@ export function textSizeForCap(capCm: number): number {
   return (capCm / FONT_CAP_TO_EM) * TEXT_SIZE_PER_EM_CM
 }
 
-export function capCm(role: TextRole): number {
+/** Cap height of a role as a visual angle, degrees (Core tokens). */
+export function capDeg(role: TextRole): number {
   switch (role) {
     case "title":
-      return Typography.titleCapCm
+      return Typography.titleCapDeg
     case "body":
-      return Typography.bodyCapCm
+      return Typography.bodyCapDeg
     default:
-      return Typography.labelCapCm
+      return Typography.labelCapDeg
   }
 }
 
-export function textSize(role: TextRole): number {
-  return textSizeForCap(capCm(role))
+/**
+ * Cap height in cm that gives a role its visual angle at `distanceCm` from the
+ * eye. Product UI passes its real distance from the start pose; review boards
+ * use the review distance.
+ */
+export function capCm(role: TextRole, distanceCm: number = Typography.reviewDistanceCm): number {
+  return distanceCm * Math.tan((capDeg(role) * Math.PI) / 180)
+}
+
+export function textSize(role: TextRole, distanceCm: number = Typography.reviewDistanceCm): number {
+  return textSizeForCap(capCm(role, distanceCm))
 }
 
 /** SemiBold 600 for titles, Medium 500 for everything else. Never below 500. */
@@ -117,10 +127,15 @@ export function loadFont(): Font {
   return uiFont
 }
 
-/** Applies font, size, weight and color for a role. Numbers render tabular by default in this font. */
+/** Applies font, size, weight and color for a role, at the review distance. Numbers render tabular in this font. */
 export function styleText(text: Text, role: TextRole, token: TokenColorName, opacity: number = 1): void {
+  styleTextAt(text, role, token, Typography.reviewDistanceCm, opacity)
+}
+
+/** Same as styleText, sized for the text's real distance from the start pose (cm). */
+export function styleTextAt(text: Text, role: TextRole, token: TokenColorName, distanceCm: number, opacity: number = 1): void {
   text.font = loadFont()
-  text.size = textSize(role)
+  text.size = textSize(role, distanceCm)
   text.weight = fontWeight(role)
   text.textFill.color = color(token, opacity)
 }
@@ -147,6 +162,7 @@ export const MotionS = {
   dronePowerOn: Motion.dronePowerOnMs / 1000,
   resolveRipple: Motion.resolveRippleMs / 1000,
   consoleDimDelay: Motion.consoleDimDelayMs / 1000,
+  statusHold: Motion.statusHoldMs / 1000,
   conflictPulseHz: Motion.conflictPulseHz,
   twinkleAmplitude: Motion.twinkleAmplitude,
   twinkleHzMin: Motion.twinkleHzMin,

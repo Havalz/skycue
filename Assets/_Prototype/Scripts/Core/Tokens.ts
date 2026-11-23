@@ -80,7 +80,11 @@ export const Intensity = {
   pillFill: 0.16,
 } as const
 
-/** Typography (spec section 3). Cap heights are in cm at about 70 cm viewing distance. */
+/**
+ * Typography (spec section 3). Text is sized by visual angle, not by a fixed
+ * distance: cap heights are degrees seen from the start pose, and the Lens
+ * theme converts them to cm at each text's real distance from the eye.
+ */
 export const Typography = {
   /**
    * UI family (OFL). The spec prefers Manrope, but Lens Text has no OpenType `tnum`
@@ -95,20 +99,22 @@ export const Typography = {
   weightTitle: 600,
   /** Lowest allowed weight. */
   weightMin: 500,
-  titleCapCm: 1.4,
-  bodyCapCm: 0.9,
+  /** Cap height, degrees of visual angle from the start pose. */
+  titleCapDeg: 1.15,
+  bodyCapDeg: 0.74,
   /** Labels and numbers: at least this. */
-  labelCapCm: 0.8,
+  labelCapDeg: 0.68,
   /** Wordmark letter spacing, as a fraction of the em. */
   wordmarkTracking: 0.08,
-  /** Reference viewing distance for the cap heights above. */
-  viewingDistanceCm: 70,
+  /** Review boards in _DevTests are read at about this distance; product UI uses its real distance. */
+  reviewDistanceCm: 70,
 } as const
 
 /** Layout and targets (spec section 3). All values in cm. */
 export const Layout = {
-  consoleWidthCm: 22,
-  consoleHeightCm: 10,
+  /** Console Frame, cm (spec section 3: 18 x 8, grown to 21 x 9.5 for visual-angle text after P2). */
+  consoleWidthCm: 21,
+  consoleHeightCm: 9.5,
   paddingCm: 1,
   gridCm: 0.5,
   primaryButtonMinHeightCm: 3,
@@ -129,6 +135,8 @@ export const Motion = {
   conflictPulseHz: 1.2,
   resolveRippleMs: 600,
   consoleDimDelayMs: 4000,
+  /** How long a safety verdict ("Safe · …", "Fixed · …") holds on the status row before the scene label returns. */
+  statusHoldMs: 3000,
   /** Peak of d/dt smoothstep(t) on [0, 1]. The speed check must use this exact factor. */
   smoothstepPeakSpeedFactor: 1.5,
 } as const
@@ -147,7 +155,7 @@ export const Copy = {
   idle: (droneCount: number): string => `${droneCount} drones ready`,
   playing: (sceneIndex: number, sceneCount: number, sceneName: string): string =>
     `Scene ${sceneIndex} of ${sceneCount} · ${sceneName}`,
-  /** Not in the spec's copy table; added in P2 for the automatic landing segment. */
+  takeoff: "Takeoff",
   landing: "Landing",
   composing: "Composing…",
   aiSuccess: (seconds: number): string => `Composed by AI · ${seconds.toFixed(1)} s`,
@@ -157,7 +165,26 @@ export const Copy = {
     `Too dense · ${valueM.toFixed(1)} m (min ${minM.toFixed(1)} m)`,
   tooFast: (valueMs: number, maxMs: number): string =>
     `Too fast · ${valueMs.toFixed(1)} m/s (max ${formatLimit(maxMs)} m/s)`,
+  /**
+   * The same issue copy broken into three lines for the safety card (headline,
+   * value, limit), so it fits beside the console at the label size. Breaks
+   * only at the copy's own separators; the words are unchanged.
+   */
+  tooDenseLines: (valueM: number, minM: number): [string, string, string] => [
+    "Too dense",
+    `${valueM.toFixed(1)} m`,
+    `(min ${minM.toFixed(1)} m)`,
+  ],
+  tooFastLines: (valueMs: number, maxMs: number): [string, string, string] => [
+    "Too fast",
+    `${valueMs.toFixed(1)} m/s`,
+    `(max ${formatLimit(maxMs)} m/s)`,
+  ],
+  /** Not in the spec's copy table: bounds issues cannot occur in the presets (dev and test only). */
+  outOfBoundsLines: (valueM: number): [string, string, string] => ["Out of bounds", `${valueM.toFixed(1)} m out`, "(flight envelope)"],
   resolved: (closestPassM: number): string => `Fixed · closest pass ${closestPassM.toFixed(1)} m`,
+  /** Elapsed and total time, "0:31 / 1:12". */
+  clock: (elapsed: string, total: string): string => `${elapsed} / ${total}`,
   respace: "Respace",
   slowDown: "Slow down",
 } as const

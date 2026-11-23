@@ -29,7 +29,9 @@
   ExportUid: 00000000-0000-0000-0000-000000000000
   PackagePolicy: CanBeUnpacked
   ScriptInputsHidden:
+    fixAfterS: false
     frames: false
+    holdAfterFixS: false
     play: false
     player: false
     preset: false
@@ -48,12 +50,16 @@
       seekS: !<float> 31.000000
       play: false
       frames: ""
+      fixAfterS: !<float> -1.000000
+      holdAfterFixS: !<float> -1.000000
   ScriptTypes:
     -
       {}
   InputLines:
     - // @input AssignableType_1 player
-    - '// @input string preset = "opening" {"hint":"opening or celebration"}'
+    - '// @input string preset = "opening" {"hint":"opening, celebration, crossfire or crossfireNaive"}'
     - // @input float seekS = 31
     - // @input bool play
     - // @input string frames
+    - // @input float fixAfterS = -1
+    - // @input float holdAfterFixS = -1

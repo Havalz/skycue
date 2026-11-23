@@ -5,7 +5,7 @@
 import {Scenario} from "Leaf.lspkg/Scenarios/scenario/Scenario"
 import {expect} from "Leaf.lspkg/Utils/common/Expect"
 import {sleep} from "Leaf.lspkg/Utils/common/Utils"
-import {CONTROL, ConsoleInteractor, ready} from "./ConsoleRig"
+import {CONTROL, ConsoleInteractor, labelSettled, ready} from "./ConsoleRig"
 
 @component
 export class OpeningPlaysScenario extends Scenario {
@@ -26,9 +26,12 @@ export class OpeningPlaysScenario extends Scenario {
     await sleep(2000)
     const t1 = r.player.time
     expect(t1 - t0).toBeGreaterThan(1.5)
+    // Loading Opening shows "Safe · closest pass …" for 3 s first.
+    await labelSettled(r)
     expect(r.sceneLabel.text).toBe(r.player.label)
-    expect(r.sceneLabel.text.includes("Scene 1 of 3")).toBe(true)
+    expect(r.sceneLabel.text).toBe("Takeoff")
     expect(r.timeLabel.text).toBe(r.player.clock)
+    expect(r.timeLabel.text.endsWith(" / 1:18")).toBe(true)
 
     await hand.press(CONTROL.play)
     expect(r.player.isPlaying).toBe(false)

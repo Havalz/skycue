@@ -1,17 +1,25 @@
-// ConsoleUI (spec v1, sections 3, 4 and 10, P2).
+// ConsoleUI (spec v1, sections 3, 4 and 10, P2 and P3).
 //
-// The compact console: one fixed UIKit Frame, 18 x 8 cm, with a 1 cm margin
-// (the spec's padding), so the content area is 16 x 6 cm. It sits in the zone
+// The compact console: one fixed UIKit Frame, 21 x 9.5 cm (grown from 18 x 8
+// after P2 so the text can be sized by visual angle), with a 1 cm margin (the
+// spec's padding), so the content area is 19 x 7.5 cm. It sits in the zone
 // verified in P1b: top edge 4 cm in front of the venue's near edge and 3 cm
 // below the venue plane, tilted to face the start viewpoint. It never covers
-// the venue, pad, stage or audience arc.
+// the venue, pad, stage or audience arc (FitCheck re-run for 21 x 9.5 in P3).
 //
-//   StatusRow   scene label ........................ time      (1.0 cm)
-//   ControlRow  [play/pause] [restart] [scrub slider ......]  (3.0 cm)
-//   PresetRow   [Opening] [Celebration]                        (1.5 cm)
+//   StatusRow   scene label, or a safety verdict for 3 s          (1.75 cm)
+//   ControlRow  [play/pause] [restart] ScrubColumn                 (3.0 cm)
+//                                       slider with a distinct knob
+//                                       elapsed / total, right
+//   PresetRow   [Opening] [Celebration]                            (2.0 cm)
 //
-// Five interactive targets (limit 6); play/pause and restart are 3 x 3 cm.
-// Controls use UIKit System 3.0 as-is; media icons are Icons.lspkg glyphs.
+// All text is the label role (0.68 deg cap height) at the console's real
+// distance from the start pose, so it reads the same wherever the console is.
+//
+// Five interactive targets (limit 6; the safety card adds the sixth). Play
+// and restart are 3 x 3 cm. Controls use UIKit System 3.0 as-is; media icons
+// are Icons.lspkg glyphs. System 3.0 hides the slider knob, so the console
+// gives it its own knob: a round token-colored RoundedRectangleVisual.
 // Every press plays the UI tick (on trigger down) and its action changes the
 // status on trigger up. The scrub slider pauses while dragged (isDragging)
 // and resumes on release if the show was playing; trigger end outside and
@@ -24,49 +32,55 @@
 import {Button} from "UIKit.lspkg/Scripts/Components/Button/Button"
 import {type ElementContent} from "UIKit.lspkg/Scripts/Components/Content/ElementContent"
 import {addContentToElement} from "UIKit.lspkg/Scripts/Components/Content/ElementContentFactory"
-import {Frame} from "UIKit.lspkg/Scripts/Components/Frame/Frame"
-import {FlexItem} from "UIKit.lspkg/Scripts/Components/Layout2D/Flex/FlexItem"
-import {FlexLayout} from "UIKit.lspkg/Scripts/Components/Layout2D/Flex/FlexLayout"
-import {FlexAlign, FlexDirection, FlexJustify} from "UIKit.lspkg/Scripts/Components/Layout2D/Flex/FlexTypes"
+import {type Frame} from "UIKit.lspkg/Scripts/Components/Frame/Frame"
+import {type FlexItem} from "UIKit.lspkg/Scripts/Components/Layout2D/Flex/FlexItem"
 import {Slider} from "UIKit.lspkg/Scripts/Components/Slider/Slider"
 import {ToggleGroup} from "UIKit.lspkg/Scripts/Components/Toggle/ToggleGroup"
 import {CanvasController} from "UIKit.lspkg/Scripts/Utility/CanvasController"
+import {createChildSceneObjectWithParentLayer} from "UIKit.lspkg/Scripts/Utility/SceneUtilities"
 import {VisibilityGroup} from "UIKit.lspkg/Scripts/Utility/VisibilityGroup"
-import {InteractableManipulation} from "InteractionKit.lspkg/Components/Interaction/InteractableManipulation/InteractableManipulation"
+import {
+  RoundedRectangleVisual,
+  type RoundedRectangleVisualParameters,
+} from "UIKit.lspkg/Scripts/Visuals/RoundedRectangle/RoundedRectangleVisual"
 
 import {PRESETS, type PresetId} from "../Core/Presets"
-import {Intensity, Layout, smoothstep} from "../Core/Tokens"
+import {Copy, Intensity, Layout, type TokenColorName, smoothstep} from "../Core/Tokens"
 import {Venue, toCm} from "../Core/Venue"
 import {AudioCues} from "./AudioCues"
 import {ShowPlayer} from "./ShowPlayer"
 import * as Theme from "./SkycueTheme"
 import {START_VIEWPOINT_LOCAL} from "./StagePlacement"
+import {FlexAlign, FlexDirection, FlexJustify, brandLabel, findChild, fixedFrame, flex, item} from "./UiLayout"
 
 const TAG = "[ConsoleUI]"
 
-/** Console zone (spec section 4, verified in P1b), cm. */
+/** Console zone (spec sections 3 and 4, verified in P1b, resized in P3), cm. */
 export const CONSOLE_ZONE = {
-  widthCm: 18,
-  heightCm: 8,
+  widthCm: Layout.consoleWidthCm,
+  heightCm: Layout.consoleHeightCm,
   /** Horizontal distance from the venue's near edge to the console's top edge, toward the user. */
   frontCm: 4,
   /** Depth of the top edge below the venue plane. */
   dropCm: 3,
   /** Frame margin = the spec's 1 cm padding around the content. */
-  marginCm: 1,
+  marginCm: Layout.paddingCm,
 } as const
 
-/** Row heights and gaps inside the 16 x 6 cm content area, cm. */
-const ROWS = {status: 1.0, controls: 3.0, presets: 1.5, gap: 0.25}
+/** Row heights and gap inside the 19 x 7.5 cm content area, cm (0.5 cm grid, except the gap). */
+const ROWS = {status: 1.75, controls: 3.0, presets: 2.0, gap: 0.375}
 const CONTENT_W = CONSOLE_ZONE.widthCm - 2 * CONSOLE_ZONE.marginCm
 const CONTENT_H = CONSOLE_ZONE.heightCm - 2 * CONSOLE_ZONE.marginCm
 const PRIMARY = Layout.primaryButtonMinHeightCm
 const COLUMN_GAP = 0.5
-const TIME_W = 4
-/** Two equal chips fill the 16 cm row; at 6 cm "Opening" was cut to "Openin" (P2 capture). */
-const CHIP = {h: 1.5, opening: (CONTENT_W - COLUMN_GAP) / 2, celebration: (CONTENT_W - COLUMN_GAP) / 2}
-/** UIKit label size giving about 0.83 cm cap height (measured in P0). */
-const CHIP_TEXT_SIZE = 52
+/** Scrub column: the slider on top, elapsed / total under it. */
+const SCRUB = {w: CONTENT_W - 2 * PRIMARY - 2 * COLUMN_GAP, slider: 1.5, time: 1.5, trackH: 1.0, knob: 1.5}
+/**
+ * Chips sized to their labels in Rethink Sans at the label size (measured:
+ * "Opening" 6.31 cm, "Celebration" 8.75 cm) plus UIKit's 0.8 cm padding per
+ * side, on the 0.5 cm grid, filling the 19 cm row with the 0.5 cm gap.
+ */
+const CHIP = {h: ROWS.presets, w: {opening: 8.0, celebration: 10.5} as Record<PresetId, number>}
 const ICON_CM = 1.5
 /** Content sits in front of the Frame plate so they never z-fight. */
 const CONTENT_Z_LIFT = 0.6
@@ -103,6 +117,10 @@ export class ConsoleUI extends BaseScriptComponent {
   private wasPlayingBeforeScrub = false
   private shownPlaying: boolean | null = null
 
+  private eyeDistanceCm = 96
+  private status: {text: string; token: TokenColorName; until: number} | null = null
+  private shownToken: TokenColorName = "text"
+
   private hoverCount = 0
   private lastActivity = 0
   private fade: VisibilityGroup | null = null
@@ -132,6 +150,32 @@ export class ConsoleUI extends BaseScriptComponent {
     return this.scrubbing
   }
 
+  /** Distance from the start viewpoint to the console center, cm (text is sized for it). */
+  get viewDistanceCm(): number {
+    return this.eyeDistanceCm
+  }
+
+  /** The status row text as shown (tests read this). */
+  get statusText(): string {
+    return this.sceneLabel ? this.sceneLabel.text : ""
+  }
+
+  /** Shows a safety verdict on the status row for the status hold time. */
+  flashStatus(text: string, token: TokenColorName): void {
+    this.status = {text, token, until: getTime() + Theme.MotionS.statusHold}
+    this.refresh()
+  }
+
+  /** Presses and hovers on other console parts (the safety card) count as console activity. */
+  noteHover(on: boolean): void {
+    this.hover(on)
+  }
+
+  notePress(): void {
+    this.presses++
+    this.activity()
+  }
+
   // ------------------------------------------------------------ build
 
   private start(): void {
@@ -145,133 +189,121 @@ export class ConsoleUI extends BaseScriptComponent {
     const statusRow = findChild(host, "StatusRow")
     const controlRow = findChild(host, "ControlRow")
     const presetRow = findChild(host, "PresetRow")
-    const names = ["SceneLabel", "TimeLabel", "PlayPause", "Restart", "Scrub", "ChipOpening", "ChipCelebration"]
+    const names = ["SceneLabel", "ScrubColumn", "Scrub", "TimeLabel", "PlayPause", "Restart", "ChipOpening", "ChipCelebration"]
     const nodes = names.map((n) => findChild(host, n))
     if (!panel || !content || !statusRow || !controlRow || !presetRow || nodes.some((n) => n === null)) {
-      print(`${TAG} ERROR: console hosts missing in the scene (Panel, Content, rows, controls)`)
+      print(`${TAG} ERROR: console hosts missing in the scene (Panel, Content, rows, ScrubColumn, controls)`)
       return
     }
-    const [sceneLabelObj, timeLabelObj, playObj, restartObj, scrubObj, chipOpeningObj, chipCelebrationObj] =
+    const [sceneLabelObj, scrubColumnObj, scrubObj, timeLabelObj, playObj, restartObj, chipOpeningObj, chipCelebrationObj] =
       nodes as SceneObject[]
 
     Theme.useFont(this.font)
     this.place(host)
     new CanvasController(host).ensure(new vec2(CONSOLE_ZONE.widthCm, CONSOLE_ZONE.heightCm))
-    this.buildFrame(panel)
+    this.frame = fixedFrame(panel, CONTENT_W, CONTENT_H, CONSOLE_ZONE.marginCm, (on) => this.hover(on), () =>
+      print(`${TAG} frame ready: inner ${CONTENT_W} x ${CONTENT_H} cm, margin ${CONSOLE_ZONE.marginCm} cm`),
+    )
     content.getTransform().setLocalPosition(new vec3(0, 0, CONTENT_Z_LIFT))
 
-    // Column of three rows filling the 16 x 6 cm content area.
+    // Column of three rows filling the 19 x 7.5 cm content area.
     const column = flex(content, FlexDirection.Column, CONTENT_W, CONTENT_H, 0)
     column.alignItems = FlexAlign.Stretch
     column.rowGap = ROWS.gap
-    const statusFlex = flex(statusRow, FlexDirection.Row, CONTENT_W, ROWS.status, COLUMN_GAP)
-    statusFlex.justifyContent = FlexJustify.SpaceBetween
+    const statusFlex = flex(statusRow, FlexDirection.Row, CONTENT_W, ROWS.status, 0)
     const controlFlex = flex(controlRow, FlexDirection.Row, CONTENT_W, ROWS.controls, COLUMN_GAP)
     const presetFlex = flex(presetRow, FlexDirection.Row, CONTENT_W, ROWS.presets, COLUMN_GAP)
     column.addItems([item(statusRow, -1, ROWS.status), item(controlRow, -1, ROWS.controls), item(presetRow, -1, ROWS.presets)])
 
-    // Status row: scene label (left) and time (right), tabular digits.
-    const labelW = CONTENT_W - TIME_W - COLUMN_GAP
-    this.sceneLabel = this.text(sceneLabelObj, "text", labelW, HorizontalAlignment.Left)
-    this.timeLabel = this.text(timeLabelObj, "textMuted", TIME_W, HorizontalAlignment.Right)
-    statusFlex.addItems([item(sceneLabelObj, labelW, ROWS.status), item(timeLabelObj, TIME_W, ROWS.status)])
+    // Status row: the scene label, full width (the safety verdicts need about 18.9 cm).
+    this.sceneLabel = this.text(sceneLabelObj, "text", CONTENT_W, ROWS.status, HorizontalAlignment.Left)
+    statusFlex.addItems([item(sceneLabelObj, CONTENT_W, ROWS.status)])
 
-    // Control row: play/pause, restart, scrub.
+    // Control row: play/pause, restart, and the scrub column (slider over elapsed / total).
     const play = this.iconButton(playObj, this.iconPlay, "Primary")
     this.playButton = play.button
     this.playContent = play.content
     play.button.onTriggerUp.add(() => this.press("play/pause", () => this.player.togglePlay()))
     const restart = this.iconButton(restartObj, this.iconRestart, "Secondary")
     restart.button.onTriggerUp.add(() => this.press("restart", () => this.player.restart()))
-    const sliderW = CONTENT_W - 2 * PRIMARY - 2 * COLUMN_GAP
-    this.slider = this.buildSlider(scrubObj, sliderW)
-    controlFlex.addItems([item(playObj, PRIMARY, PRIMARY), item(restartObj, PRIMARY, PRIMARY), item(scrubObj, sliderW, ROWS.controls)])
+    const scrubFlex = flex(scrubColumnObj, FlexDirection.Column, SCRUB.w, ROWS.controls, 0)
+    scrubFlex.alignItems = FlexAlign.Stretch
+    scrubFlex.justifyContent = FlexJustify.Center
+    this.slider = this.buildSlider(scrubObj, SCRUB.w)
+    this.timeLabel = this.text(timeLabelObj, "textMuted", SCRUB.w, SCRUB.time, HorizontalAlignment.Right)
+    scrubFlex.addItems([item(scrubObj, SCRUB.w, SCRUB.slider), item(timeLabelObj, SCRUB.w, SCRUB.time)])
+    controlFlex.addItems([item(playObj, PRIMARY, PRIMARY), item(restartObj, PRIMARY, PRIMARY), item(scrubColumnObj, SCRUB.w, ROWS.controls)])
 
     // Preset row: two exclusive chips.
     const group = presetRow.createComponent(ToggleGroup.getTypeName()) as ToggleGroup
-    const chipSpecs: Array<[PresetId, SceneObject, number]> = [
-      ["opening", chipOpeningObj, CHIP.opening],
-      ["celebration", chipCelebrationObj, CHIP.celebration],
+    const chipSpecs: Array<[PresetId, SceneObject]> = [
+      ["opening", chipOpeningObj],
+      ["celebration", chipCelebrationObj],
     ]
     const chipItems: FlexItem[] = []
-    for (const [id, obj, w] of chipSpecs) {
-      const chip = this.chip(obj, PRESETS[id].title, w, id === this.player.presetId)
+    for (const [id, obj] of chipSpecs) {
+      const chip = this.chip(obj, PRESETS[id].title, CHIP.w[id], id === this.player.presetId)
       group.registerToggleable(chip, id)
       chip.onTriggerUp.add(() => this.press(`preset ${id}`, () => this.player.load(id, true)))
       this.chips.set(id, chip)
-      chipItems.push(item(obj, w, CHIP.h))
+      chipItems.push(item(obj, CHIP.w[id], CHIP.h))
     }
     presetFlex.addItems(chipItems)
 
     this.player.onChange(() => this.refresh())
+    this.player.onShowStart(() => this.audio.playSwell())
+    this.player.onLoad((report) => {
+      if (report.issues.length === 0) {
+        this.flashStatus(Copy.safe(report.closestPassM), "safe")
+      } else {
+        this.status = null
+      }
+    })
+    this.player.onFix((fix) => {
+      if (fix.report.issues.length === 0) {
+        this.flashStatus(Copy.resolved(fix.report.closestPassM), "safe")
+      }
+    })
+    // The first show loaded before this subscription: show its verdict now.
+    const first = this.player.safety
+    if (first && first.issues.length === 0) {
+      this.flashStatus(Copy.safe(first.closestPassM), "safe")
+    }
     this.lastActivity = getTime()
     this.refresh()
     print(
       `${TAG} built: frame ${CONSOLE_ZONE.widthCm} x ${CONSOLE_ZONE.heightCm} cm, content ${CONTENT_W} x ${CONTENT_H} cm, ` +
-        `5 targets (play ${PRIMARY} cm, restart ${PRIMARY} cm, slider ${sliderW} cm, chips ${CHIP.opening}/${CHIP.celebration} x ${CHIP.h} cm)`,
+        `5 targets (play ${PRIMARY} cm, restart ${PRIMARY} cm, slider ${SCRUB.w} cm with a ${SCRUB.knob} cm knob, ` +
+        `chips ${CHIP.w.opening} and ${CHIP.w.celebration} x ${CHIP.h} cm); label cap ${Theme.capCm("label", this.eyeDistanceCm).toFixed(3)} cm ` +
+        `(${Theme.capDeg("label")} deg at ${this.eyeDistanceCm.toFixed(1)} cm), text size ${Theme.textSize("label", this.eyeDistanceCm).toFixed(1)}`,
     )
   }
 
   /** Console zone from spec section 4: top edge in front of the near edge, below the plane, facing the eye. */
   private place(host: SceneObject): void {
     const top = new vec3(0, -CONSOLE_ZONE.dropCm, toCm(Venue.depthM / 2) + CONSOLE_ZONE.frontCm)
-    const tilt = Math.atan2(START_VIEWPOINT_LOCAL.y - top.y, START_VIEWPOINT_LOCAL.z - top.z)
+    const eye = new vec3(START_VIEWPOINT_LOCAL.x, START_VIEWPOINT_LOCAL.y, START_VIEWPOINT_LOCAL.z)
+    const tilt = Math.atan2(eye.y - top.y, eye.z - top.z)
     const down = new vec3(0, -Math.cos(tilt), Math.sin(tilt))
     const center = top.add(down.uniformScale(CONSOLE_ZONE.heightCm / 2))
     const t = host.getTransform()
     t.setLocalPosition(center)
     t.setLocalRotation(quat.angleAxis(-tilt, vec3.right()))
+    this.eyeDistanceCm = eye.sub(center).length
     print(
       `${TAG} placed: center (${center.x.toFixed(2)}, ${center.y.toFixed(2)}, ${center.z.toFixed(2)}) cm in StageRoot, ` +
-        `tilt ${((tilt * 180) / Math.PI).toFixed(1)} deg toward the start viewpoint`,
+        `tilt ${((tilt * 180) / Math.PI).toFixed(1)} deg toward the start viewpoint, ${this.eyeDistanceCm.toFixed(1)} cm from it`,
     )
   }
 
-  /** A fixed (not movable, not scalable) Frame: 16 x 6 cm content plus a 1 cm margin. */
-  private buildFrame(panel: SceneObject): void {
-    const frame = panel.createComponent(Frame.getTypeName()) as Frame
-    frame.autoShowHide = false
-    frame.autoScaleContent = false
-    frame.allowScaling = false
-    frame.allowTranslation = false
-    frame.onInitialized.add(() => {
-      frame.innerSize = new vec2(CONTENT_W, CONTENT_H)
-      frame.margin = CONSOLE_ZONE.marginCm
-      frame.hasShadow = false
-      frame.showCloseButton = false
-      frame.showFollowButton = false
-      const manip = panel.getComponent(InteractableManipulation.getTypeName()) as InteractableManipulation | null
-      if (manip && !isNull(manip)) {
-        manip.setCanTranslate(false)
-        manip.setCanRotate(false)
-        manip.setCanScale(false)
-        manip.enabled = false
-      }
-      const plane = frame.interactionPlane
-      if (plane && !isNull(plane)) {
-        plane.enabled = false
-      }
-      for (let i = panel.getChildrenCount() - 1; i >= 0; i--) {
-        const child = panel.getChild(i)
-        if (!isNull(child) && child.name === "InteractionPlaneColliderRoot") {
-          child.enabled = false
-        }
-      }
-      frame.onHoverEnterInnerInteractable.add(() => this.hover(true))
-      frame.onHoverExitInnerInteractable.add(() => this.hover(false))
-      print(`${TAG} frame ready: inner ${CONTENT_W} x ${CONTENT_H} cm, margin ${frame.margin} cm`)
-    })
-    this.frame = frame
-  }
-
-  private text(obj: SceneObject, token: "text" | "textMuted", width: number, align: HorizontalAlignment): Text {
+  private text(obj: SceneObject, token: "text" | "textMuted", width: number, height: number, align: HorizontalAlignment): Text {
     const t = obj.createComponent("Component.Text") as Text
-    Theme.styleText(t, "label", token)
+    Theme.styleTextAt(t, "label", token, this.eyeDistanceCm)
     t.horizontalAlignment = align
     t.verticalAlignment = VerticalAlignment.Center
     t.horizontalOverflow = HorizontalOverflow.Shrink
     t.verticalOverflow = VerticalOverflow.Overflow
-    t.layoutRect = Rect.create(-width / 2, width / 2, -ROWS.status / 2, ROWS.status / 2)
+    t.layoutRect = Rect.create(-width / 2, width / 2, -height / 2, height / 2)
     return t
   }
 
@@ -292,7 +324,7 @@ export class ConsoleUI extends BaseScriptComponent {
     button.setIsToggleable(true)
     button.size = new vec3(width, CHIP.h, 1)
     button.initialize()
-    addContentToElement(obj, {text: label, textSize: CHIP_TEXT_SIZE})
+    brandLabel(this, obj, label, Theme.textSize("label", this.eyeDistanceCm), this.font, Theme.fontWeight("label"))
     if (on) {
       button.toggle(true)
     }
@@ -302,8 +334,12 @@ export class ConsoleUI extends BaseScriptComponent {
 
   private buildSlider(obj: SceneObject, width: number): Slider {
     const slider = obj.createComponent(Slider.getTypeName()) as Slider
-    slider.size = new vec3(width, 2, 1)
+    slider.size = new vec3(width, SCRUB.trackH, 1)
+    slider.customKnobSize = true
+    slider.knobSize = new vec2(SCRUB.knob, SCRUB.knob)
     slider.initialize()
+    this.giveKnob(obj, slider)
+    slider.knobCornerRadiusOverride = SCRUB.knob / 2
     slider.onTriggerDown.add(() => this.tick())
     slider.onHoverEnter.add(() => this.hover(true))
     slider.onHoverExit.add(() => this.hover(false))
@@ -331,6 +367,24 @@ export class ConsoleUI extends BaseScriptComponent {
     slider.onTriggerEndOutside.add(end("release outside"))
     slider.onTriggerCanceled.add(end("cancel"))
     return slider
+  }
+
+  /**
+   * System 3.0 hides the slider knob (SliderKnob.knobVisible = false). The
+   * scrub slider needs a distinct one (spec section 3): a round knob in the
+   * `text` token with a `cue` ring on hover and press.
+   */
+  private giveKnob(obj: SceneObject, slider: Slider): void {
+    const knobObject = createChildSceneObjectWithParentLayer("ScrubKnob", obj)
+    const solid = Theme.color("text")
+    const ring = Theme.color("cue")
+    const style: Partial<RoundedRectangleVisualParameters> = {
+      default: {baseType: "Color", baseColor: solid, hasBorder: false},
+      hovered: {baseType: "Color", baseColor: solid, hasBorder: true, borderColor: ring, borderSize: 0.15},
+      triggered: {baseType: "Color", baseColor: solid, hasBorder: true, borderColor: ring, borderSize: 0.2},
+    }
+    const visual = new RoundedRectangleVisual({sceneObject: knobObject, style})
+    slider.knobVisual = visual
   }
 
   private endScrub(how: string): void {
@@ -366,7 +420,7 @@ export class ConsoleUI extends BaseScriptComponent {
     this.presses++
     this.activity()
     action()
-    print(`${TAG} press ${name} -> "${this.player.label}" ${this.player.clock}${this.player.isPlaying ? " playing" : " paused"}`)
+    print(`${TAG} press ${name} -> "${this.statusText}" ${this.player.clock}${this.player.isPlaying ? " playing" : " paused"}`)
   }
 
   private hover(on: boolean): void {
@@ -381,8 +435,21 @@ export class ConsoleUI extends BaseScriptComponent {
   /** Status, icon and slider, right after any player change (well within 100 ms). */
   private refresh(): void {
     const p = this.player
-    if (this.sceneLabel && this.sceneLabel.text !== p.label) {
-      this.sceneLabel.text = p.label
+    if (this.status && getTime() >= this.status.until) {
+      this.status = null
+    }
+    const text = this.status ? this.status.text : p.label
+    const token: TokenColorName = this.status ? this.status.token : "text"
+    if (this.sceneLabel) {
+      if (this.sceneLabel.text !== text) {
+        this.sceneLabel.text = text
+      }
+      if (this.shownToken !== token) {
+        this.shownToken = token
+        this.sceneLabel.textFill.color = Theme.color(token)
+        // The fade group replays the colors it captured; rebaseline after a tint change.
+        this.fade?.refresh()
+      }
     }
     const clock = p.clock
     if (this.timeLabel && this.timeLabel.text !== clock) {
@@ -392,10 +459,13 @@ export class ConsoleUI extends BaseScriptComponent {
       this.shownPlaying = p.isPlaying
       this.playContent.leadingIcon = p.isPlaying ? this.iconPause : this.iconPlay
     }
+    // Mirror the player: `isOn` is a silent set. `toggle()` is explicit, and the
+    // group (all-off not allowed) would turn the last chip back on while a dev
+    // show that has no chip is loaded.
     for (const [id, chip] of this.chips) {
       const on = id === p.presetId
       if (chip.isOn !== on) {
-        chip.toggle(on)
+        chip.isOn = on
       }
     }
     if (this.slider && !this.scrubbing && p.duration > 0) {
@@ -437,44 +507,4 @@ export class ConsoleUI extends BaseScriptComponent {
     this.opacity = k >= 1 ? this.fadeTo : this.fadeFrom + (this.fadeTo - this.fadeFrom) * k
     this.fade.opacity = this.opacity
   }
-}
-
-// ------------------------------------------------------------ helpers
-
-/** Depth-first search for a descendant by name. */
-function findChild(root: SceneObject, name: string): SceneObject | null {
-  for (let i = 0; i < root.getChildrenCount(); i++) {
-    const child = root.getChild(i)
-    if (child.name === name) {
-      return child
-    }
-    const hit = findChild(child, name)
-    if (hit) {
-      return hit
-    }
-  }
-  return null
-}
-
-function flex(obj: SceneObject, direction: FlexDirection, width: number, height: number, gap: number): FlexLayout {
-  const f = obj.createComponent(FlexLayout.getTypeName()) as FlexLayout
-  f.autoDiscoverItemsOnStart = false
-  f.direction = direction
-  f.width = width
-  f.height = height
-  f.justifyContent = FlexJustify.Start
-  f.alignItems = FlexAlign.Center
-  f.columnGap = gap
-  return f
-}
-
-/** FlexItem with fixed size; width -1 leaves it to the container's stretch. */
-function item(obj: SceneObject, width: number, height: number): FlexItem {
-  const it = obj.createComponent(FlexItem.getTypeName()) as FlexItem
-  if (width > 0) {
-    it.overrideWidth = width
-  }
-  it.overrideHeight = height
-  it.flexShrink = 0
-  return it
 }

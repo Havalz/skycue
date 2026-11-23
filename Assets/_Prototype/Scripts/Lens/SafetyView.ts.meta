@@ -1,0 +1,62 @@
+- !<AssetImportMetadata/4e952286-d971-491f-a69e-8d769006b9cb>
+  ImportedAssetIds:
+    TypeScriptAsset: !<reference> 49af51b1-5112-406a-94aa-1cd3bab6a533
+  ImporterName: TypeScriptAssetImporter
+  PrimaryAsset: !<reference> 49af51b1-5112-406a-94aa-1cd3bab6a533
+  PackageType: NotAPackage
+  LegacyPackagePolicy: ~
+  ExtraData:
+    {}
+  AssetDataMap:
+    TypeScriptAsset: !<own> 22397439-7e6c-4947-9ce3-c57937b168e5
+  DependentFiles:
+    []
+  ImporterSettings: !<AssetImporterSettings>
+    {}
+  CompressionSettings: !<own> 00000000-0000-0000-0000-000000000000
+- !<TypeScriptAssetData/22397439-7e6c-4947-9ce3-c57937b168e5>
+  SvgIcon: ""
+  SetupScript:
+    code: ""
+  Description: ""
+  VersionMajor: 0
+  VersionMinor: 0
+  VersionPatch: 0
+  VersionPrerelease: ""
+  UpdateOrder: 0
+  RunInEditor: false
+  ComponentUid: da212c81-587c-4bd6-a1c5-65915da45378
+  ExportUid: 00000000-0000-0000-0000-000000000000
+  PackagePolicy: CanBeUnpacked
+  ScriptInputsHidden:
+    audio: false
+    console: false
+    font: false
+    lineMaterial: false
+    player: false
+    swarm: false
+  ScriptTypesHidden:
+    {}
+  ReadMe: !<reference> 00000000-0000-0000-0000-000000000000
+  DeclarationFile: !<reference> 00000000-0000-0000-0000-000000000000
+  Tags:
+    []
+  Attachments:
+    []
+  DefaultScriptInputs:
+    - player: !<MappingBased.AssignableType_1> 00000000-0000-0000-0000-000000000000
+      audio: !<MappingBased.AssignableType_2> 00000000-0000-0000-0000-000000000000
+      console: !<MappingBased.AssignableType_3> 00000000-0000-0000-0000-000000000000
+      swarm: !<reference.SceneObject> 00000000-0000-0000-0000-000000000000
+      lineMaterial: !<reference.Material> 00000000-0000-0000-0000-000000000000
+      font: !<reference.Font> 00000000-0000-0000-0000-000000000000
+  ScriptTypes:
+    -
+      {}
+  InputLines:
+    - // @input AssignableType_1 player
+    - // @input AssignableType_2 audio
+    - // @input AssignableType_3 console
+    - // @input SceneObject swarm
+    - // @input Asset.Material lineMaterial
+    - '// @input Asset.Font font {"hint":"Assets/_Prototype/Fonts/RethinkSans-Variable.ttf, for the fix button label"}'

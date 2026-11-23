@@ -12,7 +12,7 @@
 
 import {createChildSceneObjectWithParentLayer} from "UIKit.lspkg/Scripts/Utility/SceneUtilities"
 
-import {Intensity, Typography} from "../Core/Tokens"
+import {Intensity} from "../Core/Tokens"
 import {CM_PER_M, Venue, padOutline, toCm} from "../Core/Venue"
 import * as Theme from "./SkycueTheme"
 import {START_VIEWPOINT_LOCAL} from "./StagePlacement"
@@ -67,8 +67,8 @@ export function plaqueFrame(): PlaqueFrame {
   const toEye = eye.sub(origin)
   const tilt = Math.atan2(toEye.y, toEye.z)
   const up = new vec3(0, Math.cos(tilt), -Math.sin(tilt))
-  // Keep the label at the angular size of the label cap height at the reference distance.
-  const capCm = Math.max(Typography.labelCapCm, (Typography.labelCapCm * toEye.length) / Typography.viewingDistanceCm)
+  // Label cap height by visual angle (0.68 deg) at the plaque's real distance from the start pose.
+  const capCm = Theme.capCm("label", toEye.length)
   return {origin, right: new vec3(1, 0, 0), up, tiltDeg: (tilt * 180) / Math.PI, capCm}
 }
 

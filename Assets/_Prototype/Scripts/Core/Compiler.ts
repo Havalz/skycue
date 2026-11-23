@@ -14,8 +14,16 @@
 //      the sum of squared distances from where it is (Assignment.ts).
 //   5. Trajectories: straight lines, every drone on the same smoothstep timing
 //      (Evaluate.ts).
-// Takeoff from the pad (into scene 1, over scene 1's transitionS) and landing
-// back onto the pad are added automatically.
+//
+// Takeoff from the pad (into scene 1) and landing back onto the pad are added
+// automatically. Their durations are computed from the speed limit,
+// ceil(1.5 * maxDistance / maxSpeed + 0.5), so they are always safe; scene 1's
+// authored transitionS is therefore not used. Scene transitions keep their
+// authored duration and are checked by Safety.ts.
+//
+// The P3 fixes recompile only what they touch (Fixes.ts): Respace rebuilds one
+// scene's formation and the assignments from that scene on (later formations
+// are reused); Slow down changes one duration and re-times the show.
 //
 // Coordinates are show space (Core/Venue.ts): meters, origin at the venue
 // center on the ground, x right, y up, z toward the audience.
@@ -30,7 +38,7 @@ export const COMPILED_SHOW_VERSION = "skycue.compiled.v1"
 
 /**
  * Safety design defaults (spec section 6). Configurable, not certification
- * values. The P3 checker reads the same numbers.
+ * values. Safety.ts reads the same numbers.
  */
 export const ShowLimits = {
   minSeparationM: 1.5,
@@ -52,22 +60,39 @@ export const DEFAULT_ENVELOPE: Envelope = {
   halfDepthM: Venue.depthM / 2 + Venue.geofenceMarginM,
 }
 
+/** "reversed" is a dev-only, deliberately poor assignment that exercises the separation sampler (Crossfire). */
+export type AssignmentMode = "optimal" | "reversed"
+
 export interface CompileOptions {
   /** Seed for every seeded choice (3D shape orientation). */
   seed?: number
   /** Target spacing along outlines, meters. Never below minSeparationM. */
   spacingM?: number
   minSeparationM?: number
-  /** Landing duration, seconds. */
-  landingS?: number
+  /** Speed limit used for the computed takeoff and landing durations. */
+  maxSpeedMps?: number
   /** Overrides for the flight envelope (tests use this to force the clamp). */
   envelope?: Partial<Envelope>
+  /** Dev only (Crossfire): per-scene offsets of the formation center, meters. */
+  sceneOffsetsM?: ReadonlyArray<Vec3M | undefined>
+  /** Dev only: swaps the optimal assignment for a deliberately poor one. */
+  assignment?: AssignmentMode
+}
+
+/** Every option with its value filled in. Kept on the show so a fix recompiles with the same settings. */
+export interface ResolvedCompileOptions {
+  seed: number
+  spacingM: number
+  minSeparationM: number
+  maxSpeedMps: number
+  envelope: Envelope
+  sceneOffsetsM: Vec3M[]
+  assignment: AssignmentMode
 }
 
 export const CompileDefaults = {
   seed: 0x5c1c0e,
   spacingM: 2.0,
-  landingS: 10,
 } as const
 
 /** Reserve layer grid: 30 columns at 2.5 m, rows going back from the near row. */
@@ -103,7 +128,7 @@ export interface Keyframe {
 
 export interface CompiledScene {
   index: number
-  /** The validated scene, with sizeM after the envelope clamp. */
+  /** The validated scene, with sizeM after the envelope clamp (and transitionS after any Slow down). */
   spec: SceneSpec
   label: string
   activeCount: number
@@ -112,6 +137,10 @@ export interface CompiledScene {
   spacingM: number
   /** Envelope clamp factor applied to sizeM (1 = untouched). */
   envelopeScale: number
+  /** Formation center, meters. */
+  center: Vec3M
+  /** Slot positions, meters: the formation first (activeCount), then the reserve slots. */
+  slots: Float32Array
 }
 
 export interface CompiledShow {
@@ -120,156 +149,62 @@ export interface CompiledShow {
   droneCount: number
   seed: number
   duration: number
+  /** Computed takeoff and landing durations, seconds. */
+  takeoffS: number
+  landingS: number
   scenes: CompiledScene[]
   /** 0 = pad before takeoff, 1..S = scenes, S + 1 = pad after landing. */
   keyframes: Keyframe[]
   segments: Segment[]
-  /** Every validation and clamp change, in order. */
+  /** Every validation, clamp and fix change, in order. */
   log: string[]
+  options: ResolvedCompileOptions
 }
 
 /** Compiles any input (preset, AI JSON) into a playable, deterministic show. */
 export function compileShow(input: unknown, options: CompileOptions = {}): CompiledShow {
-  const seed = (options.seed ?? CompileDefaults.seed) >>> 0
-  const minSep = options.minSeparationM ?? ShowLimits.minSeparationM
-  const spacing = Math.max(options.spacingM ?? CompileDefaults.spacingM, minSep)
-  const landingS = options.landingS ?? CompileDefaults.landingS
-  const env: Envelope = {...DEFAULT_ENVELOPE, ...(options.envelope ?? {})}
-
+  const opts = resolveOptions(options)
   const {spec, changes} = validateShowSpec(input)
   const log = [...changes]
   const N = spec.droneCount
-  const center: Vec3M = {x: 0, y: Venue.formationCenterAltM, z: Venue.imagePlaneZM}
-  const reserveSlots = reserveLayer(N)
+  const scenes = spec.scenes.map((scene, s) => buildScene(scene, s, N, opts, log))
+  const keyframes = chainKeyframes([padKeyframe(N)], scenes, opts)
+  return assemble(spec.title, N, scenes, keyframes, log, opts)
+}
 
-  const pad = flatten(padPositions(N))
-  const warm = rgbOf(DEFAULT_SHOW_COLOR)
-  const keyframes: Keyframe[] = [uniformKeyframe(pad, warm, 1)]
-  const scenes: CompiledScene[] = []
+/**
+ * Rebuilds scene `s` from a new scene spec and recompiles only what depends on
+ * it: keyframes before scene s are kept, later formations are reused, and the
+ * assignments from scene s to the landing are redone. Used by Respace.
+ */
+export function recompileScene(show: CompiledShow, s: number, spec: SceneSpec, logLine: string): CompiledShow {
+  const log = [...show.log, logLine]
+  const scenes = show.scenes.slice()
+  scenes[s] = buildScene(spec, s, show.droneCount, show.options, log)
+  const keyframes = chainKeyframes(show.keyframes.slice(0, s + 1), scenes, show.options)
+  return assemble(show.title, show.droneCount, scenes, keyframes, log, show.options)
+}
 
-  spec.scenes.forEach((scene, s) => {
-    const label = shapeLabel(scene.shape, scene.text)
+/**
+ * Sets the authored transition into scene `s` and re-times the show. Positions
+ * and assignments are untouched, so nothing else is recompiled. Used by Slow
+ * down. The value may exceed the authoring limit (12 s): it is a computed fix,
+ * not authored input.
+ */
+export function retimeTransition(show: CompiledShow, s: number, transitionS: number, logLine: string): CompiledShow {
+  const scenes = show.scenes.slice()
+  scenes[s] = {...scenes[s], spec: {...scenes[s].spec, transitionS}}
+  return assemble(show.title, show.droneCount, scenes, show.keyframes, [...show.log, logLine], show.options)
+}
 
-    // Envelope clamp: rebuild at a smaller size rather than squeezing points,
-    // so the spacing along the outline is kept.
-    const scale = envelopeScale(scene, center, env, seed)
-    const sizeM = scene.sizeM * scale
-    if (scale < 1) {
-      log.push(
-        `scene ${s + 1} (${label}): ${round1(scene.sizeM)} m -> ${round1(sizeM)} m to stay inside ` +
-          `${env.altitudeMinM} to ${env.altitudeMaxM} m and the geofence`,
-      )
-    }
+/** The size scene `s` of this show would get after the envelope clamp, for a new spec. */
+export function clampedSizeM(show: CompiledShow, s: number, spec: SceneSpec): number {
+  return spec.sizeM * envelopeScale(spec, show.scenes[s].center, show.options.envelope, show.options.seed)
+}
 
-    const formation = buildFormation({
-      shape: scene.shape,
-      sizeM,
-      text: scene.text,
-      spacingM: spacing,
-      minSeparationM: minSep,
-      maxPoints: N,
-      forcedCount: scene.drones,
-      seed,
-    })
-    const active = formation.points.length
-    if (scene.drones !== undefined && active !== scene.drones) {
-      log.push(`scene ${s + 1} (${label}): forced ${scene.drones} drones -> ${active}`)
-    }
-
-    // Slots: formation first, then as many reserve slots as there are spare drones.
-    const slots = new Float32Array(N * 3)
-    for (let k = 0; k < active; k++) {
-      const p = formation.points[k]
-      slots[k * 3] = center.x + p.x
-      slots[k * 3 + 1] = center.y + p.y
-      slots[k * 3 + 2] = center.z + p.z
-    }
-    for (let k = active; k < N; k++) {
-      const r = reserveSlots[k - active]
-      slots[k * 3] = r.x
-      slots[k * 3 + 1] = r.y
-      slots[k * 3 + 2] = r.z
-    }
-
-    const prev = keyframes[keyframes.length - 1]
-    const assign = assignMinSquared(prev.positions, slots, N)
-    const color = rgbOf(scene.color)
-    const next: Keyframe = {
-      positions: new Float32Array(N * 3),
-      colors: new Float32Array(N * 3),
-      led: new Float32Array(N),
-    }
-    for (let i = 0; i < N; i++) {
-      const j = assign[i]
-      next.positions[i * 3] = slots[j * 3]
-      next.positions[i * 3 + 1] = slots[j * 3 + 1]
-      next.positions[i * 3 + 2] = slots[j * 3 + 2]
-      const on = j < active
-      // Reserve drones keep their last color while their LEDs fade out.
-      next.colors[i * 3] = on ? color[0] : prev.colors[i * 3]
-      next.colors[i * 3 + 1] = on ? color[1] : prev.colors[i * 3 + 1]
-      next.colors[i * 3 + 2] = on ? color[2] : prev.colors[i * 3 + 2]
-      next.led[i] = on ? 1 : 0
-    }
-    keyframes.push(next)
-    scenes.push({
-      index: s,
-      spec: {...scene, sizeM},
-      label,
-      activeCount: active,
-      reserveCount: N - active,
-      spacingM: formation.spacingM,
-      envelopeScale: scale,
-    })
-  })
-
-  // Landing: every drone back to a pad slot, LEDs warm white.
-  const last = keyframes[keyframes.length - 1]
-  const landAssign = assignMinSquared(last.positions, pad, N)
-  const landed = uniformKeyframe(new Float32Array(N * 3), warm, 1)
-  for (let i = 0; i < N; i++) {
-    const j = landAssign[i]
-    landed.positions[i * 3] = pad[j * 3]
-    landed.positions[i * 3 + 1] = pad[j * 3 + 1]
-    landed.positions[i * 3 + 2] = pad[j * 3 + 2]
-  }
-  keyframes.push(landed)
-
-  // Timeline.
-  const segments: Segment[] = []
-  let t = 0
-  const move = (kind: SegmentKind, sceneIndex: number, from: number, to: number, dur: number): void => {
-    const d = maxDistance(keyframes[from].positions, keyframes[to].positions)
-    segments.push({
-      kind,
-      sceneIndex,
-      t0: t,
-      t1: t + dur,
-      from,
-      to,
-      maxDistanceM: d,
-      peakSpeedMps: (Motion.smoothstepPeakSpeedFactor * d) / dur,
-    })
-    t += dur
-  }
-  spec.scenes.forEach((scene, s) => {
-    move(s === 0 ? "takeoff" : "transition", s, s, s + 1, scene.transitionS)
-    segments.push({kind: "hold", sceneIndex: s, t0: t, t1: t + scene.holdS, from: s + 1, to: s + 1, maxDistanceM: 0, peakSpeedMps: 0})
-    t += scene.holdS
-  })
-  move("landing", -1, keyframes.length - 2, keyframes.length - 1, landingS)
-
-  return {
-    version: COMPILED_SHOW_VERSION,
-    title: spec.title,
-    droneCount: N,
-    seed,
-    duration: t,
-    scenes,
-    keyframes,
-    segments,
-    log,
-  }
+/** Takeoff and landing duration for a move of `maxDistanceM`: always within the speed limit. */
+export function safeDurationS(maxDistanceM: number, maxSpeedMps: number = ShowLimits.maxSpeedMps): number {
+  return Math.ceil((Motion.smoothstepPeakSpeedFactor * maxDistanceM) / maxSpeedMps + 0.5)
 }
 
 /** Reserve layer slots for up to `count` drones, nearest-and-centered first. */
@@ -294,6 +229,197 @@ export function reserveLayer(count: number): Vec3M[] {
   return slots.slice(0, count).map(({x, y, z}) => ({x, y, z}))
 }
 
+// ---------------------------------------------------------------- internals
+
+function resolveOptions(o: CompileOptions): ResolvedCompileOptions {
+  const minSeparationM = o.minSeparationM ?? ShowLimits.minSeparationM
+  return {
+    seed: (o.seed ?? CompileDefaults.seed) >>> 0,
+    spacingM: Math.max(o.spacingM ?? CompileDefaults.spacingM, minSeparationM),
+    minSeparationM,
+    maxSpeedMps: o.maxSpeedMps ?? ShowLimits.maxSpeedMps,
+    envelope: {...DEFAULT_ENVELOPE, ...(o.envelope ?? {})},
+    sceneOffsetsM: (o.sceneOffsetsM ?? []).map((v) => (v ? {x: v.x, y: v.y, z: v.z} : {x: 0, y: 0, z: 0})),
+    assignment: o.assignment ?? "optimal",
+  }
+}
+
+/** Formation and reserve slots for one scene, with the envelope clamp. */
+function buildScene(scene: SceneSpec, s: number, N: number, opts: ResolvedCompileOptions, log: string[]): CompiledScene {
+  const label = shapeLabel(scene.shape, scene.text)
+  const off = opts.sceneOffsetsM[s] ?? {x: 0, y: 0, z: 0}
+  const center: Vec3M = {x: off.x, y: Venue.formationCenterAltM + off.y, z: Venue.imagePlaneZM + off.z}
+  const env = opts.envelope
+
+  // Envelope clamp: rebuild at a smaller size rather than squeezing points,
+  // so the spacing along the outline is kept.
+  const scale = envelopeScale(scene, center, env, opts.seed)
+  const sizeM = scene.sizeM * scale
+  if (scale < 1) {
+    log.push(
+      `scene ${s + 1} (${label}): ${round1(scene.sizeM)} m -> ${round1(sizeM)} m to stay inside ` +
+        `${env.altitudeMinM} to ${env.altitudeMaxM} m and the geofence`,
+    )
+  }
+
+  const formation = buildFormation({
+    shape: scene.shape,
+    sizeM,
+    text: scene.text,
+    spacingM: opts.spacingM,
+    minSeparationM: opts.minSeparationM,
+    maxPoints: N,
+    forcedCount: scene.drones,
+    seed: opts.seed,
+  })
+  const active = formation.points.length
+  if (scene.drones !== undefined && active !== scene.drones) {
+    log.push(`scene ${s + 1} (${label}): forced ${scene.drones} drones -> ${active}`)
+  }
+
+  const reserve = reserveLayer(N - active)
+  const slots = new Float32Array(N * 3)
+  for (let k = 0; k < active; k++) {
+    const p = formation.points[k]
+    slots[k * 3] = center.x + p.x
+    slots[k * 3 + 1] = center.y + p.y
+    slots[k * 3 + 2] = center.z + p.z
+  }
+  for (let k = active; k < N; k++) {
+    const r = reserve[k - active]
+    slots[k * 3] = r.x
+    slots[k * 3 + 1] = r.y
+    slots[k * 3 + 2] = r.z
+  }
+  return {
+    index: s,
+    spec: {...scene, sizeM},
+    label,
+    activeCount: active,
+    reserveCount: N - active,
+    spacingM: formation.spacingM,
+    envelopeScale: scale,
+    center,
+    slots,
+  }
+}
+
+/**
+ * Extends `prefix` (keyframes 0..k-1) with one keyframe per remaining scene and
+ * the landing keyframe. Each keyframe is assigned from the one before it.
+ */
+function chainKeyframes(prefix: Keyframe[], scenes: CompiledScene[], opts: ResolvedCompileOptions): Keyframe[] {
+  const keyframes = prefix.slice()
+  const N = keyframes[0].led.length
+  for (let s = keyframes.length - 1; s < scenes.length; s++) {
+    const scene = scenes[s]
+    const prev = keyframes[keyframes.length - 1]
+    const assign = assignSlots(prev.positions, scene.slots, N, opts.assignment)
+    const color = rgbOf(scene.spec.color)
+    const next: Keyframe = {
+      positions: new Float32Array(N * 3),
+      colors: new Float32Array(N * 3),
+      led: new Float32Array(N),
+    }
+    for (let i = 0; i < N; i++) {
+      const j = assign[i]
+      next.positions[i * 3] = scene.slots[j * 3]
+      next.positions[i * 3 + 1] = scene.slots[j * 3 + 1]
+      next.positions[i * 3 + 2] = scene.slots[j * 3 + 2]
+      const on = j < scene.activeCount
+      // Reserve drones keep their last color while their LEDs fade out.
+      next.colors[i * 3] = on ? color[0] : prev.colors[i * 3]
+      next.colors[i * 3 + 1] = on ? color[1] : prev.colors[i * 3 + 1]
+      next.colors[i * 3 + 2] = on ? color[2] : prev.colors[i * 3 + 2]
+      next.led[i] = on ? 1 : 0
+    }
+    keyframes.push(next)
+  }
+
+  // Landing: every drone back to a pad slot, LEDs warm white.
+  const pad = flatten(padPositions(N))
+  const last = keyframes[keyframes.length - 1]
+  const landAssign = assignSlots(last.positions, pad, N, "optimal")
+  const landed = uniformKeyframe(new Float32Array(N * 3), rgbOf(DEFAULT_SHOW_COLOR), 1)
+  for (let i = 0; i < N; i++) {
+    const j = landAssign[i]
+    landed.positions[i * 3] = pad[j * 3]
+    landed.positions[i * 3 + 1] = pad[j * 3 + 1]
+    landed.positions[i * 3 + 2] = pad[j * 3 + 2]
+  }
+  keyframes.push(landed)
+  return keyframes
+}
+
+function assignSlots(from: Float32Array, slots: Float32Array, N: number, mode: AssignmentMode): Int32Array {
+  const optimal = assignMinSquared(from, slots, N)
+  if (mode === "optimal") {
+    return optimal
+  }
+  // Dev only: every drone takes the slot of its mirror drone in the optimal
+  // matching, so straight paths cross (Crossfire's assignment toggle).
+  const out = new Int32Array(N)
+  for (let i = 0; i < N; i++) {
+    out[i] = optimal[N - 1 - i]
+  }
+  return out
+}
+
+/** The timeline: computed takeoff, authored transitions and holds, computed landing. */
+function assemble(
+  title: string,
+  N: number,
+  scenes: CompiledScene[],
+  keyframes: Keyframe[],
+  log: string[],
+  opts: ResolvedCompileOptions,
+): CompiledShow {
+  const segments: Segment[] = []
+  let t = 0
+  const move = (kind: SegmentKind, sceneIndex: number, from: number, to: number, dur: number | null): number => {
+    const d = maxDistance(keyframes[from].positions, keyframes[to].positions)
+    const T = dur ?? safeDurationS(d, opts.maxSpeedMps)
+    segments.push({
+      kind,
+      sceneIndex,
+      t0: t,
+      t1: t + T,
+      from,
+      to,
+      maxDistanceM: d,
+      peakSpeedMps: (Motion.smoothstepPeakSpeedFactor * d) / T,
+    })
+    t += T
+    return T
+  }
+  let takeoffS = 0
+  scenes.forEach((scene, s) => {
+    if (s === 0) {
+      takeoffS = move("takeoff", 0, 0, 1, null)
+    } else {
+      move("transition", s, s, s + 1, scene.spec.transitionS)
+    }
+    segments.push({kind: "hold", sceneIndex: s, t0: t, t1: t + scene.spec.holdS, from: s + 1, to: s + 1, maxDistanceM: 0, peakSpeedMps: 0})
+    t += scene.spec.holdS
+  })
+  const landingS = move("landing", -1, keyframes.length - 2, keyframes.length - 1, null)
+
+  return {
+    version: COMPILED_SHOW_VERSION,
+    title,
+    droneCount: N,
+    seed: opts.seed,
+    duration: t,
+    takeoffS,
+    landingS,
+    scenes,
+    keyframes,
+    segments,
+    log,
+    options: opts,
+  }
+}
+
 /** Largest factor <= 1 that keeps the scene's geometry inside the envelope. */
 function envelopeScale(scene: SceneSpec, center: Vec3M, env: Envelope, seed: number): number {
   const e = shapeExtent(scene.shape, scene.sizeM, scene.text, seed)
@@ -304,16 +430,25 @@ function envelopeScale(scene: SceneSpec, center: Vec3M, env: Envelope, seed: num
   if (center.y + e.minY < env.altitudeMinM && e.minY < 0) {
     k = Math.min(k, (center.y - env.altitudeMinM) / -e.minY)
   }
-  const halfX = Math.max(Math.abs(center.x + e.minX), Math.abs(center.x + e.maxX))
-  if (halfX > env.halfWidthM) {
-    k = Math.min(k, env.halfWidthM / halfX)
+  // Geofence per side, so an offset formation (Crossfire) is clamped on the side it leaves.
+  if (center.x + e.maxX > env.halfWidthM && e.maxX > 0) {
+    k = Math.min(k, (env.halfWidthM - center.x) / e.maxX)
   }
-  const halfZ = Math.max(Math.abs(center.z + e.minZ), Math.abs(center.z + e.maxZ))
-  if (halfZ > env.halfDepthM) {
-    k = Math.min(k, env.halfDepthM / halfZ)
+  if (center.x + e.minX < -env.halfWidthM && e.minX < 0) {
+    k = Math.min(k, (center.x + env.halfWidthM) / -e.minX)
+  }
+  if (center.z + e.maxZ > env.halfDepthM && e.maxZ > 0) {
+    k = Math.min(k, (env.halfDepthM - center.z) / e.maxZ)
+  }
+  if (center.z + e.minZ < -env.halfDepthM && e.minZ < 0) {
+    k = Math.min(k, (center.z + env.halfDepthM) / -e.minZ)
   }
   // A hair inside the limit, so float rounding never lands a point on the wrong side.
   return k < 1 ? Math.max(0.05, k * (1 - 1e-6)) : 1
+}
+
+function padKeyframe(N: number): Keyframe {
+  return uniformKeyframe(flatten(padPositions(N)), rgbOf(DEFAULT_SHOW_COLOR), 1)
 }
 
 function uniformKeyframe(positions: Float32Array, rgb: number[], led: number): Keyframe {

@@ -3,7 +3,9 @@
 
 import {scenariosIndex} from "Leaf.lspkg/Scenarios/decorator/ScenarioIndexDecorator"
 import {ScenarioMetadata} from "Leaf.lspkg/Scenarios/scenario/ScenarioMetadata"
+import {CelebrationConflictRespaceScenario} from "./CelebrationConflictRespaceScenario"
 import {ConsoleButtonsScenario} from "./ConsoleButtonsScenario"
+import {CrossfireSlowdownScenario} from "./CrossfireSlowdownScenario"
 import {ConsoleReachIKScenario} from "./ConsoleReachIKScenario"
 import {OpeningPlaysScenario} from "./OpeningPlaysScenario"
 import {ScrubPausesScenario} from "./ScrubPausesScenario"
@@ -18,5 +20,7 @@ export class LeafIndex extends BaseScriptComponent {
     {id: "console-buttons", typename: ConsoleButtonsScenario.getTypeName()},
     {id: "console-reach-ik", typename: ConsoleReachIKScenario.getTypeName()},
     {id: "system-events", typename: SystemEventsScenario.getTypeName()},
+    {id: "celebration-conflict-respace", typename: CelebrationConflictRespaceScenario.getTypeName()},
+    {id: "crossfire-slowdown", typename: CrossfireSlowdownScenario.getTypeName()},
   ]
 }

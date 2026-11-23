@@ -67,8 +67,8 @@
     - // @input Asset.Material lineMaterial
     - // @input bool drawOverlay = true
     - // @input float frameDistanceCm = 100
-    - // @input float consoleWidthCm = 18
-    - // @input float consoleHeightCm = 8
+    - // @input float consoleWidthCm = 21
+    - // @input float consoleHeightCm = 9.5
     - // @input float consoleFrontCm = 4
     - // @input float consoleDropCm = 3
     - // @input float consoleTiltDeg = -1

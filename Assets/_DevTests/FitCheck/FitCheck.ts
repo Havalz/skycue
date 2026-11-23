@@ -54,8 +54,8 @@ export class FitCheck extends BaseScriptComponent {
   @input frameDistanceCm: number = 100
 
   /** Console zone width and height (along its face), cm. Spec: about 18 x 8. */
-  @input consoleWidthCm: number = 18
-  @input consoleHeightCm: number = 8
+  @input consoleWidthCm: number = 21
+  @input consoleHeightCm: number = 9.5
   /** Horizontal distance from the venue's near edge to the zone's top edge, toward the user, cm. */
   @input consoleFrontCm: number = 4
   /** Depth of the zone's top edge below the venue plane, cm. Spec: "a few cm". */

@@ -1,15 +1,26 @@
-// SKYCUE Core tests (spec v1, P2). Run from the repo root:
+// SKYCUE Core tests (spec v1, P2 and P3). Run from the repo root:
 //
 //   npx tsx tools/core-tests.ts
 //
 // No other dependencies. Covers validation and clamping, shapes, the optimal
 // assignment, compiler determinism, counts and bounds, the envelope clamp,
-// evaluate(), and the compile benchmark. Exits with code 1 on any failure.
+// computed takeoff and landing, evaluate(), the safety checker (detection,
+// sampling, partial rechecks), both fixes (Respace, Slow down), Crossfire, and
+// the compile and check benchmark. Exits with code 1 on any failure.
 
 import {assignMinSquared, assignmentCost, solveAssignment, solveAssignmentHungarian} from "../Assets/_Prototype/Scripts/Core/Assignment"
-import {type CompiledShow, DEFAULT_ENVELOPE, ShowLimits, compileShow} from "../Assets/_Prototype/Scripts/Core/Compiler"
-import {createShowFrame, evaluate, formatClock, sceneLabelAt} from "../Assets/_Prototype/Scripts/Core/Evaluate"
-import {BENCHMARK_FIVE_SCENES, CELEBRATION, OPENING} from "../Assets/_Prototype/Scripts/Core/Presets"
+import {type CompiledShow, DEFAULT_ENVELOPE, ShowLimits, compileShow, safeDurationS} from "../Assets/_Prototype/Scripts/Core/Compiler"
+import {createShowFrame, evaluate, formatClock, formatClockPair, sceneLabelAt} from "../Assets/_Prototype/Scripts/Core/Evaluate"
+import {applyFix, respace, slowDown} from "../Assets/_Prototype/Scripts/Core/Fixes"
+import {
+  BENCHMARK_FIVE_SCENES,
+  CELEBRATION,
+  CROSSFIRE,
+  CROSSFIRE_NAIVE_OPTIONS,
+  CROSSFIRE_OPTIONS,
+  OPENING,
+} from "../Assets/_Prototype/Scripts/Core/Presets"
+import {DEFAULT_SAFETY_LIMITS, MOVE_SAMPLES, type SafetyReport, checkShow, minSeparation} from "../Assets/_Prototype/Scripts/Core/Safety"
 import {buildFormation, extentOf} from "../Assets/_Prototype/Scripts/Core/Shapes"
 import {SHAPE_KINDS, type ShapeKind, ShowSpecLimits, validateShowSpec} from "../Assets/_Prototype/Scripts/Core/ShowSpec"
 import type {Vec3M} from "../Assets/_Prototype/Scripts/Core/Venue"
@@ -294,8 +305,28 @@ section("Compiler: determinism, counts, bounds")
     )
   }
   const opening = compileShow(OPENING)
-  check("Opening is 44 s", opening.duration === 44)
-  check("Celebration is 42 s", compileShow(CELEBRATION).duration === 42)
+  check("Opening is 78 s (about 70 in the spec)", opening.duration === 78, `${opening.duration}`)
+  check("Celebration is 84 s (about 60 in the spec)", compileShow(CELEBRATION).duration === 84, `${compileShow(CELEBRATION).duration}`)
+}
+
+section("Compiler: computed takeoff and landing")
+{
+  for (const [spec, opts] of [[OPENING, {}], [CELEBRATION, {}], [BENCHMARK_FIVE_SCENES, {}], [CROSSFIRE, CROSSFIRE_OPTIONS]] as const) {
+    const c = compileShow(spec, opts)
+    const take = c.segments[0]
+    const land = c.segments[c.segments.length - 1]
+    const tag = spec.title
+    check(`${tag}: takeoff = ceil(1.5 d / 5 + 0.5)`, take.kind === "takeoff" && take.t1 - take.t0 === Math.ceil((1.5 * take.maxDistanceM) / 5 + 0.5))
+    check(`${tag}: landing = ceil(1.5 d / 5 + 0.5)`, land.kind === "landing" && land.t1 - land.t0 === Math.ceil((1.5 * land.maxDistanceM) / 5 + 0.5))
+    check(`${tag}: takeoff and landing within 5 m/s`, take.peakSpeedMps <= 5 && land.peakSpeedMps <= 5,
+      `${take.peakSpeedMps.toFixed(2)}, ${land.peakSpeedMps.toFixed(2)}`)
+    check(`${tag}: scene 1's authored transitionS is not used`, take.t1 - take.t0 === c.takeoffS && c.takeoffS !== spec.scenes[0].transitionS)
+    for (const g of c.segments.filter((x) => x.kind === "transition")) {
+      check(`${tag}: transition into scene ${g.sceneIndex + 1} keeps its authored duration`,
+        g.t1 - g.t0 === spec.scenes[g.sceneIndex].transitionS)
+    }
+  }
+  check("safeDurationS(80) = 25", safeDurationS(80) === 25)
 }
 
 section("Compiler: envelope clamp")
@@ -344,14 +375,153 @@ section("Evaluate: pure function of time")
   check("positions continuous across every segment boundary", continuous)
   const fresh = Float32Array.from(evaluate(show, 17.3).positions)
   evaluate(show, 3, frame)
-  evaluate(show, 40, frame)
+  evaluate(show, 60, frame)
   check("evaluate(17.3) does not depend on earlier calls", eq(evaluate(show, 17.3, frame).positions, fresh, 0))
   check("t<0 and t>duration clamp", eq(evaluate(show, -5).positions, show.keyframes[0].positions))
   check("label at 0 is idle copy", sceneLabelAt(show, 0) === "300 drones ready")
-  check("label during takeoff names scene 1", sceneLabelAt(show, 1) === "Scene 1 of 3 · Sun", sceneLabelAt(show, 1))
-  check("label during HELLO hold", sceneLabelAt(show, 30) === "Scene 3 of 3 · HELLO", sceneLabelAt(show, 30))
-  check("label during landing", sceneLabelAt(show, 40) === "Landing")
+  const helloHold = show.segments.find((s) => s.kind === "hold" && s.sceneIndex === 2)!
+  const landing = show.segments[show.segments.length - 1]
+  const sunHold = show.segments.find((s) => s.kind === "hold" && s.sceneIndex === 0)!
+  check("label during takeoff is Takeoff", sceneLabelAt(show, 1) === "Takeoff", sceneLabelAt(show, 1))
+  check("label during the Sun hold", sceneLabelAt(show, sunHold.t0 + 1) === "Scene 1 of 3 · Sun", sceneLabelAt(show, sunHold.t0 + 1))
+  check("label during HELLO hold", sceneLabelAt(show, helloHold.t0 + 1) === "Scene 3 of 3 · HELLO", sceneLabelAt(show, helloHold.t0 + 1))
+  check("label during landing", sceneLabelAt(show, landing.t0 + 1) === "Landing")
   check("clock format", formatClock(0) === "0:00" && formatClock(44) === "0:44" && formatClock(61.9) === "1:01")
+  check("elapsed / total", formatClockPair(31.4, 72) === "0:31 / 1:12", formatClockPair(31.4, 72))
+}
+
+// ---------------------------------------------------------------- safety
+const fmtIssues = (r: SafetyReport): string => r.issues.map((i) => `${i.type}@seg${i.segmentIndex} ${i.value.toFixed(2)}`).join(", ")
+
+section("Safety: hash against brute force")
+{
+  const rand = rng(7)
+  let agree = 0
+  const trials = 60
+  for (let trial = 0; trial < trials; trial++) {
+    const n = 2 + Math.floor(rand() * 200)
+    const spread = trial % 3 === 0 ? 4 : trial % 3 === 1 ? 30 : 120
+    const pts = Float32Array.from({length: n * 3}, () => (rand() - 0.5) * spread + (rand() < 0.02 ? 500 : 0))
+    let brute = Infinity
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        brute = Math.min(brute, Math.hypot(pts[i * 3] - pts[j * 3], pts[i * 3 + 1] - pts[j * 3 + 1], pts[i * 3 + 2] - pts[j * 3 + 2]))
+      }
+    }
+    const got = minSeparation(pts, n, 1.5)
+    // Exact below 2 x minSeparation (3 m); beyond that the hash reports Infinity.
+    if ((brute < 3 && Math.abs(got - brute) < 1e-5) || (brute >= 3 && got === Infinity)) agree++
+  }
+  check(`hash closest pair = brute force on ${trials} random sets (exact below 3 m)`, agree === trials, `${agree}/${trials}`)
+}
+
+section("Safety: detection")
+{
+  const opening = compileShow(OPENING)
+  const ro = checkShow(opening)
+  check("Opening: zero issues", ro.issues.length === 0, fmtIssues(ro))
+  check("Opening: closest pass >= 1.5 m", ro.closestPassM >= 1.5, ro.closestPassM.toFixed(3))
+  const moves = opening.segments.filter((g) => g.from !== g.to).length
+  const holds = opening.segments.length - moves
+  check(`Opening: ${MOVE_SAMPLES} samples per move plus one per hold`, ro.samples === moves * MOVE_SAMPLES + holds, `${ro.samples}`)
+  console.log(`  Opening: 0 issues, closest pass ${ro.closestPassM.toFixed(2)} m at ${ro.closestPassTime.toFixed(2)} s, ${ro.samples} samples`)
+
+  const cel = compileShow(CELEBRATION)
+  const rc = checkShow(cel)
+  check("Celebration: at least one issue", rc.issues.length >= 1)
+  check("Celebration: density issues only", rc.issues.every((i) => i.type === "density"), fmtIssues(rc))
+  check("Celebration: every issue is on 2027 and fixed by Respace", rc.issues.every((i) => i.fix === "respace" && i.fixSceneIndex === 2))
+  const hold = rc.issues.find((i) => i.segmentKind === "hold")!
+  const holdSeg = cel.segments[hold.segmentIndex]
+  check("Celebration: hold issue time = the hold start", Math.abs(hold.time - holdSeg.t0) < 1e-9)
+  check("Celebration: value < 1.5 and limit 1.5", hold.value < 1.5 && hold.limit === 1.5)
+  const loc = hold.location
+  check("Celebration: location inside the 2027 formation (near 60 m, image plane)",
+    Math.abs(loc.z) < 1 && loc.y > 50 && loc.y < 70 && Math.abs(loc.x) < 13, JSON.stringify(loc))
+  const [i0, j0] = hold.drones
+  const k = cel.keyframes[holdSeg.from].positions
+  const pair = Math.hypot(k[i0 * 3] - k[j0 * 3], k[i0 * 3 + 1] - k[j0 * 3 + 1], k[i0 * 3 + 2] - k[j0 * 3 + 2])
+  check("Celebration: reported pair distance = value", Math.abs(pair - hold.value) < 1e-5)
+  check("Celebration: issues sorted by time", rc.issues.every((x, n) => n === 0 || rc.issues[n - 1].time <= x.time))
+  console.log(`  Celebration: ${rc.issues.length} issues (${fmtIssues(rc)}), first at ${rc.issues[0].time.toFixed(2)} s`)
+
+  const fast = compileShow({...OPENING, scenes: OPENING.scenes.map((sc, n) => (n === 2 ? {...sc, transitionS: 5} : sc))})
+  const rf = checkShow(fast)
+  check("Heart -> HELLO in 5 s: one speed issue", rf.issues.length === 1 && rf.issues[0].type === "speed" && rf.issues[0].fix === "slowDown",
+    fmtIssues(rf))
+  const seg = fast.segments[rf.issues[0].segmentIndex]
+  check("speed value = 1.5 * maxDistance / duration exactly", Math.abs(rf.issues[0].value - (1.5 * seg.maxDistanceM) / (seg.t1 - seg.t0)) < 1e-9)
+  check("speed issue time = middle of the transition", Math.abs(rf.issues[0].time - (seg.t0 + seg.t1) / 2) < 1e-9)
+
+  const low = compileShow({...OPENING, scenes: [OPENING.scenes[0]]}, {envelope: {altitudeMinM: 0}})
+  const rl = checkShow(low, {...DEFAULT_SAFETY_LIMITS, altitudeMinM: 40})
+  check("bounds: a 40 m floor flags the 35 m sun rays", rl.issues.some((i) => i.type === "bounds" && i.fix === null), fmtIssues(rl))
+}
+
+section("Safety: Respace (Celebration)")
+{
+  const cel = compileShow(CELEBRATION)
+  const before = checkShow(cel)
+  const t0 = performance.now()
+  const fixed = applyFix(cel, before, before.issues[0])!
+  const ms = performance.now() - t0
+  check("Respace returns a result", fixed !== null)
+  check("Celebration: zero issues after Respace", fixed.report.issues.length === 0, fmtIssues(fixed.report))
+  check("closest pass after Respace >= 1.5 m", fixed.report.closestPassM >= 1.5, fixed.report.closestPassM.toFixed(3))
+  const full = checkShow(fixed.show)
+  check("partial recheck = full check (issues)", full.issues.length === fixed.report.issues.length)
+  check("partial recheck = full check (closest pass)", Math.abs(full.closestPassM - fixed.report.closestPassM) < 1e-9)
+  check("partial recheck evaluated fewer samples", fixed.report.samples < full.samples, `${fixed.report.samples} vs ${full.samples}`)
+  check("Respace keeps the keyframes before 2027", fixed.show.keyframes[2] === cel.keyframes[2] && fixed.show.keyframes[1] === cel.keyframes[1])
+  check("Respace reuses unaffected formations", fixed.show.scenes[0] === cel.scenes[0] && fixed.show.scenes[1] === cel.scenes[1])
+  const s3 = fixed.show.scenes[2]
+  check("Respace grows 2027 to the 80 m bound", Math.abs(s3.spec.sizeM - 80) < 1e-6, `${s3.spec.sizeM}`)
+  check("bounds stopped it, so drones were turned off", s3.activeCount < 300 && s3.spec.drones === s3.activeCount, `${s3.activeCount}`)
+  check("turned-off drones move to the reserve (LEDs off)", s3.reserveCount === 300 - s3.activeCount)
+  const sep = minSeparation(s3.slots, s3.activeCount)
+  check("2027 formation spacing now >= 1.5 m", sep >= 1.5, sep.toFixed(3))
+  check("the change is logged once", fixed.show.log.filter((l) => l.startsWith("Respace scene 3 (2027)")).length === 1, fixed.show.log.join(" | "))
+  check("Respace is deterministic", sameShow(fixed.show, respace(cel, before, 2).show))
+  check("Respace kept every move within 5 m/s", fixed.show.segments.every((g) => g.peakSpeedMps <= 5))
+  console.log(`  ${fixed.change}`)
+  console.log(`  after: ${fixed.report.issues.length} issues, closest pass ${fixed.report.closestPassM.toFixed(2)} m; fix + recheck ${ms.toFixed(1)} ms (Node)`)
+
+  // A mild density issue scales without turning drones off.
+  const mild = compileShow({...OPENING, scenes: [{shape: "ring", color: "sky", sizeM: 30, holdS: 4, transitionS: 8, drones: 70}]})
+  const rm = checkShow(mild)
+  const fm = applyFix(mild, rm, rm.issues[0])!
+  check("mild case: ring 30 m with 70 drones is too dense", rm.issues.some((i) => i.type === "density"), fmtIssues(rm))
+  check("mild case: Respace scales by the needed factor plus 5 %", fm.show.scenes[0].activeCount === 70 && fm.report.issues.length === 0,
+    `${fm.change}; ${fmtIssues(fm.report)}`)
+  console.log(`  mild case: ${fm.change}`)
+}
+
+section("Safety: Slow down and Crossfire (dev)")
+{
+  const xf = compileShow(CROSSFIRE, CROSSFIRE_OPTIONS)
+  const rx = checkShow(xf)
+  const move = xf.segments.find((g) => g.kind === "transition")!
+  check("Crossfire: 80 m in 2 s", Math.abs(move.maxDistanceM - 80) < 1e-4 && move.t1 - move.t0 === 2, `${move.maxDistanceM}`)
+  check("Crossfire: exactly one issue, speed, 60 m/s, fixed by Slow down",
+    rx.issues.length === 1 && rx.issues[0].type === "speed" && Math.abs(rx.issues[0].value - 60) < 1e-4 && rx.issues[0].fix === "slowDown",
+    fmtIssues(rx))
+  const fx = slowDown(xf, rx, 1)
+  const fixedMove = fx.show.segments.find((g) => g.kind === "transition")!
+  check("Slow down: transitionS = ceil(1.5 * 80 / 5 + 0.5) = 25", fixedMove.t1 - fixedMove.t0 === 25)
+  check("Crossfire: zero issues after Slow down", fx.report.issues.length === 0, fmtIssues(fx.report))
+  check("Slow down rechecked one segment", fx.rechecked.length === 1 && fx.report.samples === MOVE_SAMPLES)
+  check("Slow down re-timed the later segments", fx.show.duration === xf.duration + 23 && fx.show.keyframes === xf.keyframes)
+  const full = checkShow(fx.show)
+  check("Slow down: partial recheck = full check", full.issues.length === 0 && Math.abs(full.closestPassM - fx.report.closestPassM) < 1e-9)
+  console.log(`  ${fx.change}; after: ${fx.report.issues.length} issues`)
+
+  const naive = compileShow(CROSSFIRE, CROSSFIRE_NAIVE_OPTIONS)
+  const rn = checkShow(naive)
+  const crossing = rn.issues.filter((i) => i.type === "density" && i.segmentKind !== "hold")
+  check("assignment off: the sampler finds crossing paths in the moves", crossing.length >= 1, fmtIssues(rn))
+  check("assignment off: crossings get no fix button (both ends are well spaced)", crossing.every((i) => i.fix === null))
+  check("assignment off: holds are still well spaced", rn.issues.every((i) => i.segmentKind !== "hold"))
+  console.log(`  assignment off: ${fmtIssues(rn)}`)
 }
 
 // ---------------------------------------------------------------- benchmark
@@ -369,7 +539,18 @@ section("Compile benchmark (Node)")
   }
   for (const spec of [BENCHMARK_FIVE_SCENES, OPENING, CELEBRATION]) {
     const ms = time(spec)
-    console.log(`  ${spec.title} (${spec.scenes.length} scenes, 300 drones): median ${ms[runs >> 1].toFixed(1)} ms, max ${ms[runs - 1].toFixed(1)} ms`)
+    const show = compileShow(spec)
+    const c: number[] = []
+    for (let i = 0; i < runs; i++) {
+      const t0 = performance.now()
+      checkShow(show)
+      c.push(performance.now() - t0)
+    }
+    c.sort((x, y) => x - y)
+    console.log(
+      `  ${spec.title} (${spec.scenes.length} scenes, 300 drones): compile median ${ms[runs >> 1].toFixed(1)} ms, ` +
+        `max ${ms[runs - 1].toFixed(1)} ms; safety check median ${c[runs >> 1].toFixed(1)} ms`,
+    )
     if (spec === BENCHMARK_FIVE_SCENES) {
       check("5-scene compile under 1.5 s (Node)", ms[runs - 1] < 1500)
     }

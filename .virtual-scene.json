@@ -173,6 +173,21 @@
             "id": "e5553c8a-0b7e-4ef4-92d9-3e1318fb82c1",
             "type": "DeviceTracking"
           }
+        },
+        {
+          "id": "d159d571-6587-4a2f-82ee-42d952c80689",
+          "type": "AudioListenerComponent",
+          "name": "Audio Listener",
+          "enabled": true,
+          "properties": {
+            "name": "Audio Listener",
+            "enabled": true,
+            "sceneObject": "@sceneObject:Camera Object",
+            "isPrefabInstanceRoot": false,
+            "hasPrefabChanges": false,
+            "id": "d159d571-6587-4a2f-82ee-42d952c80689",
+            "type": "AudioListenerComponent"
+          }
         }
       ]
     },
@@ -4908,6 +4923,103 @@
       ]
     },
     {
+      "id": "3f52dc9a-b336-47dc-b591-8002af7d57a9",
+      "name": "SafetyView",
+      "enabled": true,
+      "parentId": "33468105-516f-4ba3-90ad-c629dfa0d434",
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "layers": 1,
+      "components": [
+        {
+          "id": "c61dc42c-b619-4e9d-adaf-dc2420217a05",
+          "type": "ScriptComponent",
+          "name": "SafetyView",
+          "enabled": true,
+          "properties": {
+            "swarm": {
+              "isScriptInput": true,
+              "value": {
+                "UUID": "930f807a-130d-46b9-921a-96688ca754a5",
+                "name": "Swarm"
+              },
+              "type": "SceneObject"
+            },
+            "lineMaterial": {
+              "isScriptInput": true,
+              "value": {
+                "UUID": "6fdd5cad-ab29-4207-a3a8-93534f11e428",
+                "name": "BlueprintLine"
+              },
+              "type": "Asset.Material"
+            },
+            "font": {
+              "isScriptInput": true,
+              "value": {
+                "UUID": "486be8e2-8f25-4b6f-bfdb-bddb6a79469e",
+                "name": "RethinkSans-Variable"
+              },
+              "type": "Asset.Font",
+              "uiInfo": "{\"hint\":\"Assets/_Prototype/Fonts/RethinkSans-Variable.ttf, for the fix button label\"}"
+            },
+            "console": {
+              "isScriptInput": true,
+              "value": {
+                "UUID": "f0c2a521-568d-4a8b-b9af-5925e4ab08fd",
+                "name": "ConsoleUI"
+              },
+              "type": "AssignableType_3"
+            },
+            "player": {
+              "isScriptInput": true,
+              "value": {
+                "UUID": "3881a909-81ab-4e06-a454-780ffcadc7d4",
+                "name": "ShowPlayer"
+              },
+              "type": "AssignableType_1"
+            },
+            "audio": {
+              "isScriptInput": true,
+              "value": {
+                "UUID": "9656e11f-b1c8-43b9-b2c8-76d7d5b8fc41",
+                "name": "AudioCues"
+              },
+              "type": "AssignableType_2"
+            },
+            "scriptAsset": "@asset:_Prototype/Scripts/Lens/SafetyView.ts",
+            "inputNames.0": "audio",
+            "inputNames.1": "console",
+            "inputNames.2": "font",
+            "inputNames.3": "lineMaterial",
+            "inputNames.4": "player",
+            "inputNames.5": "swarm",
+            "name": "SafetyView",
+            "enabled": true,
+            "sceneObject": "@sceneObject:SafetyView",
+            "isPrefabInstanceRoot": false,
+            "hasPrefabChanges": false,
+            "id": "c61dc42c-b619-4e9d-adaf-dc2420217a05",
+            "type": "ScriptComponent"
+          }
+        }
+      ]
+    },
+    {
       "id": "b6a3e29a-83bb-40e9-88b0-7e86e0fff285",
       "name": "Console",
       "enabled": true,
@@ -5108,31 +5220,6 @@
       "components": []
     },
     {
-      "id": "fc95b479-8ea1-48ee-bfdf-66483d739660",
-      "name": "TimeLabel",
-      "enabled": true,
-      "parentId": "9d93eda8-6ad8-4dd0-9d3b-374f891c2241",
-      "transform": {
-        "position": [
-          0,
-          0,
-          0
-        ],
-        "rotation": [
-          0,
-          0,
-          0
-        ],
-        "scale": [
-          1,
-          1,
-          1
-        ]
-      },
-      "layers": 1,
-      "components": []
-    },
-    {
       "id": "33cdfffe-558c-4037-80e4-447334d8f6a1",
       "name": "ControlRow",
       "enabled": true,
@@ -5208,10 +5295,60 @@
       "components": []
     },
     {
+      "id": "cb70486e-987f-4ecf-80b4-2bc1e6cb0648",
+      "name": "ScrubColumn",
+      "enabled": true,
+      "parentId": "33cdfffe-558c-4037-80e4-447334d8f6a1",
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "layers": 1,
+      "components": []
+    },
+    {
       "id": "28ff4076-2169-4f57-b8cd-763942f3fb24",
       "name": "Scrub",
       "enabled": true,
-      "parentId": "33cdfffe-558c-4037-80e4-447334d8f6a1",
+      "parentId": "cb70486e-987f-4ecf-80b4-2bc1e6cb0648",
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "layers": 1,
+      "components": []
+    },
+    {
+      "id": "fc95b479-8ea1-48ee-bfdf-66483d739660",
+      "name": "TimeLabel",
+      "enabled": true,
+      "parentId": "cb70486e-987f-4ecf-80b4-2bc1e6cb0648",
       "transform": {
         "position": [
           0,
@@ -5308,6 +5445,181 @@
       "components": []
     },
     {
+      "id": "a629b692-4516-4ec4-9156-1442a18fdcc7",
+      "name": "SafetyCard",
+      "enabled": true,
+      "parentId": "b6a3e29a-83bb-40e9-88b0-7e86e0fff285",
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "layers": 1,
+      "components": []
+    },
+    {
+      "id": "27c273bb-9ce9-4658-8cd8-825d7abbf4ce",
+      "name": "CardPanel",
+      "enabled": true,
+      "parentId": "a629b692-4516-4ec4-9156-1442a18fdcc7",
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "layers": 1,
+      "components": []
+    },
+    {
+      "id": "d4a04144-e5fb-466c-bf40-e45ca854dc96",
+      "name": "CardContent",
+      "enabled": true,
+      "parentId": "a629b692-4516-4ec4-9156-1442a18fdcc7",
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "layers": 1,
+      "components": []
+    },
+    {
+      "id": "3a618eba-accd-4528-b84e-b022a59a4d0e",
+      "name": "CardHeadline",
+      "enabled": true,
+      "parentId": "d4a04144-e5fb-466c-bf40-e45ca854dc96",
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "layers": 1,
+      "components": []
+    },
+    {
+      "id": "e937308d-f385-487b-a162-df8e35c1ada0",
+      "name": "CardValue",
+      "enabled": true,
+      "parentId": "d4a04144-e5fb-466c-bf40-e45ca854dc96",
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "layers": 1,
+      "components": []
+    },
+    {
+      "id": "1c10eae5-133b-4068-86c2-16d4ea1f98d3",
+      "name": "CardLimit",
+      "enabled": true,
+      "parentId": "d4a04144-e5fb-466c-bf40-e45ca854dc96",
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "layers": 1,
+      "components": []
+    },
+    {
+      "id": "565b320e-8206-4a21-9b68-26cf484df148",
+      "name": "CardFix",
+      "enabled": true,
+      "parentId": "d4a04144-e5fb-466c-bf40-e45ca854dc96",
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "layers": 1,
+      "components": []
+    },
+    {
       "id": "6c8b437d-242b-462d-8daf-9c37efd5e4d9",
       "name": "ShowEngine",
       "enabled": true,
@@ -5369,9 +5681,15 @@
               },
               "type": "AssignableType_1"
             },
+            "devPresets": {
+              "isScriptInput": true,
+              "value": false,
+              "type": "bool"
+            },
             "scriptAsset": "@asset:_Prototype/Scripts/Lens/ShowPlayer.ts",
-            "inputNames.0": "swarm",
-            "inputNames.1": "systemEvents",
+            "inputNames.0": "devPresets",
+            "inputNames.1": "swarm",
+            "inputNames.2": "systemEvents",
             "name": "ShowPlayer",
             "enabled": true,
             "sceneObject": "@sceneObject:ShowEngine",
@@ -5426,9 +5744,54 @@
               },
               "type": "Asset.AudioTrackAsset"
             },
+            "swellVolume": {
+              "isScriptInput": true,
+              "value": 0.44999998807907104,
+              "type": "float",
+              "defaultValue": "0.45"
+            },
+            "swell": {
+              "isScriptInput": true,
+              "value": {
+                "UUID": "dad3f8ea-781d-43d8-beb7-3dae6d84448c"
+              },
+              "type": "Asset.AudioTrackAsset"
+            },
+            "conflictTone": {
+              "isScriptInput": true,
+              "value": {
+                "UUID": "7dabbb8a-b5c9-4431-bd7e-244f07a2b227"
+              },
+              "type": "Asset.AudioTrackAsset"
+            },
+            "conflictVolume": {
+              "isScriptInput": true,
+              "value": 0.800000011920929,
+              "type": "float",
+              "defaultValue": "0.8"
+            },
+            "chimeVolume": {
+              "isScriptInput": true,
+              "value": 0.6000000238418579,
+              "type": "float",
+              "defaultValue": "0.6"
+            },
+            "chime": {
+              "isScriptInput": true,
+              "value": {
+                "UUID": "9ed4fb4c-8a71-470f-91a9-562e413b4fe2"
+              },
+              "type": "Asset.AudioTrackAsset"
+            },
             "scriptAsset": "@asset:_Prototype/Scripts/Lens/AudioCues.ts",
-            "inputNames.0": "tick",
-            "inputNames.1": "tickVolume",
+            "inputNames.0": "chime",
+            "inputNames.1": "chimeVolume",
+            "inputNames.2": "conflictTone",
+            "inputNames.3": "conflictVolume",
+            "inputNames.4": "swell",
+            "inputNames.5": "swellVolume",
+            "inputNames.6": "tick",
+            "inputNames.7": "tickVolume",
             "name": "AudioCues",
             "enabled": true,
             "sceneObject": "@sceneObject:Audio",
@@ -5443,7 +5806,7 @@
     {
       "id": "2b992304-234b-46a8-be33-bc10b62fa8dd",
       "name": "_DevTest FitCheck",
-      "enabled": false,
+      "enabled": true,
       "parentId": null,
       "transform": {
         "position": [
@@ -5492,9 +5855,9 @@
             },
             "consoleWidthCm": {
               "isScriptInput": true,
-              "value": 18,
+              "value": 21,
               "type": "float",
-              "defaultValue": "18"
+              "defaultValue": "21"
             },
             "consoleTiltDeg": {
               "isScriptInput": true,
@@ -5504,9 +5867,9 @@
             },
             "consoleHeightCm": {
               "isScriptInput": true,
-              "value": 8,
+              "value": 9.5,
               "type": "float",
-              "defaultValue": "8"
+              "defaultValue": "9.5"
             },
             "consoleFrontCm": {
               "isScriptInput": true,
@@ -5643,13 +6006,6 @@
               "type": "float",
               "defaultValue": "31"
             },
-            "preset": {
-              "isScriptInput": true,
-              "value": "opening",
-              "type": "string",
-              "uiInfo": "{\"hint\":\"opening or celebration\"}",
-              "defaultValue": "opening"
-            },
             "player": {
               "isScriptInput": true,
               "value": {
@@ -5663,11 +6019,38 @@
               "value": false,
               "type": "bool"
             },
+            "preset": {
+              "isScriptInput": true,
+              "value": "opening",
+              "type": "string",
+              "uiInfo": "{\"hint\":\"opening, celebration, crossfire or crossfireNaive\"}",
+              "defaultValue": "opening"
+            },
+            "holdAfterFixS": {
+              "isScriptInput": true,
+              "value": -1,
+              "type": "float",
+              "defaultValue": "-1"
+            },
+            "frames": {
+              "isScriptInput": true,
+              "value": "0,4,8,14,15.5,17,20.5,24,25.5,27,31,37,44",
+              "type": "string"
+            },
+            "fixAfterS": {
+              "isScriptInput": true,
+              "value": -1,
+              "type": "float",
+              "defaultValue": "-1"
+            },
             "scriptAsset": "@asset:_DevTests/ShowDriver/ShowDriver.ts",
-            "inputNames.0": "play",
-            "inputNames.1": "player",
-            "inputNames.2": "preset",
-            "inputNames.3": "seekS",
+            "inputNames.0": "fixAfterS",
+            "inputNames.1": "frames",
+            "inputNames.2": "holdAfterFixS",
+            "inputNames.3": "play",
+            "inputNames.4": "player",
+            "inputNames.5": "preset",
+            "inputNames.6": "seekS",
             "name": "ShowDriver",
             "enabled": true,
             "sceneObject": "@sceneObject:_DevTest ShowDriver",
@@ -5682,7 +6065,7 @@
     {
       "id": "4a2ac8c1-5ef0-433e-8651-aae2e307c1bd",
       "name": "_DevTest LeafIndex",
-      "enabled": true,
+      "enabled": false,
       "parentId": null,
       "transform": {
         "position": [
@@ -5716,6 +6099,90 @@
             "isPrefabInstanceRoot": false,
             "hasPrefabChanges": false,
             "id": "6fedf6f3-cee1-4e88-89eb-aa3144e5cc70",
+            "type": "ScriptComponent"
+          }
+        }
+      ]
+    },
+    {
+      "id": "b6cde9ad-8718-4e9f-9a4a-63771135c1ad",
+      "name": "LEAF Plugin Bridge",
+      "enabled": false,
+      "parentId": null,
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "layers": 1,
+      "components": [
+        {
+          "id": "29db374c-f2b6-4ffd-a628-b160724e1395",
+          "type": "ScriptComponent",
+          "name": "MessagingBridge",
+          "enabled": true,
+          "properties": {
+            "scriptAsset": "@asset:Packages/Leaf.lspkg/Scenarios/scenario/MessagingBridge.ts",
+            "name": "MessagingBridge",
+            "enabled": true,
+            "sceneObject": "@sceneObject:LEAF Plugin Bridge",
+            "isPrefabInstanceRoot": false,
+            "hasPrefabChanges": false,
+            "id": "29db374c-f2b6-4ffd-a628-b160724e1395",
+            "type": "ScriptComponent"
+          }
+        }
+      ]
+    },
+    {
+      "id": "de240b8a-2f2c-41c7-b516-7f9b3d79cb77",
+      "name": "AiPreviewAgent Handler",
+      "enabled": true,
+      "parentId": null,
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "layers": 1,
+      "components": [
+        {
+          "id": "338c56cf-29cf-4c5b-80a3-2df55feb03ce",
+          "type": "ScriptComponent",
+          "name": "AgentInspectScript",
+          "enabled": true,
+          "properties": {
+            "scriptAsset": "@asset:Packages/AiPreviewAgentInspect.lspkg/AgentInspectScript.ts",
+            "name": "AgentInspectScript",
+            "enabled": true,
+            "sceneObject": "@sceneObject:AiPreviewAgent Handler",
+            "isPrefabInstanceRoot": false,
+            "hasPrefabChanges": false,
+            "id": "338c56cf-29cf-4c5b-80a3-2df55feb03ce",
             "type": "ScriptComponent"
           }
         }

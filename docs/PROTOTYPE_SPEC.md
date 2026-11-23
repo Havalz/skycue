@@ -1,6 +1,6 @@
 # SKYCUE prototype spec (v1)
 
-Status: approved by Haval for prototyping, Nov 23, 2026.
+Status: approved by Haval for prototyping, Nov 23, 2026. Last updated after the P3 review.
 Scope: a feasibility prototype. This spec authorizes work in `Assets/_Prototype/`, `Assets/_DevTests/`, `tools/`, `supabase/functions/` and `docs/`. The product brief comes later from plan-lens (`devpost/design-brief.md`) and this spec does not replace it. All project rules in `docs/PROJECT_RULES.md` apply.
 
 ---
@@ -34,6 +34,8 @@ AI proposes, code verifies. The AI never decides positions or safety. It only ch
 
 Principle: **warm light is the show, cool light is the tool.** Drones default to warm white. Interface chrome is cool and quiet. Red appears only for a safety issue.
 
+Presets use warm show colors only (`white`, `warm`, `gold`, `coral`, `rose`), so the showcase itself shows the principle. `sky`, `violet` and `mint` stay available to AI shows. (Changed after P3: a `sky` HELLO read almost like the `cue` leader line.)
+
 The display is additive, so black is transparent. Things recede by lowering intensity or opacity, never by darkening toward black. Never use a dark color to mean "background".
 
 ### Color tokens
@@ -59,9 +61,12 @@ Define them once in Core (plain hex) and convert them in the Lens theme. Never u
 - Wordmark "SKYCUE": a Text component with a Custom Material (5.25) giving a soft inner glow, letter spacing +8 %.
 
 ### Layout and targets
-- The console is one UIKit Frame, with 1 cm padding, on a 0.5 cm grid, using UIKit radii. Its size follows section 4 (18 x 8 cm, may grow to about 21 x 9.5 cm if the larger text needs it, as long as the section 4 checks still pass).
+- The console is one UIKit Frame, with 1 cm padding, on a 0.5 cm grid, using UIKit radii. It is about 21 x 10.5 cm (changed after P3), as long as the section 4 checks still pass. Rows are at least 0.3 cm apart, and pill labels keep their inner padding so no glyph touches the border.
+- The safety card sits to the right of the console with the same height. Its top and bottom edges align with the console's.
 - Primary buttons are at least 3 cm tall.
+- The fix button is the only button on the card and uses UIKit's Primary style, so it is the most prominent control while an issue is open. If that style brings a color outside the tokens, show a screenshot before keeping it.
 - At most 6 interactive targets are visible at once, and each view has one accent.
+- While an issue card is open, the preset chips and the Compose button recede to 50 % opacity with `inputPaused`, so only play, restart, scrub and the fix stay live. This keeps the key moment focused and keeps the 6-target rule once Compose arrives in P4.
 - Controls use UIKit 4's System 3.0 theme as-is, so they feel native. Brand color appears only in custom elements: icons, status pill, leader lines and the AI glyph.
 - UIKit's native hover and pressed gradient (violet to mint) is accepted as part of the native look. It is the only exception to the single-accent rule.
 
@@ -97,14 +102,15 @@ English, calm and short.
 | AI success | `Composed by AI · 6.2 s` |
 | AI fallback | `AI unavailable · playing Opening` |
 | Safe | `Safe · closest pass 2.1 m` |
-| Density issue | `Too dense · 1.1 m (min 1.5 m)`, with the button **Respace** |
-| Speed issue | `Too fast · 9.4 m/s (max 5 m/s)`, with the button **Slow down** |
-| Resolved | `Fixed · closest pass 1.6 m` |
+| Density issue | Card: `Too dense` (in `conflict`), then `0.1 m apart · min 1.5 m`, with the button **Respace** |
+| Speed issue | Card: `Too fast` (in `conflict`), then `60 m/s · max 5 m/s`, with the button **Slow down** |
+| Resolved | The same card turns to `Fixed` (in `safe`), then the result and its cost: `Closest 1.6 m · 69 of 300 lit` after Respace, `Peak 4.8 m/s · show +23 s` after Slow down. No button. It stays until the next scene begins, or until a scrub or preset change. |
 
 ### Interaction rules
 - Every press gives a pressed state, a tick sound and a status change within 100 ms. No silent no-ops: in Kiln & Wheel, a control that looked dead was usually a no-op handler.
 - While AI is composing, the controls use `Element.inputPaused`, so they stop taking input without looking disabled.
 - The scrub slider must show a distinct knob, and the time shows elapsed and total (`0:31 / 1:12`).
+- The scrub track shows a thin `conflict` tick at the time of each issue, so issues are visible before playback reaches them. A safe show has no ticks. Ticks are not targets.
 - The scrub slider uses `Slider.isDragging`. Dragging pauses playback, and on release playback resumes if it was playing before.
 - Handle `onTriggerEndOutside` and `onTriggerCanceled` so every drag ends cleanly.
 - Pinch only. No custom or two-hand gestures.
@@ -123,7 +129,8 @@ English, calm and short.
 - Image plane: vertical, through the venue center, facing the start viewpoint. Formations are centered at 60 m altitude (changed after P1b so formations stay under the 100 m cap).
 - Flight envelope: formations stay at 20 to 100 m altitude in the prototype (capped from 120 m after P1, so the show fits the view). Only takeoff and landing touch the ground. Drones stay within the venue bounds plus 10 m.
 - Reserve layer: drones not used by a formation park on a grid 10 m behind the image plane at 40 m altitude, with LEDs off. They still count in every safety check, just like real shows.
-- Console: it must never cover the venue, the pad, the stage or the audience arc from the start view. Place a compact console (18 x 8 cm) with its top edge 4 cm in front of the venue's near edge and 3 cm below the venue plane, tilted about 28 degrees to face the eye (verified in P1b). It may sit at the bottom of the start view, and it must be fully in view when the user looks a further 8 degrees down. During playback it dims, as in section 3. Pinch at a distance is fine; direct touch is not required. (Changed after P1: the first placement covered 55 % of the venue.)
+- Console: it must never cover the venue, the pad, the stage or the audience arc from the start view. Place the console (about 21 x 10.5 cm after P3) with its top edge 4 cm in front of the venue's near edge and 3 cm below the venue plane, tilted about 28 degrees to face the eye (verified in P1b). It may sit at the bottom of the start view, and it must be fully in view when the user looks a further 8 degrees down. During playback it dims, as in section 3. Pinch at a distance is fine; direct touch is not required. (Changed after P1: the first placement covered 55 % of the venue.)
+- Preview camera: before saving at the end of a phase, return the Preview camera to the start pose (about 12 degrees down).
 - Fit check: from the start gaze (about 12 degrees down, plus or minus 5), the venue and the show volume (40 cm wide, up to 40 cm high) sit inside the measured view of 32.3 x 36.6 degrees, and the console follows the rule above.
 
 ---
@@ -138,7 +145,7 @@ English, calm and short.
   "droneCount": 300,
   "scenes": [
     { "shape": "sun", "color": "gold", "sizeM": 50, "holdS": 5, "transitionS": 8, "note": "A warm rise to open the night" },
-    { "shape": "text", "text": "HELLO", "color": "sky", "sizeM": 70, "holdS": 6, "transitionS": 5 }
+    { "shape": "text", "text": "HELLO", "color": "warm", "sizeM": 70, "holdS": 6, "transitionS": 5 }
   ]
 }
 ```
@@ -161,6 +168,11 @@ English, calm and short.
 ### Player
 `evaluate(compiled, t) -> positions, colors, ledOn` is a pure function of time. The renderer, the safety sampler, LEAF and the later web viewer all use it, which is why scrubbing is exact.
 
+### Baked presets (added after P3)
+Presets do not compile at runtime. `tools/bake-presets.ts` runs the same Core code at build time and writes `Scripts/Core/PresetsBaked.ts`: each preset's CompiledShow, its safety report and its prepared fixes, with positions rounded to 1 mm. The file is generated, starts with a do-not-edit header and stores a hash of its inputs (the Core source and the preset specs). A core test recompiles every preset and requires an exact match after the same rounding and the same hash, so the baked data can never drift from the code. Keep the file under about 300 KB.
+
+The runtime compiler runs only for AI shows. It compiles, checks and prepares fixes during the Composing state, split across frames by stage, so nothing heavy runs during playback. Report the longest single frame.
+
 ### Text font
 Design an original single-stroke geometric font on a 4 x 6 grid, covering A to Z, 0 to 9, space, `!`, `.` and `-`, and tune it so it reads well as drone dots. Do not copy glyph data from existing fonts.
 
@@ -168,16 +180,17 @@ Design an original single-stroke geometric font on a 4 x 6 grid, covering A to Z
 
 ## 6. Safety model
 
-These defaults are configurable design defaults, not certification values: minimum separation 1.5 m, maximum speed 5 m/s, altitude 20 to 120 m outside takeoff and landing, and a geofence of the venue plus 10 m.
+These defaults are configurable design defaults, not certification values: minimum separation 1.5 m, maximum speed 5 m/s, altitude 20 to 100 m outside takeoff and landing, and a geofence of the venue plus 10 m.
 
 ### Checks
 - **Holds:** the minimum distance between any two drones, reserve included. Use a spatial hash with cell size equal to `minSeparation`.
 - **Transitions:** the peak speed is computed exactly as `1.5 * distance / transitionS` per drone. Separation is sampled at 24 steps per transition. Bounds are checked too.
+- **Bounds by construction:** formations are clamped into the flight box, and every path is a straight line between two points inside it, so no drone can leave the box. The bounds check stays as an assertion. A core property test over random valid ShowSpecs must find zero bounds issues. Only takeoff and landing are exempt from the minimum altitude.
 - **Report:** a list of issues `{type, scene or transition index, time, location (midpoint of the worst pair), value, limit}`, plus the closest pass overall.
 
 ### View
 This appears only when an issue exists.
-- A conflict ring at the worst location, pulsing, in `conflict` color.
+- A conflict ring at the worst location, pulsing, in `conflict` color. It uses the line material; the SafetyRing shader is dropped (changed after P3).
 - A low tone from that same spot.
 - A thin `cue` leader line from the ring to a card on the console.
 - One fix button on the card, matching the issue type.
@@ -194,11 +207,13 @@ After a fix, recompile only the affected parts, check again, then play the green
 
 | Preset | Length | Content | Purpose |
 |---|---|---|---|
-| **Opening** | about 70 s | Takeoff (computed), sun `gold` 50 m hold 5, heart `coral` 45 m hold 5, "HELLO" `sky` 70 m hold 6, landing (computed). Transition durations are chosen so every move stays within the speed limit. | Must pass every check with zero issues. This is also the AI fallback. |
-| **Celebration** | about 60 s | Takeoff (computed), sphere `white` 40 m hold 4, starburst `gold` 60 m hold 4, "2027" `warm` 24 m with 300 drones forced, hold 6, landing (computed). Transitions safe for speed. | Exactly one kind of issue: density on "2027", fixed by Respace |
+| **Opening** | about 78 s (computed) | Takeoff (computed), sun `gold` 50 m hold 5, heart `coral` 45 m hold 5, "HELLO" `warm` 70 m hold 6, landing (computed). Transition durations are chosen so every move stays within the speed limit. | Must pass every check with zero issues. This is also the AI fallback. |
+| **Celebration** | about 84 s (computed) | Takeoff (computed), sphere `white` 40 m hold 4, starburst `gold` 60 m hold 4, "2027" `warm` 24 m with 300 drones forced, hold 6, landing (computed). Transitions safe for speed. | Exactly one kind of issue: density on "2027", fixed by Respace |
 | **Crossfire** | dev only, behind a DEV flag | A ring on the left moves to a ring on the right, 80 m in 2 s. A toggle can also disable the optimal assignment. | Speed issue fixed by Slow down. Exercises the separation sampler. |
 
 The console shows Opening and Celebration as chips. Crossfire never appears in the normal UI.
+
+Lengths are whatever the compiler computes from the speed limit. Do not shorten holds or transitions to reach a target length: the video uses scrubbing, and the issue ticks let users jump to the moment.
 
 ---
 
@@ -212,7 +227,7 @@ The console shows Opening and Celebration as chips. Crossfire never appears in t
   - a system instruction,
   - `responseMimeType: application/json`,
   - a `responseSchema` that matches ShowSpec v1,
-  - the model from env `GEMINI_MODEL` (default `gemini-2.5-flash`),
+  - the model from env `GEMINI_MODEL`. The default is the current recommended Flash model that has a free tier, checked on ai.google.dev when the function is written. In Nov 2026 Google recommends 3.8 Flash for new projects, and 2.5 models are limited to users who used them before, so never default to 2.5. Use the lowest thinking setting that still returns valid shows,
   - the key from env `GEMINI_API_KEY`, set by Haval in the dashboard,
   - a 15 s upstream timeout.
 - It validates and clamps on the server, then returns `{ spec, source: "ai", model, latencyMs }`, or `{ error }` with the right status code.
@@ -240,13 +255,15 @@ The console shows Opening and Celebration as chips. Crossfire never appears in t
 Assets/_Prototype/
   Scripts/Core/      engine-agnostic TS, no Lens APIs:
                      Tokens.ts, ShowSpec.ts, StrokeFont.ts, Shapes.ts, Assignment.ts,
-                     Compiler.ts, Evaluate.ts, Safety.ts, Fixes.ts, Presets.ts
+                     Compiler.ts, Evaluate.ts, Safety.ts, Fixes.ts, Presets.ts,
+                     PresetsBaked.ts (generated by tools/bake-presets.ts)
   Scripts/Lens/      SkycueTheme.ts, StagePlacement.ts, VenueBlueprint.ts, SwarmRenderer.ts,
                      ShowPlayer.ts, ConsoleUI.ts, SafetyView.ts, ChoreographClient.ts,
                      AudioCues.ts, SystemEvents.ts
-  Materials/  Shaders/ (DroneGlow, BlueprintLine, SafetyRing)  Audio/  Icons/  Fonts/
+  Materials/  Shaders/ (DroneGlow, BlueprintLine)  Audio/  Icons/  Fonts/
 Assets/_DevTests/ThemePreview      (disabled after Haval approves P0)
 tools/core-tests.ts                (run with npx tsx; no other dependencies)
+tools/bake-presets.ts              (run with npx tsx; writes PresetsBaked.ts)
 supabase/functions/choreograph/index.ts
 docs/BUILD_LOG.md
 docs/prototype/                    (screenshots, perf numbers, PROTOTYPE_REPORT.md)
@@ -336,7 +353,7 @@ End every phase with:
 3. Gate results, pass or fail, with numbers.
 4. The Design QA checklist, item by item.
 5. Open issues and the proposed next step.
-6. Confirmation that the `docs/BUILD_LOG.md` entry was appended and the project was saved.
+6. Confirmation that the `docs/BUILD_LOG.md` entry was appended and the project was saved, with the Preview camera back at the start pose and no AiPreviewAgent objects in the scene.
 
 Then stop and wait for Haval, who commits. If a gate fails, stop and propose at most two options with their trade-offs. Ask before adding anything this spec does not cover.
 

@@ -100,19 +100,28 @@ function blendFactor(seg: Segment, t: number): number {
 }
 
 /**
- * The console's scene label at time t: idle copy on the pad, "Scene i of n ·
- * Name" while a scene forms or holds, and "Landing" on the way down.
+ * The console's scene label at time t (spec copy table): idle copy on the pad,
+ * "Takeoff" on the way up, "Scene i of n · Name" while a scene forms or holds,
+ * and "Landing" on the way down.
  */
 export function sceneLabelAt(show: CompiledShow, t: number): string {
   if (!(t > 0) || t >= show.duration) {
     return Copy.idle(show.droneCount)
   }
   const seg = show.segments[segmentIndexAt(show, t)]
+  if (seg.kind === "takeoff") {
+    return Copy.takeoff
+  }
   if (seg.kind === "landing") {
     return Copy.landing
   }
   const scene = show.scenes[seg.sceneIndex]
   return Copy.playing(seg.sceneIndex + 1, show.scenes.length, scene.label)
+}
+
+/** Elapsed and total, "0:31 / 1:12" (spec section 3). */
+export function formatClockPair(t: number, duration: number): string {
+  return Copy.clock(formatClock(t), formatClock(duration))
 }
 
 /** "m:ss" with tabular digits in the UI font. */
