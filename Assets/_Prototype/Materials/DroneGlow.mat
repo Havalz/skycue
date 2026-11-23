@@ -1,0 +1,82 @@
+- !<Material/600c7569-d82a-4929-ad7e-8f2d6643e56b>
+  PackagePath: ""
+  PassesInfo:
+    - !<own> 6698088e-e638-46c7-8c4f-586edb345642
+- !<PassInfo/6698088e-e638-46c7-8c4f-586edb345642>
+  CachedProperties:
+    - Port_Depth_N010:
+        typeIdx: 1
+        value: 1.000000
+    - Port_FinalColor1_N010:
+        typeIdx: 5
+        value: {x: 1.000000, y: 1.000000, z: 1.000000, w: 1.000000}
+    - Port_FinalColor2_N010:
+        typeIdx: 5
+        value: {x: 1.000000, y: 1.000000, z: 1.000000, w: 1.000000}
+    - Port_FinalColor3_N010:
+        typeIdx: 5
+        value: {x: 1.000000, y: 1.000000, z: 1.000000, w: 1.000000}
+    - Port_GSplatPointSize_N010:
+        typeIdx: 1
+        value: 0.000000
+    - Port_GSplatRotation_N010:
+        typeIdx: 5
+        value: {x: 0.000000, y: 0.000000, z: 0.000000, w: 1.000000}
+    - Port_GSplatScale_N010:
+        typeIdx: 4
+        value: {x: 0.000000, y: 0.000000, z: 0.000000}
+    - Port_PrevWorldPosition_N010:
+        typeIdx: 4
+        value: {x: 0.000000, y: 0.000000, z: 0.000000}
+    - Port_RayDirection_N010:
+        typeIdx: 4
+        value: {x: 0.000000, y: 1.000000, z: 0.000000}
+    - Port_RayOrigin_N010:
+        typeIdx: 4
+        value: {x: 0.000000, y: 0.000000, z: 0.000000}
+    - Port_WorldNormal_N010:
+        typeIdx: 4
+        value: {x: 0.000000, y: 1.000000, z: 0.000000}
+    - Port_WorldTangent_N010:
+        typeIdx: 4
+        value: {x: 0.000000, y: 0.000000, z: 1.000000}
+  DepthWrite: false
+  DepthTest: true
+  DepthFunction: LessEqual
+  ShadingRate: Rate1x1
+  TwoSided: true
+  ColorMask: {x: true, y: true, z: true, w: true}
+  CullMode: Back
+  PolygonOffset: {x: 0.000000, y: 0.000000}
+  FrustumCulling: Auto
+  FrustumCullPad: 0.000000
+  InstanceCount: 1
+  Defines:
+    []
+  BlendMode: Add
+  Properties:
+    PreviewEnabled:
+      typeIdx: 0
+      value: 0
+    coreRadius:
+      typeIdx: 1
+      value: 0.280000
+    dotSize:
+      typeIdx: 1
+      value: 0.350000
+    haloFalloff:
+      typeIdx: 1
+      value: 2.500000
+    haloStrength:
+      typeIdx: 1
+      value: 0.350000
+    powerOn:
+      typeIdx: 1
+      value: 1.000000
+    tint:
+      typeIdx: 5
+      value: {x: 1.000000, y: 1.000000, z: 1.000000, w: 1.000000}
+    twinkleAmp:
+      typeIdx: 1
+      value: 0.080000
+  Pass: !<reference> eebb7253-6dca-4020-ba84-f0b06d2a6aff

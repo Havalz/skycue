@@ -1,0 +1,351 @@
+{
+ "about": "SKYCUE P1 renderer benchmark. Lens Studio 5.25.0 Preview (SPECS 27 simulation, Interactive, Evening Outdoor) on the development Mac, Preview panel throttled to about 45 fps. Worst case: every drone moves every frame (pad <-> Fibonacci sphere, smoothstep). Engine numbers from Perfetto traces (8 s, first 1 s skipped): lens_cpu = CoreManagerRender duration, script = Scene::Update + LateUpdate + Start + ScriptCallbacks + AsyncCallbacks, render = RenderFrame, interval = time between frames. In-lens numbers from getRealTimeNanos around SwarmRenderer.setPositions (render) and the position math (eval). Headless preview paused during runs. Mac CPU numbers, not device numbers.",
+ "date": "2026-11-23",
+ "configs": {
+  "baseline": {
+   "trace": {
+    "trace": "baseline_2026-11-23T11-27-07-485Z_preview0.pftrace",
+    "frames": 213,
+    "duration_s": 4.71,
+    "fps": 45.0,
+    "interval_ms": {
+     "p50": 21.922,
+     "p95": 24.071,
+     "max": 39.143,
+     "n": 212
+    },
+    "lens_cpu_ms": {
+     "p50": 0.645,
+     "p95": 1.096,
+     "max": 12.755,
+     "n": 213
+    },
+    "script_ms": {
+     "p50": 0.293,
+     "p95": 0.49,
+     "max": 0.723,
+     "n": 213
+    },
+    "render_ms": {
+     "p50": 0.056,
+     "p95": 0.14,
+     "max": 0.264,
+     "n": 213
+    }
+   }
+  },
+  "A150": {
+   "trace": {
+    "trace": "A150_2026-11-23T11-39-14-539Z_preview0.pftrace",
+    "frames": 301,
+    "duration_s": 6.67,
+    "fps": 45.0,
+    "interval_ms": {
+     "p50": 22.077,
+     "p95": 24.186,
+     "max": 61.051,
+     "n": 300
+    },
+    "lens_cpu_ms": {
+     "p50": 3.034,
+     "p95": 3.344,
+     "max": 44.924,
+     "n": 301
+    },
+    "script_ms": {
+     "p50": 2.528,
+     "p95": 2.653,
+     "max": 3.965,
+     "n": 301
+    },
+    "render_ms": {
+     "p50": 0.156,
+     "p95": 0.224,
+     "max": 0.729,
+     "n": 301
+    }
+   },
+   "lens": {
+    "windows": 3,
+    "eval": [
+     0.027,
+     0.029
+    ],
+    "render": [
+     2.156,
+     2.309
+    ],
+    "dt": [
+     22.066,
+     23.955
+    ],
+    "all_windows_render_p50": [
+     2.156,
+     2.17,
+     2.156
+    ]
+   }
+  },
+  "B150": {
+   "trace": {
+    "trace": "B150_2026-11-23T11-39-42-579Z_preview0.pftrace",
+    "frames": 297,
+    "duration_s": 6.62,
+    "fps": 44.7,
+    "interval_ms": {
+     "p50": 22.122,
+     "p95": 24.191,
+     "max": 80.035,
+     "n": 296
+    },
+    "lens_cpu_ms": {
+     "p50": 1.863,
+     "p95": 2.548,
+     "max": 63.116,
+     "n": 297
+    },
+    "script_ms": {
+     "p50": 0.461,
+     "p95": 0.634,
+     "max": 2.288,
+     "n": 297
+    },
+    "render_ms": {
+     "p50": 0.812,
+     "p95": 1.104,
+     "max": 61.053,
+     "n": 297
+    }
+   },
+   "lens": {
+    "windows": 2,
+    "eval": [
+     0.027,
+     0.03
+    ],
+    "render": [
+     0.099,
+     0.146
+    ],
+    "dt": [
+     22.175,
+     24.516
+    ],
+    "all_windows_render_p50": [
+     0.099,
+     0.098
+    ]
+   }
+  },
+  "A300": {
+   "trace": {
+    "trace": "A300_2026-11-23T11-40-02-018Z_preview0.pftrace",
+    "frames": 324,
+    "duration_s": 7.18,
+    "fps": 45.0,
+    "interval_ms": {
+     "p50": 21.88,
+     "p95": 23.555,
+     "max": 50.547,
+     "n": 323
+    },
+    "lens_cpu_ms": {
+     "p50": 8.302,
+     "p95": 8.722,
+     "max": 38.429,
+     "n": 324
+    },
+    "script_ms": {
+     "p50": 7.894,
+     "p95": 8.259,
+     "max": 36.632,
+     "n": 324
+    },
+    "render_ms": {
+     "p50": 0.127,
+     "p95": 0.147,
+     "max": 0.638,
+     "n": 324
+    }
+   },
+   "lens": {
+    "windows": 6,
+    "eval": [
+     0.048,
+     0.05
+    ],
+    "render": [
+     7.558,
+     7.892
+    ],
+    "dt": [
+     21.987,
+     23.661
+    ],
+    "all_windows_render_p50": [
+     7.558,
+     7.579,
+     7.547,
+     7.553,
+     7.454,
+     7.332
+    ]
+   }
+  },
+  "B300": {
+   "trace": {
+    "trace": "B300_2026-11-23T11-41-07-519Z_preview0.pftrace",
+    "frames": 301,
+    "duration_s": 6.68,
+    "fps": 44.9,
+    "interval_ms": {
+     "p50": 21.991,
+     "p95": 24.501,
+     "max": 79.189,
+     "n": 300
+    },
+    "lens_cpu_ms": {
+     "p50": 2.549,
+     "p95": 3.398,
+     "max": 5.428,
+     "n": 301
+    },
+    "script_ms": {
+     "p50": 0.533,
+     "p95": 0.748,
+     "max": 1.928,
+     "n": 301
+    },
+    "render_ms": {
+     "p50": 1.348,
+     "p95": 1.751,
+     "max": 3.531,
+     "n": 301
+    }
+   },
+   "lens": {
+    "windows": 2,
+    "eval": [
+     0.049,
+     0.053
+    ],
+    "render": [
+     0.163,
+     0.235
+    ],
+    "dt": [
+     22.208,
+     24.464
+    ],
+    "all_windows_render_p50": [
+     0.163,
+     0.161
+    ]
+   }
+  },
+  "A500": {
+   "trace": {
+    "trace": "A500_2026-11-23T11-41-26-744Z_preview0.pftrace",
+    "frames": 218,
+    "duration_s": 6.52,
+    "fps": 33.3,
+    "interval_ms": {
+     "p50": 29.664,
+     "p95": 31.139,
+     "max": 62.62,
+     "n": 217
+    },
+    "lens_cpu_ms": {
+     "p50": 20.074,
+     "p95": 21.397,
+     "max": 51.811,
+     "n": 218
+    },
+    "script_ms": {
+     "p50": 19.626,
+     "p95": 20.935,
+     "max": 49.835,
+     "n": 218
+    },
+    "render_ms": {
+     "p50": 0.132,
+     "p95": 0.155,
+     "max": 0.593,
+     "n": 218
+    }
+   },
+   "lens": {
+    "windows": 1,
+    "eval": [
+     0.078,
+     0.082
+    ],
+    "render": [
+     19.496,
+     20.784
+    ],
+    "dt": [
+     29.894,
+     31.876
+    ],
+    "all_windows_render_p50": [
+     19.496
+    ]
+   }
+  },
+  "B500": {
+   "trace": {
+    "trace": "B500_2026-11-23T11-41-45-577Z_preview0.pftrace",
+    "frames": 299,
+    "duration_s": 6.62,
+    "fps": 45.0,
+    "interval_ms": {
+     "p50": 22.184,
+     "p95": 23.854,
+     "max": 71.009,
+     "n": 298
+    },
+    "lens_cpu_ms": {
+     "p50": 3.434,
+     "p95": 4.005,
+     "max": 4.838,
+     "n": 299
+    },
+    "script_ms": {
+     "p50": 0.624,
+     "p95": 0.756,
+     "max": 1.96,
+     "n": 299
+    },
+    "render_ms": {
+     "p50": 2.072,
+     "p95": 2.351,
+     "max": 2.929,
+     "n": 299
+    }
+   },
+   "lens": {
+    "windows": 5,
+    "eval": [
+     0.079,
+     0.083
+    ],
+    "render": [
+     0.257,
+     0.342
+    ],
+    "dt": [
+     22.067,
+     24.361
+    ],
+    "all_windows_render_p50": [
+     0.257,
+     0.247,
+     0.271,
+     0.266,
+     0.267
+    ]
+   }
+  }
+ }
+}

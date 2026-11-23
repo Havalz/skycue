@@ -7,6 +7,8 @@
     - !<own> e4f066da-dc90-4cb1-8d26-e9cccbb98557
     - !<own> ff3e93e9-c7da-464b-87d4-bbdf2b08b5b7
     - !<own> 0799bba1-4426-4e75-a365-7ba6f211d6d6
+    - !<own> f5cfb744-a432-436c-b331-97743474feac
+    - !<own> 2b992304-234b-46a8-be33-bc10b62fa8dd
   layers: !<Layers/267ee9a7-aff2-4f9d-9a49-f71214747d03>
     userLayers:
       - id: 1
@@ -714,6 +716,39 @@
     - !<own> a9f7fc17-8ab4-4bb5-ae19-6f3dff7e0a48
   Components:
     []
+- !<SceneObject/2b992304-234b-46a8-be33-bc10b62fa8dd>
+  PrefabRemaps:
+    []
+  Name: _DevTest FitCheck
+  Enabled: false
+  Layers: 1
+  LocalTransform: !<TransformEntity>
+    Position: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Rotation: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
+    HasSegmentScaleCompensation: false
+  Children:
+    []
+  Components:
+    - !<own> 36180150-bf49-4486-98ea-1edef0f09573
+- !<ScriptComponent/2d9b41ae-a9bf-49ae-b998-46fed58ae93d>
+  PrefabRemaps:
+    []
+  Name: SwarmRenderer
+  Enabled: true
+  ScriptAsset: !<reference> 150f0308-00d4-48a8-b560-ceda97d34615
+  ScriptInputsDefault:
+    dotSizeCm: true
+  ScriptTypesDefault:
+    {}
+  ScriptInputs:
+    "":
+      material: !<reference.Material> 600c7569-d82a-4929-ad7e-8f2d6643e56b
+      droneCount: 300
+      dotSizeCm: 0.350000
+  ScriptTypes:
+    "":
+      {}
 - !<SceneObject/2ef20afc-579a-4060-a03c-b6ecb120f28f>
   PrefabRemaps:
     []
@@ -774,6 +809,51 @@
     - !<own> 605a0d98-44ea-4c63-8a67-7a1ef4987efb
   Components:
     []
+- !<SceneObject/33468105-516f-4ba3-90ad-c629dfa0d434>
+  PrefabRemaps:
+    []
+  Name: StageRoot
+  Enabled: true
+  Layers: 1
+  LocalTransform: !<TransformEntity>
+    Position: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Rotation: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
+    HasSegmentScaleCompensation: false
+  Children:
+    - !<own> 5dbe7566-a495-432a-903a-8b73a2e9f25b
+    - !<own> 930f807a-130d-46b9-921a-96688ca754a5
+  Components:
+    - !<own> 57f8a4f5-cd36-49be-ab44-30f877a311f9
+- !<ScriptComponent/36180150-bf49-4486-98ea-1edef0f09573>
+  PrefabRemaps:
+    []
+  Name: FitCheck
+  Enabled: true
+  ScriptAsset: !<reference> 5d494530-0aa6-4b99-88a2-2fea4ecda6b6
+  ScriptInputsDefault:
+    drawOverlay: true
+    frameDistanceCm: true
+    consoleHeightCm: true
+    consoleFrontCm: true
+    consoleTiltDeg: true
+  ScriptTypesDefault:
+    {}
+  ScriptInputs:
+    "":
+      placement: !<MappingBased.AssignableType_1> 57f8a4f5-cd36-49be-ab44-30f877a311f9
+      cameraObject: !<reference.SceneObject> 00000000-0000-0065-0000-000000000064
+      lineMaterial: !<reference.Material> 6fdd5cad-ab29-4207-a3a8-93534f11e428
+      drawOverlay: true
+      frameDistanceCm: !<float> 100.000000
+      consoleWidthCm: !<float> 18.000000
+      consoleHeightCm: !<float> 8.000000
+      consoleFrontCm: !<float> 4.000000
+      consoleDropCm: !<float> 3.000000
+      consoleTiltDeg: !<float> -1.000000
+  ScriptTypes:
+    "":
+      {}
 - !<SceneObject/38a9306a-89ba-4e57-922b-488e7241444a>
   PrefabRemaps:
     []
@@ -944,6 +1024,22 @@
     []
   Components:
     []
+- !<ScriptComponent/57f8a4f5-cd36-49be-ab44-30f877a311f9>
+  PrefabRemaps:
+    []
+  Name: StagePlacement
+  Enabled: true
+  ScriptAsset: !<reference> ef25e71a-f67c-484c-8b9a-67f171dcefa2
+  ScriptInputsDefault:
+    {}
+  ScriptTypesDefault:
+    {}
+  ScriptInputs:
+    "":
+      camera: !<reference.SceneObject> 00000000-0000-0065-0000-000000000064
+  ScriptTypes:
+    "":
+      {}
 - !<SceneObject/5be71b84-4f7f-4974-8ed9-4687ba6977d1>
   PrefabRemaps:
     []
@@ -978,6 +1074,21 @@
     - !<own> 2709a077-b6b6-4a6d-90d3-cf857096d2c9
   Components:
     - !<own> 01f83969-d961-4ab0-81a0-25599e6962df
+- !<SceneObject/5dbe7566-a495-432a-903a-8b73a2e9f25b>
+  PrefabRemaps:
+    []
+  Name: Venue
+  Enabled: true
+  Layers: 1
+  LocalTransform: !<TransformEntity>
+    Position: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Rotation: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
+    HasSegmentScaleCompensation: false
+  Children:
+    []
+  Components:
+    - !<own> a07871c5-a27c-40e7-ba5b-669916682a94
 - !<SceneObject/5e8e8085-c11e-4420-9007-d25804544b26>
   PrefabRemaps:
     []
@@ -1529,6 +1640,21 @@
   ScriptTypes:
     "":
       {}
+- !<SceneObject/930f807a-130d-46b9-921a-96688ca754a5>
+  PrefabRemaps:
+    []
+  Name: Swarm
+  Enabled: true
+  Layers: 1
+  LocalTransform: !<TransformEntity>
+    Position: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Rotation: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
+    HasSegmentScaleCompensation: false
+  Children:
+    []
+  Components:
+    - !<own> 2d9b41ae-a9bf-49ae-b998-46fed58ae93d
 - !<SceneObject/975c13e2-98e1-4d83-b705-c487e961c947>
   PrefabRemaps:
     []
@@ -1635,6 +1761,23 @@
     - !<own> dc25c93b-e367-4d5e-85d6-5018a19f7aa1
   Components:
     []
+- !<ScriptComponent/a07871c5-a27c-40e7-ba5b-669916682a94>
+  PrefabRemaps:
+    []
+  Name: VenueBlueprint
+  Enabled: true
+  ScriptAsset: !<reference> 2899113e-0afe-4920-9068-9ec625810b68
+  ScriptInputsDefault:
+    {}
+  ScriptTypesDefault:
+    {}
+  ScriptInputs:
+    "":
+      lineMaterial: !<reference.Material> 6fdd5cad-ab29-4207-a3a8-93534f11e428
+      font: !<reference.Font> 486be8e2-8f25-4b6f-bfdb-bddb6a79469e
+  ScriptTypes:
+    "":
+      {}
 - !<SceneObject/a2dc779d-52fe-4b1d-947c-94d436dea70f>
   PrefabRemaps:
     []
@@ -2524,6 +2667,21 @@
   ScriptTypes:
     "":
       {}
+- !<SceneObject/f5cfb744-a432-436c-b331-97743474feac>
+  PrefabRemaps:
+    []
+  Name: SKYCUE_Prototype
+  Enabled: true
+  Layers: 1
+  LocalTransform: !<TransformEntity>
+    Position: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Rotation: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
+    HasSegmentScaleCompensation: false
+  Children:
+    - !<own> 33468105-516f-4ba3-90ad-c629dfa0d434
+  Components:
+    []
 - !<SceneObject/f7cefa9a-efd1-4a0b-b211-b614e3469272>
   PrefabRemaps:
     []

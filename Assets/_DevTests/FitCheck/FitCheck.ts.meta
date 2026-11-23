@@ -1,0 +1,74 @@
+- !<AssetImportMetadata/7af97ced-e4dd-46e8-ae21-d4bbad3750f6>
+  ImportedAssetIds:
+    TypeScriptAsset: !<reference> 5d494530-0aa6-4b99-88a2-2fea4ecda6b6
+  ImporterName: TypeScriptAssetImporter
+  PrimaryAsset: !<reference> 5d494530-0aa6-4b99-88a2-2fea4ecda6b6
+  PackageType: NotAPackage
+  LegacyPackagePolicy: ~
+  ExtraData:
+    {}
+  AssetDataMap:
+    TypeScriptAsset: !<own> 03938d4b-bb21-4734-aca7-cb79ad869f17
+  DependentFiles:
+    []
+  ImporterSettings: !<AssetImporterSettings>
+    {}
+  CompressionSettings: !<own> 00000000-0000-0000-0000-000000000000
+- !<TypeScriptAssetData/03938d4b-bb21-4734-aca7-cb79ad869f17>
+  SvgIcon: ""
+  SetupScript:
+    code: ""
+  Description: ""
+  VersionMajor: 0
+  VersionMinor: 0
+  VersionPatch: 0
+  VersionPrerelease: ""
+  UpdateOrder: 0
+  RunInEditor: false
+  ComponentUid: 5af607f2-38ab-4d47-b3a5-6912dcfccc9c
+  ExportUid: 00000000-0000-0000-0000-000000000000
+  PackagePolicy: CanBeUnpacked
+  ScriptInputsHidden:
+    cameraObject: false
+    consoleDropCm: false
+    consoleFrontCm: false
+    consoleHeightCm: false
+    consoleTiltDeg: false
+    consoleWidthCm: false
+    drawOverlay: false
+    frameDistanceCm: false
+    lineMaterial: false
+    placement: false
+  ScriptTypesHidden:
+    {}
+  ReadMe: !<reference> 00000000-0000-0000-0000-000000000000
+  DeclarationFile: !<reference> 00000000-0000-0000-0000-000000000000
+  Tags:
+    []
+  Attachments:
+    []
+  DefaultScriptInputs:
+    - placement: !<MappingBased.AssignableType_1> 00000000-0000-0000-0000-000000000000
+      cameraObject: !<reference.SceneObject> 00000000-0000-0000-0000-000000000000
+      lineMaterial: !<reference.Material> 00000000-0000-0000-0000-000000000000
+      drawOverlay: true
+      frameDistanceCm: !<float> 100.000000
+      consoleWidthCm: !<float> 22.000000
+      consoleHeightCm: !<float> 8.000000
+      consoleFrontCm: !<float> 4.000000
+      consoleDropCm: !<float> 2.000000
+      consoleTiltDeg: !<float> -1.000000
+  ScriptTypes:
+    -
+      {}
+  InputLines:
+    - // @input AssignableType_1 placement
+    - // @input SceneObject cameraObject
+    - // @input Asset.Material lineMaterial
+    - // @input bool drawOverlay = true
+    - // @input float frameDistanceCm = 100
+    - // @input float consoleWidthCm = 18
+    - // @input float consoleHeightCm = 8
+    - // @input float consoleFrontCm = 4
+    - // @input float consoleDropCm = 3
+    - // @input float consoleTiltDeg = -1

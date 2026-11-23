@@ -1,0 +1,508 @@
+SchemaVersion: 1
+Nodes:
+  ChildNodes:
+    Node0:
+      DependencyIndex: 0
+      LevelID: 1
+      NodeCount: 0
+      NodeType: 1
+      Ports:
+        Channels:
+          ItemIndex: 5
+          ItemList: "xyzw : rgba : xyz : rgb : xy : x"
+        Default:
+          Variable: [0.35, 0.0, 0.0, 0.0]
+        EnableMax:
+          Variable: true
+        EnableMin:
+          Variable: true
+        Group:
+          String: "Drone"
+        Max:
+          Variable: 3.0
+        Min:
+          Variable: 0.02
+        Output:
+          IOType: 1
+          Variable: [0.0, 0.0, 0.0, 0.0]
+        ScriptName:
+          String: dotSize
+        SortIndex:
+          Variable: 0
+        Step:
+          Variable: 0.01
+        Title:
+          String: Dot Size
+        Tooltip:
+          String: "Half size of each camera-facing drone quad, in world cm (scene scale 1:250)."
+      PositionX: -820
+      PositionY: -200
+      TemplateID: nodes_inputs_parameters_float
+      Title1: Float Parameter
+      Title2: Dot Size
+    Node1:
+      DependencyIndex: 1
+      LevelID: 2
+      NodeCount: 0
+      NodeType: 1
+      Ports:
+        Channels:
+          ItemIndex: 5
+          ItemList: "xyzw : rgba : xyz : rgb : xy : x"
+        Default:
+          Variable: [1.0, 0.0, 0.0, 0.0]
+        EnableMax:
+          Variable: true
+        EnableMin:
+          Variable: true
+        Group:
+          String: "Drone"
+        Max:
+          Variable: 1.0
+        Min:
+          Variable: 0.0
+        Output:
+          IOType: 1
+          Variable: [0.0, 0.0, 0.0, 0.0]
+        ScriptName:
+          String: powerOn
+        SortIndex:
+          Variable: 1
+        Step:
+          Variable: 0.01
+        Title:
+          String: Power On
+        Tooltip:
+          String: "Global LED level for the swarm (0 = off, 1 = on). Animated by the renderer for the 300 ms power-on fade."
+      PositionX: -820
+      PositionY: 60
+      TemplateID: nodes_inputs_parameters_float
+      Title1: Float Parameter
+      Title2: Power On
+    Node2:
+      DependencyIndex: 2
+      LevelID: 3
+      NodeCount: 0
+      NodeType: 1
+      Ports:
+        Channels:
+          ItemIndex: 5
+          ItemList: "xyzw : rgba : xyz : rgb : xy : x"
+        Default:
+          Variable: [0.08, 0.0, 0.0, 0.0]
+        EnableMax:
+          Variable: true
+        EnableMin:
+          Variable: true
+        Group:
+          String: "Drone"
+        Max:
+          Variable: 0.5
+        Min:
+          Variable: 0.0
+        Output:
+          IOType: 1
+          Variable: [0.0, 0.0, 0.0, 0.0]
+        ScriptName:
+          String: twinkleAmp
+        SortIndex:
+          Variable: 2
+        Step:
+          Variable: 0.01
+        Title:
+          String: Twinkle Amplitude
+        Tooltip:
+          String: "Brightness modulation, +/- this fraction. The spec value is 0.08."
+      PositionX: -820
+      PositionY: 200
+      TemplateID: nodes_inputs_parameters_float
+      Title1: Float Parameter
+      Title2: Twinkle Amplitude
+    Node3:
+      DependencyIndex: 3
+      LevelID: 4
+      NodeCount: 0
+      NodeType: 1
+      Ports:
+        Channels:
+          ItemIndex: 5
+          ItemList: "xyzw : rgba : xyz : rgb : xy : x"
+        Default:
+          Variable: [0.28, 0.0, 0.0, 0.0]
+        EnableMax:
+          Variable: true
+        EnableMin:
+          Variable: true
+        Group:
+          String: "Glow"
+        Max:
+          Variable: 1.0
+        Min:
+          Variable: 0.02
+        Output:
+          IOType: 1
+          Variable: [0.0, 0.0, 0.0, 0.0]
+        ScriptName:
+          String: coreRadius
+        SortIndex:
+          Variable: 3
+        Step:
+          Variable: 0.01
+        Title:
+          String: Core Radius
+        Tooltip:
+          String: "Radius of the bright LED core, as a fraction of the quad half size."
+      PositionX: -820
+      PositionY: 340
+      TemplateID: nodes_inputs_parameters_float
+      Title1: Float Parameter
+      Title2: Core Radius
+    Node4:
+      DependencyIndex: 4
+      LevelID: 5
+      NodeCount: 0
+      NodeType: 1
+      Ports:
+        Channels:
+          ItemIndex: 5
+          ItemList: "xyzw : rgba : xyz : rgb : xy : x"
+        Default:
+          Variable: [0.35, 0.0, 0.0, 0.0]
+        EnableMax:
+          Variable: true
+        EnableMin:
+          Variable: true
+        Group:
+          String: "Glow"
+        Max:
+          Variable: 1.0
+        Min:
+          Variable: 0.0
+        Output:
+          IOType: 1
+          Variable: [0.0, 0.0, 0.0, 0.0]
+        ScriptName:
+          String: haloStrength
+        SortIndex:
+          Variable: 4
+        Step:
+          Variable: 0.01
+        Title:
+          String: Halo Strength
+        Tooltip:
+          String: "Peak brightness of the soft halo around the core."
+      PositionX: -820
+      PositionY: 480
+      TemplateID: nodes_inputs_parameters_float
+      Title1: Float Parameter
+      Title2: Halo Strength
+    Node5:
+      DependencyIndex: 5
+      LevelID: 6
+      NodeCount: 0
+      NodeType: 1
+      Ports:
+        Channels:
+          ItemIndex: 5
+          ItemList: "xyzw : rgba : xyz : rgb : xy : x"
+        Default:
+          Variable: [2.5, 0.0, 0.0, 0.0]
+        EnableMax:
+          Variable: true
+        EnableMin:
+          Variable: true
+        Group:
+          String: "Glow"
+        Max:
+          Variable: 8.0
+        Min:
+          Variable: 0.5
+        Output:
+          IOType: 1
+          Variable: [0.0, 0.0, 0.0, 0.0]
+        ScriptName:
+          String: haloFalloff
+        SortIndex:
+          Variable: 5
+        Step:
+          Variable: 0.1
+        Title:
+          String: Halo Falloff
+        Tooltip:
+          String: "Exponent of the halo falloff toward the quad edge. Higher is tighter."
+      PositionX: -820
+      PositionY: 620
+      TemplateID: nodes_inputs_parameters_float
+      Title1: Float Parameter
+      Title2: Halo Falloff
+    Node6:
+      DependencyIndex: 6
+      LevelID: 7
+      NodeCount: 0
+      NodeType: 1
+      Ports:
+        Channels:
+          ItemIndex: 1
+          ItemList: "xyzw : rgba : xyz : rgb : xy : x"
+        Default:
+          Variable: [1.0, 1.0, 1.0, 1.0]
+        Group:
+          String: "Glow"
+        Output:
+          IOType: 1
+          Variable: [0.0, 0.0, 0.0, 0.0]
+        ScriptName:
+          String: tint
+        SortIndex:
+          Variable: 6
+        Title:
+          String: Tint
+        Tooltip:
+          String: "Multiplies the per-drone vertex color. Leave white; drone colors come from Core tokens through the renderer."
+      PositionX: -820
+      PositionY: 760
+      TemplateID: nodes_inputs_parameters_float
+      Title1: Float Parameter
+      Title2: Tint
+    Node7:
+      DependencyIndex: 7
+      LevelID: 8
+      NodeCount: 0
+      NodeType: 1
+      Ports:
+        Code:
+          ClassType1: TEXT
+          String: |-
+            input_float dgDotSize;
+            output_vec3 dgWorldPos;
+
+            // SKYCUE drone billboard. Every vertex of a drone quad carries the drone
+            // center as its position and its corner in UV0 (0..1). The quad is
+            // expanded here along the camera right and up axes, so it always faces
+            // the viewer. The same shader serves the single-mesh renderer (A, many
+            // quads in one mesh) and the object-per-drone renderer (B, one quad per
+            // object, centers at the object origin).
+            void main()
+            {
+            	vec3 dgCenter = (system.getMatrixWorld() * vec4(system.getSurfacePositionObjectSpace(), 1.0)).xyz;
+            	vec2 dgCorner = system.getSurfaceUVCoord0() * 2.0 - 1.0;
+            	dgWorldPos = dgCenter + (system.getCameraRight() * dgCorner.x + system.getCameraUp() * dgCorner.y) * dgDotSize;
+            }
+        CustomCodeNodeAsset:
+          ClassType1: REFUID
+          String: ""
+        Description:
+          ClassType1: TEXT
+          String: ""
+        Examples:
+          ItemIndex: 0
+          ItemList: "Custom : Input/Output/Global Types : Extra Functions : Procedural Execution : Lighting Loop : System Built-In Values/Functions"
+        ID:
+          Variable: 8
+        Locked:
+          Variable: false
+        Stage:
+          ItemIndex: 0
+          ItemList: "Vertex : Pixel"
+        Title:
+          String: Billboard
+        UseExternalFile:
+          Variable: false
+        dgDotSize:
+          Connection0:
+            NodeLevelID: 1
+            PortID: Output
+          Variable: 0.35
+        ngs_Height:
+          Variable: 300
+        ngs_Version:
+          String: 0.1.0
+        dgWorldPos:
+          IOType: 1
+          Variable: [0.0, 0.0, 0.0]
+      PositionX: -420
+      PositionY: -200
+      TemplateID: node_util_custom
+      TemplateVersionMinor: 2
+      Title1: Billboard
+    Node8:
+      DependencyIndex: 8
+      LevelID: 9
+      NodeCount: 0
+      NodeType: 1
+      Ports:
+        Code:
+          ClassType1: TEXT
+          String: |-
+            input_float dgPowerOn;
+            input_float dgTwinkleAmp;
+            input_float dgCoreRadius;
+            input_float dgHaloStrength;
+            input_float dgHaloFalloff;
+            input_vec4 dgTint;
+            output_vec4 dgColor;
+
+            // SKYCUE drone glow on an additive display: a bright LED core plus a soft
+            // halo. Vertex color rgb is the drone color, alpha is its LED level
+            // (0 = off). UV1 carries the twinkle phase (x, 0..1) and frequency
+            // (y, Hz). Light recedes by intensity only, never by a dark color.
+            void main()
+            {
+            	vec2 dgP = system.getSurfaceUVCoord0() * 2.0 - 1.0;
+            	float dgR = length(dgP);
+            	vec4 dgVc = system.getSurfaceColor();
+            	vec2 dgTw = system.getSurfaceUVCoord1();
+            	float dgTwinkle = 1.0 + dgTwinkleAmp * sin(6.2831853 * (dgTw.y * system.getTimeElapsed() + dgTw.x));
+            	float dgCore = 1.0 - smoothstep(dgCoreRadius * 0.55, dgCoreRadius, dgR);
+            	float dgHalo = pow(clamp(1.0 - dgR, 0.0, 1.0), dgHaloFalloff) * dgHaloStrength;
+            	float dgK = clamp((dgCore + dgHalo) * dgVc.a * dgPowerOn * dgTwinkle, 0.0, 1.0);
+            	// Intensity lives in rgb only. Alpha stays 1 so an alpha-weighted
+            	// additive blend does not square the falloff and eat the halo.
+            	dgColor = vec4(dgVc.rgb * dgTint.rgb * dgK, 1.0);
+            }
+        CustomCodeNodeAsset:
+          ClassType1: REFUID
+          String: ""
+        Description:
+          ClassType1: TEXT
+          String: ""
+        Examples:
+          ItemIndex: 0
+          ItemList: "Custom : Input/Output/Global Types : Extra Functions : Procedural Execution : Lighting Loop : System Built-In Values/Functions"
+        ID:
+          Variable: 9
+        Locked:
+          Variable: false
+        Stage:
+          ItemIndex: 1
+          ItemList: "Vertex : Pixel"
+        Title:
+          String: Glow
+        UseExternalFile:
+          Variable: false
+        dgPowerOn:
+          Connection0:
+            NodeLevelID: 2
+            PortID: Output
+          Variable: 1.0
+        dgTwinkleAmp:
+          Connection0:
+            NodeLevelID: 3
+            PortID: Output
+          Variable: 0.08
+        dgCoreRadius:
+          Connection0:
+            NodeLevelID: 4
+            PortID: Output
+          Variable: 0.28
+        dgHaloStrength:
+          Connection0:
+            NodeLevelID: 5
+            PortID: Output
+          Variable: 0.35
+        dgHaloFalloff:
+          Connection0:
+            NodeLevelID: 6
+            PortID: Output
+          Variable: 2.5
+        dgTint:
+          Connection0:
+            NodeLevelID: 7
+            PortID: Output
+          Variable: [1.0, 1.0, 1.0, 1.0]
+        ngs_Height:
+          Variable: 460
+        ngs_Version:
+          String: 0.1.0
+        dgColor:
+          IOType: 1
+          Variable: [0.0, 0.0, 0.0, 0.0]
+      PositionX: -420
+      PositionY: 260
+      TemplateID: node_util_custom
+      TemplateVersionMinor: 2
+      Title1: Glow
+    Node9:
+      CommentSizeX: 0
+      CommentSizeY: 0
+      DependencyIndex: 9
+      LevelID: 10
+      NodeCount: 0
+      NodeType: 1
+      Ports:
+        BatchingEnabled:
+          Variable: false
+        Depth:
+          Variable: 1.0
+        DepthMode:
+          ItemIndex: 0
+          ItemList: "Non-Linear - Normalized [0 to 1] : Linear - Normalized [-1 to 1] : View Space - Non-Normalized [-near to -far]"
+        DontFreezeSpec:
+          Variable: false
+        FinalColor:
+          ClassType1: COLOR
+          Connection0:
+            NodeLevelID: 9
+            PortID: dgColor
+          Variable: [1.0, 1.0, 1.0, 1.0]
+        FinalColor1:
+          ClassType1: COLOR
+          Variable: [1.0, 1.0, 1.0, 1.0]
+        FinalColor2:
+          ClassType1: COLOR
+          Variable: [1.0, 1.0, 1.0, 1.0]
+        FinalColor3:
+          ClassType1: COLOR
+          Variable: [1.0, 1.0, 1.0, 1.0]
+        GSplatPointSize:
+          Variable: 0.0
+        GSplatRotation:
+          Variable: [0.0, 0.0, 0.0, 1.0]
+        GSplatScale:
+          Variable: [0.0, 0.0, 0.0]
+        Motion Vector Pass:
+          ItemIndex: 0
+          ItemList: "Write Velocity and Depth : Discard Velocity but Write Depth : Discard Velocity and Depth"
+        Negative:
+          Variable: false
+        PrevWorldPosition:
+          Variable: [0.0, 0.0, 0.0]
+        RayDirection:
+          Variable: [0.0, 1.0, 0.0]
+        RayOrigin:
+          Variable: [0.0, 0.0, 0.0]
+        ShowPrevPos:
+          Variable: false
+        Targets:
+          ItemIndex: 0
+          ItemList: "1 : 2 : 3 : 4"
+        Type:
+          ItemIndex: 0
+          ItemList: "3D : Post Effect : Hair : Gaussian Splatting"
+        WorldNormal:
+          Variable: [0.0, 1.0, 0.0]
+        WorldPosition:
+          Connection0:
+            NodeLevelID: 8
+            PortID: dgWorldPos
+          Variable: [0.0, 0.0, 0.0]
+        WorldTangent:
+          Variable: [0.0, 0.0, 1.0]
+        WriteDepth:
+          Variable: false
+      PositionX: 0
+      PositionY: 200
+      TemplateID: nodes_main_graph
+      Title1: Shader
+      Title2: 3D
+  IsSubGraph0: true
+  IsSubGraph1: true
+  IsSubGraph2: true
+  IsSubGraph3: true
+  LevelID: 0
+  NodeType: 3
+  PositionX: 0
+  PositionY: 0
+  TemplateID: nodes_main_subgraph
+  Title1: ""
+SystemID: dev.snap.shaders

@@ -113,14 +113,16 @@ English, calm and short.
 ## 4. Space and scale
 
 - Lens Studio works in centimeters. Show math works in real meters. Scale is 1:250, so 1 m real is 0.4 cm.
-- Stage placement in the preview: at start, place `StageRoot` 90 cm ahead along the user's horizontal gaze and 40 cm below eye height, facing the user. Use this fixed pose because the Evening Room has no queryable depth. On a device, a later build will use World Query to place it on a real table.
+- Preview scene: Evening Room (the tabletop story). Evening Outdoor stays a candidate for a later "site check" shot only.
+- Start gaze: the intended start pose looks down about 12 degrees, the natural way people look at a tabletop model. The layout must tolerate at least plus or minus 5 degrees around that gaze.
+- Stage placement in the preview: at start, place `StageRoot` 105 cm ahead along the user's horizontal gaze and 40 cm below eye height, facing the user. Use this fixed pose because the Evening Room has no queryable depth. On a device, a later build will use World Query to place it on a real table. (Changed after P1: 90 cm gave only a 3.8 degree fit window; 105 cm after P1b gives -6.3 / +6.1 degrees.)
 - Venue: 100 x 75 m real, which is 40 x 30 cm.
 - Launch pad: a 20 x 15 grid at 3 m spacing, which is 300 drones.
-- Image plane: vertical, through the venue center, facing the start viewpoint. Formations are centered at 70 m altitude.
-- Flight envelope: formations stay at 20 to 120 m altitude. Only takeoff and landing touch the ground. Drones stay within the venue bounds plus 10 m.
+- Image plane: vertical, through the venue center, facing the start viewpoint. Formations are centered at 60 m altitude (changed after P1b so formations stay under the 100 m cap).
+- Flight envelope: formations stay at 20 to 100 m altitude in the prototype (capped from 120 m after P1, so the show fits the view). Only takeoff and landing touch the ground. Drones stay within the venue bounds plus 10 m.
 - Reserve layer: drones not used by a formation park on a grid 10 m behind the image plane at 40 m altitude, with LEDs off. They still count in every safety check, just like real shows.
-- Console: centered at the venue's near edge, 6 cm above the venue plane, tilted 25 degrees toward the user.
-- Fit check: from the start pose, the venue, the show volume (40 cm wide, up to 48 cm high) and the console all sit inside about 32 degrees wide by 37 degrees tall.
+- Console: it must never cover the venue, the pad, the stage or the audience arc from the start view. Place a compact console (18 x 8 cm) with its top edge 4 cm in front of the venue's near edge and 3 cm below the venue plane, tilted about 28 degrees to face the eye (verified in P1b). It may sit at the bottom of the start view, and it must be fully in view when the user looks a further 8 degrees down. During playback it dims, as in section 3. Pinch at a distance is fine; direct touch is not required. (Changed after P1: the first placement covered 55 % of the venue.)
+- Fit check: from the start gaze (about 12 degrees down, plus or minus 5), the venue and the show volume (40 cm wide, up to 40 cm high) sit inside the measured view of 32.3 x 36.6 degrees, and the console follows the rule above.
 
 ---
 
@@ -141,17 +143,18 @@ English, calm and short.
 - `shape`: `ring`, `sun` (a ring with 12 rays), `heart`, `star` (5-point outline), `starburst` (radial lines), `sphere` (Fibonacci sphere, 3D), `spiral` (helix, 3D), `wave` (sine ribbon) or `text`.
 - `text`: at most 8 characters from A to Z, 0 to 9, space, `!`, `.` and `-`.
 - `color`: a show palette name.
-- `sizeM`: 20 to 90. `holdS`: 2 to 10. `transitionS`: 2 to 12. `note`: at most 80 characters.
+- `sizeM`: 20 to 80. `holdS`: 2 to 10. `transitionS`: 2 to 12. `note`: at most 80 characters.
 - `drones`: optional. It forces the active count. By default the count comes from the spacing.
 - At most 6 scenes. Takeoff from the pad and landing back on it are added automatically.
 - Validate and clamp every field. Out-of-vocabulary values map to the closest supported value, and every change is logged.
 
 ### Compiler (pure TypeScript, deterministic and seeded)
 1. **Formation points:** in real meters, sampled evenly by arc length along outlines. The spacing is at least `minSeparation`, unless the scene forces a drone count.
-2. **Active and reserve split:** drones a formation does not use go to the reserve layer.
-3. **Assignment:** for every transition, assign drones to points by minimizing the sum of squared distances, using Jonker–Volgenant (LAPJV) or Hungarian. With synchronized straight-line trajectories, this CAPT-style assignment (Turpin, Michael & Kumar) keeps drones apart when start and goal positions are well spaced. The safety check still verifies this.
-4. **Trajectories:** straight lines, every drone on the same smoothstep timing.
-5. **Output:** a `CompiledShow` with keyframe positions per drone in assignment order, colors, LED mask, timings and a safety report.
+2. **Envelope clamp:** if a formation would leave the 20 to 100 m altitude band or the geofence, scale it down to fit and log the change.
+3. **Active and reserve split:** drones a formation does not use go to the reserve layer.
+4. **Assignment:** for every transition, assign drones to points by minimizing the sum of squared distances, using Jonker–Volgenant (LAPJV) or Hungarian. With synchronized straight-line trajectories, this CAPT-style assignment (Turpin, Michael & Kumar) keeps drones apart when start and goal positions are well spaced. The safety check still verifies this.
+5. **Trajectories:** straight lines, every drone on the same smoothstep timing.
+6. **Output:** a `CompiledShow` with keyframe positions per drone in assignment order, colors, LED mask, timings and a safety report.
 
 ### Player
 `evaluate(compiled, t) -> positions, colors, ledOn` is a pure function of time. The renderer, the safety sampler, LEAF and the later web viewer all use it, which is why scrubbing is exact.
@@ -212,7 +215,7 @@ The console shows Opening and Celebration as chips. Crossfire never appears in t
   - a 15 s upstream timeout.
 - It validates and clamps on the server, then returns `{ spec, source: "ai", model, latencyMs }`, or `{ error }` with the right status code.
 - It logs only status, latency and prompt length. It never logs prompt text, tokens or keys.
-- System instruction: the model acts as a drone show designer. It must use only the vocabulary above, with at most 6 scenes and 25 to 90 s in total. Text stays short and readable (8 characters at most). Colors come from the palette names and sizes from 20 to 90 m. Each scene gets a note of 80 characters at most that explains the choice to a client. It must map unsupported ideas to the closest supported shape and never invent new shapes.
+- System instruction: the model acts as a drone show designer. It must use only the vocabulary above, with at most 6 scenes and 25 to 90 s in total. Text stays short and readable (8 characters at most). Colors come from the palette names and sizes from 20 to 80 m. Each scene gets a note of 80 characters at most that explains the choice to a client. It must map unsupported ideas to the closest supported shape and never invent new shapes.
 
 ### Client `ChoreographClient`
 - Reuse the signed-in Supabase client. The sign-in pattern is in `Assets/_DevTests/SnapCloudSignInTest.ts`, and that test stays disabled.
