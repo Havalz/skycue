@@ -43,6 +43,8 @@ Maintained by Haval. Imported into CLAUDE.md. Edit only when Haval asks.
 - No paywalls and no Commerce Kit: the hackathon requires free, unrestricted access during judging.
 - No third-party trademarks and no copyrighted music in any asset or demo content.
 - Dev-only objects live under Assets/_DevTests/ and stay disabled.
+- Do not use PreviewInteractTool: it installs packages and scene objects on its own. Automate pinches with LEAF interactors.
+- AiPreviewAgentInspect.lspkg may stay for screenshots and scene checks during prototyping. Before saving at the end of every phase, remove any AiPreviewAgent handler objects from the scene. Remove the package before the final build.
 - Do not edit Lens Studio managed blocks in .gitignore, AGENTS.md or CLAUDE.md.
 - Do not delete files or remove packages without asking.
 - All code, comments, logs and docs in English.

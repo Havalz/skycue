@@ -6,6 +6,7 @@
     - !<own> d029bf48-19f5-41ef-add6-c6cc721f8ad4
     - !<own> e4f066da-dc90-4cb1-8d26-e9cccbb98557
     - !<own> ff3e93e9-c7da-464b-87d4-bbdf2b08b5b7
+    - !<own> 0799bba1-4426-4e75-a365-7ba6f211d6d6
   layers: !<Layers/267ee9a7-aff2-4f9d-9a49-f71214747d03>
     userLayers:
       - id: 1
@@ -291,6 +292,41 @@
     HasSegmentScaleCompensation: false
   Children:
     - !<own> b1445528-7fff-4079-8cab-619efe28de08
+  Components:
+    []
+- !<SceneObject/0799bba1-4426-4e75-a365-7ba6f211d6d6>
+  PrefabRemaps:
+    []
+  Name: _DevTest ThemePreview
+  Enabled: false
+  Layers: 1
+  LocalTransform: !<TransformEntity>
+    Position: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Rotation: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
+    HasSegmentScaleCompensation: false
+  Children:
+    - !<own> 53bfb779-40bc-48ae-8f37-18b051d32fc0
+    - !<own> be8e86b2-ee94-43f7-a404-14a998d6813b
+    - !<own> 71a4d220-0cf7-4d7e-86a3-f3183870bb3d
+    - !<own> 53c504cc-f25d-4e69-8318-a44d27595a0d
+    - !<own> a2dc779d-52fe-4b1d-947c-94d436dea70f
+    - !<own> 0813ef34-a8ee-422b-a1da-6cc2f87b33d5
+  Components:
+    - !<own> 5feef41a-7bef-4cb8-9f34-02d2b77195d1
+- !<SceneObject/0813ef34-a8ee-422b-a1da-6cc2f87b33d5>
+  PrefabRemaps:
+    []
+  Name: Glyphs
+  Enabled: true
+  Layers: 1
+  LocalTransform: !<TransformEntity>
+    Position: {x: 41.099998, y: -29.500000, z: -56.599998}
+    Rotation: {x: 0.000000, y: -36.000000, z: 0.000000}
+    Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
+    HasSegmentScaleCompensation: false
+  Children:
+    []
   Components:
     []
 - !<SceneObject/086ef229-8e1e-4387-aaee-ddd8acf9bfe2>
@@ -878,6 +914,36 @@
     - !<own> 24ed9979-96e3-4f53-8b9f-1a564d14e5cd
   Components:
     []
+- !<SceneObject/53bfb779-40bc-48ae-8f37-18b051d32fc0>
+  PrefabRemaps:
+    []
+  Name: Palette
+  Enabled: true
+  Layers: 1
+  LocalTransform: !<TransformEntity>
+    Position: {x: -41.099998, y: -0.500000, z: -56.599998}
+    Rotation: {x: 0.000000, y: 36.000000, z: 0.000000}
+    Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
+    HasSegmentScaleCompensation: false
+  Children:
+    []
+  Components:
+    []
+- !<SceneObject/53c504cc-f25d-4e69-8318-a44d27595a0d>
+  PrefabRemaps:
+    []
+  Name: Buttons
+  Enabled: true
+  Layers: 1
+  LocalTransform: !<TransformEntity>
+    Position: {x: -41.099998, y: -29.500000, z: -56.599998}
+    Rotation: {x: 0.000000, y: 36.000000, z: 0.000000}
+    Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
+    HasSegmentScaleCompensation: false
+  Children:
+    []
+  Components:
+    []
 - !<SceneObject/5be71b84-4f7f-4974-8ed9-4687ba6977d1>
   PrefabRemaps:
     []
@@ -927,6 +993,37 @@
     []
   Components:
     - !<own> f3a916be-5557-486c-8bb6-a281e97b87c3
+- !<ScriptComponent/5feef41a-7bef-4cb8-9f34-02d2b77195d1>
+  PrefabRemaps:
+    []
+  Name: ThemePreview
+  Enabled: true
+  ScriptAsset: !<reference> 3d16f733-d0f4-4269-aacd-ef07b57711f8
+  ScriptInputsDefault:
+    {}
+  ScriptTypesDefault:
+    {}
+  ScriptInputs:
+    "":
+      paletteRoot: !<reference.SceneObject> 53bfb779-40bc-48ae-8f37-18b051d32fc0
+      typeRoot: !<reference.SceneObject> be8e86b2-ee94-43f7-a404-14a998d6813b
+      iconsRoot: !<reference.SceneObject> 71a4d220-0cf7-4d7e-86a3-f3183870bb3d
+      buttonsRoot: !<reference.SceneObject> 53c504cc-f25d-4e69-8318-a44d27595a0d
+      pillsRoot: !<reference.SceneObject> a2dc779d-52fe-4b1d-947c-94d436dea70f
+      glyphsRoot: !<reference.SceneObject> 0813ef34-a8ee-422b-a1da-6cc2f87b33d5
+      uiFont: !<reference.Font> 486be8e2-8f25-4b6f-bfdb-bddb6a79469e
+      glowMaterial: !<reference.Material> e0e61925-ea32-458a-b140-056b113be5e8
+      wordmarkMaterial: !<reference.Material> be92cfe2-c94a-49ab-b4c2-097f1c5cd3a3
+      iconMaterial: !<reference.Material> 646eedad-896c-463a-92e0-fa1a8e41a8e7
+      iconPlay: !<reference.Texture> a9c0060e-b208-468b-98d1-45c3fd3fa1da
+      iconPause: !<reference.Texture> ce968c0a-c40b-4944-8551-0db73e069849
+      iconRestart: !<reference.Texture> d163b2d5-abaf-4681-a0e7-6ca10679087b
+      iconDroneDot: !<reference.VectorComposite> 357f1582-323d-4fbc-95b3-9feffac74ea0
+      iconShield: !<reference.VectorComposite> 613bab26-4bfc-4431-ac6b-37d5619c8cc9
+      iconSparkle: !<reference.VectorComposite> 2aac1061-e883-4d04-ac2c-f6f0a0db2bed
+  ScriptTypes:
+    "":
+      {}
 - !<SceneObject/605a0d98-44ea-4c63-8a67-7a1ef4987efb>
   PrefabRemaps:
     []
@@ -1110,6 +1207,21 @@
     - !<own> 20c66118-9de8-4a78-b534-1c9265416bcf
   Components:
     - !<own> b3cc407a-fbc2-4b4b-aa61-d593431006dc
+- !<SceneObject/71a4d220-0cf7-4d7e-86a3-f3183870bb3d>
+  PrefabRemaps:
+    []
+  Name: Icons
+  Enabled: true
+  Layers: 1
+  LocalTransform: !<TransformEntity>
+    Position: {x: 41.099998, y: -0.500000, z: -56.599998}
+    Rotation: {x: 0.000000, y: -36.000000, z: 0.000000}
+    Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
+    HasSegmentScaleCompensation: false
+  Children:
+    []
+  Components:
+    []
 - !<ScriptComponent/7204fb13-59f0-483c-9251-6e1735bd8cc6>
   PrefabRemaps:
     []
@@ -1523,6 +1635,21 @@
     - !<own> dc25c93b-e367-4d5e-85d6-5018a19f7aa1
   Components:
     []
+- !<SceneObject/a2dc779d-52fe-4b1d-947c-94d436dea70f>
+  PrefabRemaps:
+    []
+  Name: Pills
+  Enabled: true
+  Layers: 1
+  LocalTransform: !<TransformEntity>
+    Position: {x: 0.000000, y: -29.500000, z: -70.000000}
+    Rotation: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
+    HasSegmentScaleCompensation: false
+  Children:
+    []
+  Components:
+    []
 - !<SceneObject/a40b7994-6352-4b60-9c56-7c8574bc9139>
   PrefabRemaps:
     []
@@ -1836,6 +1963,21 @@
   ScriptTypes:
     "":
       {}
+- !<SceneObject/be8e86b2-ee94-43f7-a404-14a998d6813b>
+  PrefabRemaps:
+    []
+  Name: TypeScale
+  Enabled: true
+  Layers: 1
+  LocalTransform: !<TransformEntity>
+    Position: {x: 0.000000, y: -0.500000, z: -70.000000}
+    Rotation: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
+    HasSegmentScaleCompensation: false
+  Children:
+    []
+  Components:
+    []
 - !<SceneObject/bf238ae0-58db-4128-abf2-00cf2b21159a>
   PrefabRemaps:
     []

@@ -1,0 +1,320 @@
+SchemaVersion: 1
+Nodes:
+  ChildNodes:
+    Node0:
+      DependencyIndex: 0
+      LevelID: 1
+      NodeCount: 0
+      NodeType: 1
+      Ports:
+        ColorOut:
+          ClassType1: COLOR
+          IOType: 1
+          Variable: [1.0, 1.0, 1.0, 1.0]
+        CoverageAlphaMask:
+          IOType: 1
+          Variable: 0.0
+        PassId:
+          IOType: 1
+          Variable: 0.0
+        RawColor:
+          ClassType1: COLOR
+          IOType: 1
+          Variable: [1.0, 1.0, 1.0, 1.0]
+        SdfDistance:
+          IOType: 1
+          Variable: 0.0
+        SdfSpread:
+          ItemIndex: 0
+          ItemList: "Default (0.12 em) : Medium (0.25 em) : Large (0.5 em) : Max (1.0 em)"
+        UV:
+          IOType: 1
+          Variable: [0.0, 0.0]
+      PositionX: -560
+      PositionY: 40
+      TemplateID: node_effect_global_text_data
+      Title1: Text Data
+      Title2: Per-pass text data
+    Node1:
+      DependencyIndex: 1
+      LevelID: 2
+      NodeCount: 0
+      NodeType: 1
+      Ports:
+        Channels:
+          ItemIndex: 1
+          ItemList: "xyzw : rgba : xyz : rgb : xy : x"
+        Default:
+          Variable: [1.0, 1.0, 1.0, 1.0]
+        Group:
+          String: "Inner Glow"
+        Output:
+          IOType: 1
+          Variable: [0.0, 0.0, 0.0, 0.0]
+        ScriptName:
+          String: glowColor
+        SortIndex:
+          Variable: 0
+        Title:
+          String: Glow Color
+        Tooltip:
+          String: "Color of the soft inner glow along the inside of each glyph edge. Set at runtime from the SKYCUE cue token."
+      PositionX: -560
+      PositionY: 300
+      TemplateID: nodes_inputs_parameters_float
+      Title1: Float Parameter
+      Title2: Glow Color
+    Node2:
+      DependencyIndex: 2
+      LevelID: 3
+      NodeCount: 0
+      NodeType: 1
+      Ports:
+        Channels:
+          ItemIndex: 5
+          ItemList: "xyzw : rgba : xyz : rgb : xy : x"
+        Default:
+          Variable: [0.35, 0.0, 0.0, 0.0]
+        EnableMax:
+          Variable: true
+        EnableMin:
+          Variable: true
+        Group:
+          String: "Inner Glow"
+        Max:
+          Variable: 0.5
+        Min:
+          Variable: 0.01
+        Output:
+          IOType: 1
+          Variable: [0.0, 0.0, 0.0, 0.0]
+        ScriptName:
+          String: glowWidth
+        SortIndex:
+          Variable: 1
+        Step:
+          Variable: 0.01
+        Title:
+          String: Glow Width
+        Tooltip:
+          String: "How far the glow reaches inside the glyph, in spread-normalized SDF units (0 = edge, 0.5 = max)."
+      PositionX: -560
+      PositionY: 440
+      TemplateID: nodes_inputs_parameters_float
+      Title1: Float Parameter
+      Title2: Glow Width
+    Node3:
+      DependencyIndex: 3
+      LevelID: 5
+      NodeCount: 0
+      NodeType: 1
+      Ports:
+        Channels:
+          ItemIndex: 5
+          ItemList: "xyzw : rgba : xyz : rgb : xy : x"
+        Default:
+          Variable: [0.65, 0.0, 0.0, 0.0]
+        EnableMax:
+          Variable: true
+        EnableMin:
+          Variable: true
+        Group:
+          String: "Inner Glow"
+        Max:
+          Variable: 1.0
+        Min:
+          Variable: 0.0
+        Output:
+          IOType: 1
+          Variable: [0.0, 0.0, 0.0, 0.0]
+        ScriptName:
+          String: glowStrength
+        SortIndex:
+          Variable: 2
+        Step:
+          Variable: 0.01
+        Title:
+          String: Glow Strength
+        Tooltip:
+          String: "How strongly the glow color replaces the fill color at the glyph edge (0 = off)."
+      PositionX: -560
+      PositionY: 580
+      TemplateID: nodes_inputs_parameters_float
+      Title1: Float Parameter
+      Title2: Glow Strength
+    Node4:
+      DependencyIndex: 4
+      LevelID: 6
+      NodeCount: 0
+      NodeType: 1
+      Ports:
+        Code:
+          ClassType1: TEXT
+          String: |-
+            input_vec4 skyMaskedColor;
+            input_vec4 skyQuadColor;
+            input_float skySdf;
+            input_float skyPass;
+            input_vec4 skyGlowColor;
+            input_float skyGlowWidth;
+            input_float skyGlowStrength;
+            output_vec4 skyResult;
+
+            // SKYCUE wordmark: soft inner glow on the Main text pass (pass 0). The
+            // inside of each glyph edge takes the glow color and fades to the fill
+            // color toward the stroke center. Other passes pass through unchanged.
+            void main()
+            {
+            	float skyIsMain = 1.0 - step(0.5, skyPass);
+            	float skyDepth = smoothstep(0.0, max(skyGlowWidth, 0.001), skySdf);
+            	float skyAmount = clamp(skyGlowStrength, 0.0, 1.0) * (1.0 - skyDepth) * skyIsMain;
+            	skyResult = vec4(mix(skyQuadColor.rgb, skyGlowColor.rgb, skyAmount), skyMaskedColor.a);
+            }
+        CustomCodeNodeAsset:
+          ClassType1: REFUID
+          String: ""
+        Description:
+          ClassType1: TEXT
+          String: ""
+        Examples:
+          ItemIndex: 0
+          ItemList: "Custom : Input/Output/Global Types : Extra Functions : Procedural Execution : Lighting Loop : System Built-In Values/Functions"
+        ID:
+          Variable: 6
+        Locked:
+          Variable: false
+        Stage:
+          ItemIndex: 1
+          ItemList: "Vertex : Pixel"
+        Title:
+          String: Inner Glow
+        UseExternalFile:
+          Variable: false
+        skyMaskedColor:
+          Connection0:
+            NodeLevelID: 1
+            PortID: ColorOut
+          Variable: [1.0, 1.0, 1.0, 1.0]
+        skyQuadColor:
+          Connection0:
+            NodeLevelID: 1
+            PortID: RawColor
+          Variable: [1.0, 1.0, 1.0, 1.0]
+        skySdf:
+          Connection0:
+            NodeLevelID: 1
+            PortID: SdfDistance
+          Variable: 0.0
+        skyPass:
+          Connection0:
+            NodeLevelID: 1
+            PortID: PassId
+          Variable: 0.0
+        skyGlowColor:
+          Connection0:
+            NodeLevelID: 2
+            PortID: Output
+          Variable: [0.0, 0.0, 0.0, 0.0]
+        skyGlowWidth:
+          Connection0:
+            NodeLevelID: 3
+            PortID: Output
+          Variable: 0.35
+        skyGlowStrength:
+          Connection0:
+            NodeLevelID: 5
+            PortID: Output
+          Variable: 0.65
+        ngs_Height:
+          Variable: 400
+        ngs_Version:
+          String: 0.1.0
+        skyResult:
+          IOType: 1
+          Variable: [0.0, 0.0, 0.0, 0.0]
+      PositionX: -240
+      PositionY: 200
+      TemplateID: node_util_custom
+      TemplateVersionMinor: 2
+      Title1: Inner Glow
+    Node5:
+      CommentSizeX: 0
+      CommentSizeY: 0
+      DependencyIndex: 5
+      LevelID: 4
+      NodeCount: 0
+      NodeType: 1
+      Ports:
+        BatchingEnabled:
+          Variable: false
+        Depth:
+          Variable: 1.0
+        DepthMode:
+          ItemIndex: 0
+          ItemList: "Non-Linear - Normalized [0 to 1] : Linear - Normalized [-1 to 1] : View Space - Non-Normalized [-near to -far]"
+        DontFreezeSpec:
+          Variable: false
+        FinalColor:
+          ClassType1: COLOR
+          Connection0:
+            NodeLevelID: 6
+            PortID: skyResult
+          Variable: [1.0, 1.0, 1.0, 1.0]
+        FinalColor1:
+          ClassType1: COLOR
+          Variable: [1.0, 1.0, 1.0, 1.0]
+        FinalColor2:
+          ClassType1: COLOR
+          Variable: [1.0, 1.0, 1.0, 1.0]
+        FinalColor3:
+          ClassType1: COLOR
+          Variable: [1.0, 1.0, 1.0, 1.0]
+        GSplatPointSize:
+          Variable: 0.0
+        GSplatRotation:
+          Variable: [0.0, 0.0, 0.0, 1.0]
+        GSplatScale:
+          Variable: [0.0, 0.0, 0.0]
+        Motion Vector Pass:
+          ItemIndex: 0
+          ItemList: "Write Velocity and Depth : Discard Velocity but Write Depth : Discard Velocity and Depth"
+        Negative:
+          Variable: false
+        PrevWorldPosition:
+          Variable: [0.0, 0.0, 0.0]
+        RayDirection:
+          Variable: [0.0, 1.0, 0.0]
+        RayOrigin:
+          Variable: [0.0, 0.0, 0.0]
+        ShowPrevPos:
+          Variable: false
+        Targets:
+          ItemIndex: 0
+          ItemList: "1 : 2 : 3 : 4"
+        Type:
+          ItemIndex: 0
+          ItemList: "3D : Post Effect : Hair : Gaussian Splatting"
+        WorldNormal:
+          Variable: [0.0, 1.0, 0.0]
+        WorldPosition:
+          Variable: [0.0, 0.0, 0.0]
+        WorldTangent:
+          Variable: [0.0, 0.0, 1.0]
+        WriteDepth:
+          Variable: false
+      PositionX: 60
+      PositionY: 200
+      TemplateID: nodes_main_graph
+      Title1: Shader
+      Title2: 3D
+  IsSubGraph0: true
+  IsSubGraph1: true
+  IsSubGraph2: true
+  IsSubGraph3: true
+  LevelID: 0
+  NodeType: 3
+  PositionX: 0
+  PositionY: 0
+  TemplateID: nodes_main_subgraph
+  Title1: ""
+SystemID: dev.snap.shaders

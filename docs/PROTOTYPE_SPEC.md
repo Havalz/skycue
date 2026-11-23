@@ -52,7 +52,7 @@ Define them once in Core (plain hex) and convert them in the Lens theme. Never u
 | Show | `white` `warm` `gold` `coral` `rose` `violet` `sky` `mint` | #F4F7FF #FFE3B0 #FFC24D #FF7A6B #FF8FD1 #B89BFF #7FD8FF #7DFFC4 | Drone colors that shows can choose. The default is `warm`. |
 
 ### Typography
-- Use one OFL-licensed family, chosen with the font-selector skill. Prefer Manrope. Otherwise use the closest OFL grotesk that has tabular numerals.
+- Font: Rethink Sans (OFL), chosen in P0 because its digits are tabular by default and Lens Text has no `tnum` switch. The license is in `docs/licenses/`.
 - Weights: Medium (500) for body and SemiBold (600) for titles. Never use anything below 500, because thin strokes disappear on waveguides.
 - Cap height at about 70 cm: title 1.4 cm, body 0.9 cm, labels and numbers at least 0.8 cm. Start large. Kiln & Wheel needed a 1.45x size increase after the fact.
 - Times and distances use tabular numerals.
@@ -63,6 +63,7 @@ Define them once in Core (plain hex) and convert them in the Lens theme. Never u
 - Primary buttons are at least 3 cm tall.
 - At most 6 interactive targets are visible at once, and each view has one accent.
 - Controls use UIKit 4's System 3.0 theme as-is, so they feel native. Brand color appears only in custom elements: icons, status pill, leader lines and the AI glyph.
+- UIKit's native hover and pressed gradient (violet to mint) is accepted as part of the native look. It is the only exception to the single-accent rule.
 
 ### Motion
 - Drone transitions use smoothstep, `3t^2 - 2t^3`. The speed check must use the exact same function. Its peak speed factor is 1.5.
@@ -81,8 +82,8 @@ All sounds are original and made with the CLAD build-sfx skill. No copyrighted a
 - At most 6 sources play at once. The device limit is 16.
 
 ### Icons
-- Use Icons.lspkg where it has the icon: play, pause, restart.
-- Custom icons are SVG imported as Vector Texture (5.25): drone dot, shield, sparkle for AI. Each is one color, 2 px stroke on a 64 px grid, with rounded caps, tinted from tokens.
+- Media controls (play, pause, restart) use the filled glyphs from Icons.lspkg, because filled media icons are the universal convention.
+- Informational icons (drone dot, shield, sparkle for AI) are original SVGs drawn as 2 px outlines on a 64 px grid, with rounded caps, tinted from tokens.
 
 ### Copy
 English, calm and short.
@@ -293,6 +294,7 @@ No show logic in this phase.
   - auto-dim.
 - `tools/core-tests.ts` passes: determinism, counts and bounds.
 - Benchmark the compile. If a 5-scene show at 300 drones takes more than 1.5 s, propose moving compilation into the Edge Function and baking the presets.
+- Make the soft UI tick with build-sfx and wire it to every console button (deferred from P0).
 - Save a short capture for Haval. **Stop.**
 
 ### P3: Safety (gate G4)
@@ -340,7 +342,7 @@ Then stop and wait for Haval, who commits. If a gate fails, stop and propose at 
 - No more than 6 targets are visible, and primary targets are at least 3 cm.
 - One accent per view, and red appears only for safety issues.
 - Every press gives a pressed state, a sound and a status change within 100 ms.
-- From the start pose, everything needed sits inside the view.
+- From the start pose, everything needed sits inside the view. Review boards in `_DevTests` are exempt; product UI from P1 on is not.
 - Motion uses the theme durations and smoothstep.
 
 ---

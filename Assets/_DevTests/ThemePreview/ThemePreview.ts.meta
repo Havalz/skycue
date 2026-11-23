@@ -1,0 +1,92 @@
+- !<AssetImportMetadata/d511ed0d-7649-4bbb-b78c-3ffe2fb9477e>
+  ImportedAssetIds:
+    TypeScriptAsset: !<reference> 3d16f733-d0f4-4269-aacd-ef07b57711f8
+  ImporterName: TypeScriptAssetImporter
+  PrimaryAsset: !<reference> 3d16f733-d0f4-4269-aacd-ef07b57711f8
+  PackageType: NotAPackage
+  LegacyPackagePolicy: ~
+  ExtraData:
+    {}
+  AssetDataMap:
+    TypeScriptAsset: !<own> 76045b94-3e14-4c6f-823a-9217a81660c9
+  DependentFiles:
+    []
+  ImporterSettings: !<AssetImporterSettings>
+    {}
+  CompressionSettings: !<own> 00000000-0000-0000-0000-000000000000
+- !<TypeScriptAssetData/76045b94-3e14-4c6f-823a-9217a81660c9>
+  SvgIcon: ""
+  SetupScript:
+    code: ""
+  Description: ""
+  VersionMajor: 0
+  VersionMinor: 0
+  VersionPatch: 0
+  VersionPrerelease: ""
+  UpdateOrder: 0
+  RunInEditor: false
+  ComponentUid: 3f3658b0-c6cc-488a-ae8a-24ed4b28e822
+  ExportUid: 00000000-0000-0000-0000-000000000000
+  PackagePolicy: CanBeUnpacked
+  ScriptInputsHidden:
+    buttonsRoot: false
+    glowMaterial: false
+    glyphsRoot: false
+    iconDroneDot: false
+    iconMaterial: false
+    iconPause: false
+    iconPlay: false
+    iconRestart: false
+    iconShield: false
+    iconSparkle: false
+    iconsRoot: false
+    paletteRoot: false
+    pillsRoot: false
+    typeRoot: false
+    uiFont: false
+    wordmarkMaterial: false
+  ScriptTypesHidden:
+    {}
+  ReadMe: !<reference> 00000000-0000-0000-0000-000000000000
+  DeclarationFile: !<reference> 00000000-0000-0000-0000-000000000000
+  Tags:
+    []
+  Attachments:
+    []
+  DefaultScriptInputs:
+    - paletteRoot: !<reference.SceneObject> 00000000-0000-0000-0000-000000000000
+      typeRoot: !<reference.SceneObject> 00000000-0000-0000-0000-000000000000
+      iconsRoot: !<reference.SceneObject> 00000000-0000-0000-0000-000000000000
+      buttonsRoot: !<reference.SceneObject> 00000000-0000-0000-0000-000000000000
+      pillsRoot: !<reference.SceneObject> 00000000-0000-0000-0000-000000000000
+      glyphsRoot: !<reference.SceneObject> 00000000-0000-0000-0000-000000000000
+      uiFont: !<reference.Font> 00000000-0000-0000-0000-000000000000
+      glowMaterial: !<reference.Material> 00000000-0000-0000-0000-000000000000
+      wordmarkMaterial: !<reference.Material> 00000000-0000-0000-0000-000000000000
+      iconMaterial: !<reference.Material> 00000000-0000-0000-0000-000000000000
+      iconPlay: !<reference.Texture> 00000000-0000-0000-0000-000000000000
+      iconPause: !<reference.Texture> 00000000-0000-0000-0000-000000000000
+      iconRestart: !<reference.Texture> 00000000-0000-0000-0000-000000000000
+      iconDroneDot: !<reference.VectorComposite> 00000000-0000-0000-0000-000000000000
+      iconShield: !<reference.VectorComposite> 00000000-0000-0000-0000-000000000000
+      iconSparkle: !<reference.VectorComposite> 00000000-0000-0000-0000-000000000000
+  ScriptTypes:
+    -
+      {}
+  InputLines:
+    - // @input SceneObject paletteRoot
+    - // @input SceneObject typeRoot
+    - // @input SceneObject iconsRoot
+    - // @input SceneObject buttonsRoot
+    - // @input SceneObject pillsRoot
+    - // @input SceneObject glyphsRoot
+    - '// @input Asset.Font uiFont {"hint":"Assets/_Prototype/Fonts/RethinkSans-Variable.ttf"}'
+    - // @input Asset.Material glowMaterial
+    - // @input Asset.Material wordmarkMaterial
+    - // @input Asset.Material iconMaterial
+    - '// @input Asset.Texture iconPlay {"hint":"Icons.lspkg play"}'
+    - '// @input Asset.Texture iconPause {"hint":"Icons.lspkg pause"}'
+    - '// @input Asset.Texture iconRestart {"hint":"Icons.lspkg reset, used as restart"}'
+    - // @input Asset.VectorComposite iconDroneDot
+    - // @input Asset.VectorComposite iconShield
+    - // @input Asset.VectorComposite iconSparkle
