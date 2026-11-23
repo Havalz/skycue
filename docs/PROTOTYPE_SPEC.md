@@ -1,0 +1,359 @@
+# SKYCUE prototype spec (v1)
+
+Status: approved by Haval for prototyping, Nov 23, 2026.
+Scope: a feasibility prototype. This spec authorizes work in `Assets/_Prototype/`, `Assets/_DevTests/`, `tools/`, `supabase/functions/` and `docs/`. The product brief comes later from plan-lens (`devpost/design-brief.md`) and this spec does not replace it. All project rules in `docs/PROJECT_RULES.md` apply.
+
+---
+
+## 1. What SKYCUE is
+
+A spatial studio for designing drone light shows on SPECS. You describe a show, AI proposes a choreography, deterministic code compiles it into flight paths and checks safety, and the show rises as points of light over a miniature venue on your table. You fix any safety issue with one pinch.
+
+AI proposes, code verifies. The AI never decides positions or safety. It only chooses from a fixed vocabulary of scenes.
+
+### The moment this prototype must prove
+
+> I press Compose. Three hundred points of light lift off a tiny launch pad on my table and become a rising sun, a heart, then the word HELLO. In the next show one formation is too dense: a red ring pulses exactly there and a low tone comes from that spot. I pinch Respace, the ring ripples green, and the show plays on.
+
+---
+
+## 2. Gates (what the prototype must answer)
+
+| Gate | Question | Pass when |
+|---|---|---|
+| G1 Look | Do 300 glowing drones over a light-only venue look magical in the preview? | Haval approves the screenshots. Nothing relies on dark content. |
+| G2 Performance | Can the preview run 300 drones smoothly? | p50 and p95 frame time and script time are reported for N = 150, 300 and 500. N = 300 runs with headroom. If not, fall back to 150 and say so. |
+| G3 Motion | Do transitions read as intentional morphs, not chaos? | Haval approves a short capture. Compile time is measured. |
+| G4 Safety | Does the checker find real issues, and does the fix clear them? | Celebration shows at least one issue before the fix and zero after it. The Crossfire speed issue is fixed. The numbers are reported. |
+| G5 AI | Does the Edge Function return a valid show, with a clean fallback? | Both paths are observed: a valid AI show in under 20 s, and a forced failure that plays Opening. No secret is in the Lens or the repo. |
+| G6 Comfort | Does it fit and read well? | From the start pose, the venue, the show volume and the console all fit inside the view. Text is readable. The console is reachable. |
+
+---
+
+## 3. Design language
+
+Principle: **warm light is the show, cool light is the tool.** Drones default to warm white. Interface chrome is cool and quiet. Red appears only for a safety issue.
+
+The display is additive, so black is transparent. Things recede by lowering intensity or opacity, never by darkening toward black. Never use a dark color to mean "background".
+
+### Color tokens
+
+Define them once in Core (plain hex) and convert them in the Lens theme. Never use an inline color.
+
+| Group | Token | Hex | Use |
+|---|---|---|---|
+| Chrome | `cue` | #5FE6FF | Primary actions, focus, AI glyph, leader lines. This is the only accent. |
+| Chrome | `blueprint` | #9FB4FF | Venue lines, drawn at 35 to 45 % intensity |
+| Chrome | `text` | #F5F7FF | Primary text |
+| Chrome | `textMuted` | #B7C2E6 | Secondary text. Never dimmer than this. |
+| Safety | `safe` | #6BFFB3 | Safe status, resolve ripple |
+| Safety | `warn` | #FFC94D | Composing and attention states |
+| Safety | `conflict` | #FF6464 | Safety issues only |
+| Show | `white` `warm` `gold` `coral` `rose` `violet` `sky` `mint` | #F4F7FF #FFE3B0 #FFC24D #FF7A6B #FF8FD1 #B89BFF #7FD8FF #7DFFC4 | Drone colors that shows can choose. The default is `warm`. |
+
+### Typography
+- Use one OFL-licensed family, chosen with the font-selector skill. Prefer Manrope. Otherwise use the closest OFL grotesk that has tabular numerals.
+- Weights: Medium (500) for body and SemiBold (600) for titles. Never use anything below 500, because thin strokes disappear on waveguides.
+- Cap height at about 70 cm: title 1.4 cm, body 0.9 cm, labels and numbers at least 0.8 cm. Start large. Kiln & Wheel needed a 1.45x size increase after the fact.
+- Times and distances use tabular numerals.
+- Wordmark "SKYCUE": a Text component with a Custom Material (5.25) giving a soft inner glow, letter spacing +8 %.
+
+### Layout and targets
+- The console is one UIKit Frame, about 22 x 10 cm, with 1 cm padding, on a 0.5 cm grid, using UIKit radii.
+- Primary buttons are at least 3 cm tall.
+- At most 6 interactive targets are visible at once, and each view has one accent.
+- Controls use UIKit 4's System 3.0 theme as-is, so they feel native. Brand color appears only in custom elements: icons, status pill, leader lines and the AI glyph.
+
+### Motion
+- Drone transitions use smoothstep, `3t^2 - 2t^3`. The speed check must use the exact same function. Its peak speed factor is 1.5.
+- UI fade 180 ms with scale 0.96 to 1.0, and a 30 ms stagger between items.
+- Drone power-on: 300 ms fade.
+- Twinkle: plus or minus 8 % brightness at 0.6 to 1.2 Hz, with a random phase per drone. It must stay subtle.
+- Conflict ring pulse: 1.2 Hz. Resolve: one green ripple, 600 ms.
+- During playback the console dims to 50 % opacity after 4 s without hover, and comes back on hover.
+
+### Sound
+All sounds are original and made with the CLAD build-sfx skill. No copyrighted audio, and no music in the prototype.
+- Soft UI tick on every press, in low-latency playback mode.
+- A gentle swell when a show starts.
+- Conflict: a low two-note tone, spatialized at the conflict location.
+- Resolve: a soft chime.
+- At most 6 sources play at once. The device limit is 16.
+
+### Icons
+- Use Icons.lspkg where it has the icon: play, pause, restart.
+- Custom icons are SVG imported as Vector Texture (5.25): drone dot, shield, sparkle for AI. Each is one color, 2 px stroke on a 64 px grid, with rounded caps, tinted from tokens.
+
+### Copy
+English, calm and short.
+
+| State | Text |
+|---|---|
+| Idle | `300 drones ready` |
+| Playing | `Scene 2 of 4 · Heart` |
+| Composing | `Composing…` |
+| AI success | `Composed by AI · 6.2 s` |
+| AI fallback | `AI unavailable · playing Opening` |
+| Safe | `Safe · closest pass 2.1 m` |
+| Density issue | `Too dense · 1.1 m (min 1.5 m)`, with the button **Respace** |
+| Speed issue | `Too fast · 9.4 m/s (max 5 m/s)`, with the button **Slow down** |
+| Resolved | `Fixed · closest pass 1.6 m` |
+
+### Interaction rules
+- Every press gives a pressed state, a tick sound and a status change within 100 ms. No silent no-ops: in Kiln & Wheel, a control that looked dead was usually a no-op handler.
+- While AI is composing, the controls use `Element.inputPaused`, so they stop taking input without looking disabled.
+- The scrub slider uses `Slider.isDragging`. Dragging pauses playback, and on release playback resumes if it was playing before.
+- Handle `onTriggerEndOutside` and `onTriggerCanceled` so every drag ends cleanly.
+- Pinch only. No custom or two-hand gestures.
+- For automated pinches, use LEAF interactors rather than PreviewInteractTool.
+
+---
+
+## 4. Space and scale
+
+- Lens Studio works in centimeters. Show math works in real meters. Scale is 1:250, so 1 m real is 0.4 cm.
+- Stage placement in the preview: at start, place `StageRoot` 90 cm ahead along the user's horizontal gaze and 40 cm below eye height, facing the user. Use this fixed pose because the Evening Room has no queryable depth. On a device, a later build will use World Query to place it on a real table.
+- Venue: 100 x 75 m real, which is 40 x 30 cm.
+- Launch pad: a 20 x 15 grid at 3 m spacing, which is 300 drones.
+- Image plane: vertical, through the venue center, facing the start viewpoint. Formations are centered at 70 m altitude.
+- Flight envelope: formations stay at 20 to 120 m altitude. Only takeoff and landing touch the ground. Drones stay within the venue bounds plus 10 m.
+- Reserve layer: drones not used by a formation park on a grid 10 m behind the image plane at 40 m altitude, with LEDs off. They still count in every safety check, just like real shows.
+- Console: centered at the venue's near edge, 6 cm above the venue plane, tilted 25 degrees toward the user.
+- Fit check: from the start pose, the venue, the show volume (40 cm wide, up to 48 cm high) and the console all sit inside about 32 degrees wide by 37 degrees tall.
+
+---
+
+## 5. Show model
+
+### ShowSpec v1 (intent, from a preset or from AI)
+```json
+{
+  "version": "skycue.show.v1",
+  "title": "Opening",
+  "droneCount": 300,
+  "scenes": [
+    { "shape": "sun", "color": "gold", "sizeM": 50, "holdS": 5, "transitionS": 8, "note": "A warm rise to open the night" },
+    { "shape": "text", "text": "HELLO", "color": "sky", "sizeM": 70, "holdS": 6, "transitionS": 5 }
+  ]
+}
+```
+- `shape`: `ring`, `sun` (a ring with 12 rays), `heart`, `star` (5-point outline), `starburst` (radial lines), `sphere` (Fibonacci sphere, 3D), `spiral` (helix, 3D), `wave` (sine ribbon) or `text`.
+- `text`: at most 8 characters from A to Z, 0 to 9, space, `!`, `.` and `-`.
+- `color`: a show palette name.
+- `sizeM`: 20 to 90. `holdS`: 2 to 10. `transitionS`: 2 to 12. `note`: at most 80 characters.
+- `drones`: optional. It forces the active count. By default the count comes from the spacing.
+- At most 6 scenes. Takeoff from the pad and landing back on it are added automatically.
+- Validate and clamp every field. Out-of-vocabulary values map to the closest supported value, and every change is logged.
+
+### Compiler (pure TypeScript, deterministic and seeded)
+1. **Formation points:** in real meters, sampled evenly by arc length along outlines. The spacing is at least `minSeparation`, unless the scene forces a drone count.
+2. **Active and reserve split:** drones a formation does not use go to the reserve layer.
+3. **Assignment:** for every transition, assign drones to points by minimizing the sum of squared distances, using Jonker–Volgenant (LAPJV) or Hungarian. With synchronized straight-line trajectories, this CAPT-style assignment (Turpin, Michael & Kumar) keeps drones apart when start and goal positions are well spaced. The safety check still verifies this.
+4. **Trajectories:** straight lines, every drone on the same smoothstep timing.
+5. **Output:** a `CompiledShow` with keyframe positions per drone in assignment order, colors, LED mask, timings and a safety report.
+
+### Player
+`evaluate(compiled, t) -> positions, colors, ledOn` is a pure function of time. The renderer, the safety sampler, LEAF and the later web viewer all use it, which is why scrubbing is exact.
+
+### Text font
+Design an original single-stroke geometric font on a 4 x 6 grid, covering A to Z, 0 to 9, space, `!`, `.` and `-`, and tune it so it reads well as drone dots. Do not copy glyph data from existing fonts.
+
+---
+
+## 6. Safety model
+
+These defaults are configurable design defaults, not certification values: minimum separation 1.5 m, maximum speed 5 m/s, altitude 20 to 120 m outside takeoff and landing, and a geofence of the venue plus 10 m.
+
+### Checks
+- **Holds:** the minimum distance between any two drones, reserve included. Use a spatial hash with cell size equal to `minSeparation`.
+- **Transitions:** the peak speed is computed exactly as `1.5 * distance / transitionS` per drone. Separation is sampled at 24 steps per transition. Bounds are checked too.
+- **Report:** a list of issues `{type, scene or transition index, time, location (midpoint of the worst pair), value, limit}`, plus the closest pass overall.
+
+### View
+This appears only when an issue exists.
+- A conflict ring at the worst location, pulsing, in `conflict` color.
+- A low tone from that same spot.
+- A thin `cue` leader line from the ring to a card on the console.
+- One fix button on the card, matching the issue type.
+
+### Fixes (deterministic)
+- **Respace:** scale the formation about its center by the needed factor plus 5 %, within bounds. If bounds stop it, turn off active drones evenly until the spacing passes.
+- **Slow down:** set `transitionS = ceil(1.5 * maxDistance / maxSpeed + 0.5)`.
+
+After a fix, recompile only the affected parts, check again, then play the green ripple and the chime.
+
+---
+
+## 7. Presets
+
+| Preset | Length | Content | Purpose |
+|---|---|---|---|
+| **Opening** | about 40 s | Takeoff 8 s, sun `gold` 50 m hold 5, 5 s to heart `coral` 45 m hold 5, 5 s to "HELLO" `sky` 70 m hold 6, landing 10 s | Safe. This is also the AI fallback. |
+| **Celebration** | about 35 s | Takeoff 8 s, sphere `white` 40 m hold 4, 5 s to starburst `gold` 60 m hold 4, 5 s to "2027" `warm` 24 m with 300 drones forced, hold 6, landing 10 s | Forced density issue on "2027", fixed by Respace |
+| **Crossfire** | dev only, behind a DEV flag | A ring on the left moves to a ring on the right, 80 m in 2 s. A toggle can also disable the optimal assignment. | Speed issue fixed by Slow down. Exercises the separation sampler. |
+
+The console shows Opening and Celebration as chips. Crossfire never appears in the normal UI.
+
+---
+
+## 8. AI choreography (Snap Cloud Edge Function)
+
+### Function `choreograph`
+- File: `supabase/functions/choreograph/index.ts` (Deno TypeScript), kept in the repo.
+- Auth: JWT verification on, so only signed-in Snap users can call it.
+- Input: `{ prompt: string (max 280 chars, control characters stripped), droneCount: number }`.
+- Gemini `generateContent` with:
+  - a system instruction,
+  - `responseMimeType: application/json`,
+  - a `responseSchema` that matches ShowSpec v1,
+  - the model from env `GEMINI_MODEL` (default `gemini-2.5-flash`),
+  - the key from env `GEMINI_API_KEY`, set by Haval in the dashboard,
+  - a 15 s upstream timeout.
+- It validates and clamps on the server, then returns `{ spec, source: "ai", model, latencyMs }`, or `{ error }` with the right status code.
+- It logs only status, latency and prompt length. It never logs prompt text, tokens or keys.
+- System instruction: the model acts as a drone show designer. It must use only the vocabulary above, with at most 6 scenes and 25 to 90 s in total. Text stays short and readable (8 characters at most). Colors come from the palette names and sizes from 20 to 90 m. Each scene gets a note of 80 characters at most that explains the choice to a client. It must map unsupported ideas to the closest supported shape and never invent new shapes.
+
+### Client `ChoreographClient`
+- Reuse the signed-in Supabase client. The sign-in pattern is in `Assets/_DevTests/SnapCloudSignInTest.ts`, and that test stays disabled.
+- Call `functions.invoke('choreograph')` with a 20 s overall timeout, and validate the response again on the client.
+- On any failure, play Opening and show the fallback copy.
+- The Compose button cycles through three sample prompts and shows the active prompt on the console. Typed prompts come in the full build.
+  1. `A calm wedding opening: two rings that become a heart, then the word LOVE.`
+  2. `A product launch: a rising spiral, a starburst, then the word LAUNCH.`
+  3. `New Year: a countdown 3, 2, 1, then a starburst and 2027.`
+
+### Deploy
+- Haval deploys the function through the Snap Cloud dashboard: Edge Functions, then Deploy a new function, then Via Editor. He pastes the file and sets both secrets.
+- Claude writes exact step-by-step instructions and never handles keys.
+
+---
+
+## 9. Architecture and files
+
+```
+Assets/_Prototype/
+  Scripts/Core/      engine-agnostic TS, no Lens APIs:
+                     Tokens.ts, ShowSpec.ts, StrokeFont.ts, Shapes.ts, Assignment.ts,
+                     Compiler.ts, Evaluate.ts, Safety.ts, Fixes.ts, Presets.ts
+  Scripts/Lens/      SkycueTheme.ts, StagePlacement.ts, VenueBlueprint.ts, SwarmRenderer.ts,
+                     ShowPlayer.ts, ConsoleUI.ts, SafetyView.ts, ChoreographClient.ts,
+                     AudioCues.ts, SystemEvents.ts
+  Materials/  Shaders/ (DroneGlow, BlueprintLine, SafetyRing)  Audio/  Icons/  Fonts/
+Assets/_DevTests/ThemePreview      (disabled after Haval approves P0)
+tools/core-tests.ts                (run with npx tsx; no other dependencies)
+supabase/functions/choreograph/index.ts
+docs/BUILD_LOG.md
+docs/prototype/                    (screenshots, perf numbers, PROTOTYPE_REPORT.md)
+```
+
+Scene: `SKYCUE_Prototype` > `StageRoot` > `Venue`, `Swarm`, `SafetyView`, `Console`, plus `AudioCues`.
+
+Core stays free of Lens APIs so it runs in Node tests and, later, in the web viewer.
+
+---
+
+## 10. Phases
+
+Do one phase per session. Each phase ends with the report in section 11, and then you **stop**.
+
+### P0: Foundations and visual language
+No show logic in this phase.
+- Create the folders. Add `Tokens.ts`, `ShowSpec.ts` (types only), `SkycueTheme.ts` and the font through font-selector.
+- Set up the icon pipeline: Icons.lspkg plus SVG as Vector Texture.
+- Add the `StrokeFont` glyphs.
+- Build `_DevTests/ThemePreview`, showing:
+  - palette swatches as glowing dots with their names,
+  - the type scale,
+  - UIKit button states (default, hover, pressed, disabled),
+  - the status pill variants,
+  - the icons,
+  - the stroke-font glyph sheet drawn as dots.
+- Create `docs/BUILD_LOG.md` with its first entry.
+- Acceptance: screenshots saved in `docs/prototype/p0-*.png` and the Design QA passes. **Stop for Haval's visual approval.** Look comes before behavior.
+
+### P1: Stage and swarm (gates G1, G2, G6)
+- `StagePlacement`.
+- `VenueBlueprint` as procedural line art, a placeholder until Haval models the final venue: outline, faint 10 m grid, launch pad, dashed audience arc at the near edge, a simple stage block, a "10 m" scale bar and the label `Sample venue · 100 × 75 m`.
+- 300 drones on the pad, with power-on and twinkle.
+- Renderer benchmark:
+  - A: one dynamic mesh of camera-facing quads, billboarded in the vertex shader.
+  - B: one object per drone with a shared material.
+  - Test N = 150, 300 and 500, and keep the faster one.
+- Test VRS (5.25) on the glow material.
+- Run the fit check and save screenshots. **Stop.**
+
+### P2: Show engine and console (gate G3)
+- Core: `Shapes`, `Assignment`, `Compiler`, `Evaluate`, `Presets` (Opening and Celebration).
+- `ShowPlayer`, with pause when the System Menu opens and lower VFX when the device throttles power. Use the official Lens APIs. If none is exposed to scripts, report it.
+- Console:
+  - play or pause, restart,
+  - the scrub slider with `isDragging`, and the time,
+  - the preset chips,
+  - the scene label,
+  - auto-dim.
+- `tools/core-tests.ts` passes: determinism, counts and bounds.
+- Benchmark the compile. If a 5-scene show at 300 drones takes more than 1.5 s, propose moving compilation into the Edge Function and baking the presets.
+- Save a short capture for Haval. **Stop.**
+
+### P3: Safety (gate G4)
+- `Safety`, `Fixes`, `SafetyView` (ring, leader line, card), the audio cues and the Crossfire dev preset.
+- Core tests cover detection and both fixes. **Stop.**
+
+### P4: AI choreography (gate G5)
+- The Edge Function code, the deploy instructions for Haval, `ChoreographClient`, the Compose button and the fallback.
+- The live test runs only after Haval has deployed the function and set the secrets.
+- Force a failure, for example a wrong function name behind the DEV flag, to prove the fallback. **Stop.**
+
+### P5: Verification and report
+- LEAF scenarios:
+  - `opening-plays`
+  - `scrub-pauses`
+  - `celebration-conflict-respace`
+  - `crossfire-slowdown`
+  - `ai-fallback`
+- A perf trace and a final Design QA.
+- `docs/prototype/PROTOTYPE_REPORT.md`, with:
+  - the gate table and its numbers,
+  - "logic proven" and "feel unproven" labels,
+  - open issues,
+  - a recommendation for the full build: what to promote, and what to redo.
+- **Stop.**
+
+---
+
+## 11. Reporting and stop rules
+
+End every phase with:
+1. What was built: files and scene objects.
+2. Evidence: logger error and warning counts, test and LEAF results, perf numbers, screenshot paths.
+3. Gate results, pass or fail, with numbers.
+4. The Design QA checklist, item by item.
+5. Open issues and the proposed next step.
+6. Confirmation that the `docs/BUILD_LOG.md` entry was appended and the project was saved.
+
+Then stop and wait for Haval, who commits. If a gate fails, stop and propose at most two options with their trade-offs. Ask before adding anything this spec does not cover.
+
+### Design QA checklist (every phase)
+- All colors come from tokens. No inline colors and no dark colors.
+- Things recede by intensity or opacity, never by darkening.
+- Text meets the sizes in section 3, at weight 500 or more, with tabular numerals for numbers.
+- No more than 6 targets are visible, and primary targets are at least 3 cm.
+- One accent per view, and red appears only for safety issues.
+- Every press gives a pressed state, a sound and a status change within 100 ms.
+- From the start pose, everything needed sits inside the view.
+- Motion uses the theme durations and smoothstep.
+
+---
+
+## 12. Out of scope (full build, after the plan-lens brief)
+
+- Audience-view pins and "watch from the crowd" guidance.
+- Share link and the client web viewer.
+- Typed prompts and voice.
+- A Timeline-authored intro.
+- The final venue model, made by Haval in Blender and Substance.
+- Music.
+- Snap Cloud tables and persistence.
+- On-device world placement.
+- Multi-user.
+- Export to real drone formats.
