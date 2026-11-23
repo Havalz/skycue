@@ -54,9 +54,9 @@ export const Venue = {
     gapM: 1.6,
   },
 
-  /** Image plane and flight envelope (spec section 4). Formations are capped at 100 m since P1b. */
+  /** Image plane and flight envelope (spec section 4). Altitude cap 100 m since P1b; formations are centered at 60 m so an 80 m formation spans 20 to 100 m. */
   imagePlaneZM: 0,
-  formationCenterAltM: 70,
+  formationCenterAltM: 60,
   altitudeMinM: 20,
   altitudeMaxM: 100,
   geofenceMarginM: 10,

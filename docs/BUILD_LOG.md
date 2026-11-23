@@ -133,3 +133,47 @@ One entry per session, newest last. Format: date, goal, agents and skills, what 
 **Next step.** Haval picks a G6 option. Then P2.
 
 **Learned.** The upper edge of the fit window is set by the lowest thing in view, and here that is the label strip in front of the venue, not the venue itself: 0.3° of label decides pass or fail.
+
+## 2026-11-23 · P2 show engine and console
+
+**Goal.** Apply the P1b decisions (stage 105 cm ahead, formations centered at 60 m, `sizeM` max 80) and re-run the fit check. Then P2 only: show engine, console, envelope clamp in the compiler, UI tick, drone glow tuned so HELLO reads from the start pose, compile benchmark, and a short capture for Haval.
+
+**Agents and skills.** specs-build-ui, specs-audio, build-sfx, specs-leaf-write-scenarios, specs-leaf-run-in-preview, specs-prototype-builder, lens-studio-router. No agents.
+
+**What changed.**
+- P1b: `StagePlacement.ts` 105 cm ahead (was 100); `Core/Venue.ts` formation center 60 m (was 70); `Core/ShowSpec.ts` validates and clamps specs, `sizeM` at most 80 m.
+- Core (new): `Shapes.ts` (formation points, stroke-font text), `Assignment.ts` (LAPJV with the augmenting row reduction capped at 2 x free rows; Hungarian kept as the test reference), `Compiler.ts` (envelope clamp scales a formation into the 20 to 100 m band and the geofence and logs it; active/reserve split; CAPT assignment; smoothstep segments), `Evaluate.ts` (pure function of time), `Presets.ts` (Opening 44 s, Celebration 42 s, a 5-scene benchmark show).
+- Lens (new): `ShowPlayer.ts` (compiles both presets at start; play, pause, restart, seek; pauses on `OnPauseEvent` and resumes on `OnResumeEvent` only if it was playing; on `SnapOS.onThrottleStateChanged` Medium/High it lowers the glow, stops the twinkle, and at High draws every second frame), `SystemEvents.ts`, `AudioCues.ts` (2 LowLatency tick voices), `ConsoleUI.ts` (UIKit Frame 18 x 8 cm: scene label and time, play/pause and restart 3 cm, scrub slider with `isDragging`, two preset chips 7.75 x 1.5 cm, auto-dim to 50 % after 4 s, 180 ms smoothstep fade, tick on every press).
+- `SwarmRenderer.ts`: glow tuned for HELLO at the start pose (dot 0.35 -> 0.55 cm, core 0.28 -> 0.30, halo 0.35 -> 0.55, falloff 2.5 -> 1.6); `applyFrame`; power modes.
+- `Core/Tokens.ts`: `Copy.landing` = "Landing" (not in the spec's copy table).
+- Audio: `Assets/_Prototype/Audio/ui_tick.wav` (build-sfx, original).
+- Tests: `tools/core-tests.ts` (Node), `_DevTests/CompileBench`, `_DevTests/ShowDriver` (holds a show time; a key-stepped frame list for captures), `_DevTests/Leaf` (5 scenarios and `LeafIndex`).
+- Scene: Console (in StageRoot), ShowEngine and Audio under `SKYCUE_Prototype`; `_DevTest CompileBench`, `_DevTest ShowDriver`, `_DevTest LeafIndex` disabled. The LEAF panel added a root object `LEAF Plugin Bridge`; saved disabled. Lens Studio added `leaf_plugin_settings.json` to `.gitignore`.
+- No asset files were edited by hand.
+
+**How it was verified.**
+- Fit check (Preview 1, stage at 105 cm): gaze window −18.3 to −5.9°, so −6.3 / +6.1 around −12° (target ±5): pass. Console zone: covers nothing (its top is 2.4° below the lowest venue feature), fully in view at −20°, fully visible for any gaze from −13.0° down, tilt 26.6°. `docs/prototype/p2-fit-*.png`.
+- `tools/core-tests.ts`: 247 passed, 0 failed (validation, shape counts and extents, separation, LAPJV equals Hungarian on 120 matrices, determinism, counts, bounds, envelope clamp, evaluate purity and continuity).
+- Compile inside the Lens preview (CompileBench): 5 scenes x 300 drones, warm median 747 ms, max 754 ms, limit 1500 ms: pass. Opening 298 ms, Celebration 718 ms. With Hungarian before LAPJV: Opening 1.41 s, Celebration 2.76 to 3.02 s. Node runs the 5-scene show in 43 ms.
+- LEAF in Preview 1 on the final code, all passed: opening-plays (played 2.40 s, "Scene 1 of 3 · Sun", ticks +2), scrub-pauses (paused mid-drag at 12.05 s, resumed after release to 22.17 s, released at the end stays at 44.00 s paused, ticks +2), console-buttons (4 presses, 4 ticks, dimmed 0.50, 1.00 on hover), console-reach-ik (far-field ray: the console is beyond arm reach), system-events (pause holds the time, resume continues, a user-paused show stays paused, throttle Full -> Medium -> High -> Full).
+- Final startup refresh of Preview 1: 0 errors; 4 warning lines, none from project code (UIKit TextMeasurement deprecated `capitilizationOverride` on 2 lines, engine depth-format fallback x3, SceneMaterialBatcher notice). At start Opening compiles in 325 ms and Celebration in 744 ms.
+- HELLO at the start pose before/after: `p2-hello-before.png`, `p2-hello-after.png`; pad close-up after the change: `p2-pad-glow-after.png`.
+- Short capture: 13 Opening frames at gaze −14° (pad, takeoff, Sun, Sun to Heart, Heart, Heart to HELLO, HELLO, landing, pad), each matched to its ShowDriver log line: `p2-capture-01..13.png`, `p2-capture-sheet.png`, `p2-capture.mp4` (18.6 s). The capture showed the "Opening" chip cut to "Openin" at 6 cm; chips are now two equal halves of the row, recaptured.
+- Saved; no AiPreviewAgent objects in the scene; every `_DevTest` object disabled.
+
+**Open issues.**
+- Speeds over the 5 m/s limit: takeoff 15 to 17 m/s, landing 10 to 11 m/s, some transitions 6.7 to 10.8 m/s. P3's checker will flag them; takeoff and landing need a rule.
+- The capture is stepped stills with crossfades, not a real-time recording (no preview video tool). Judging motion for G3 may need Haval to watch it play in Preview.
+- At the −12° start pose the chip row is cut by the bottom edge of the view; it is fully visible from −13° down (section 4 allows the console at the bottom of the start view).
+- About 1.1 s of compile at Lens start blocks the first frames; device cost unmeasured.
+- System Menu pause and throttle: logic proven through the same entry points; the real OS events cannot be raised in the preview (`SnapOS.onThrottleStateChanged` does subscribe there).
+- Console 18 x 8 cm per section 4; section 3 still says about 22 x 10 cm.
+- Text size: the console is about 96 cm from the eye, but the section 3 cap heights assume about 70 cm, so the 0.83 cm labels subtend 0.49° instead of 0.68° (about 1.14 cm cap would match). Not yet judged on a device.
+- The System 3.0 slider shows as a 9 x 3 cm filled track with no distinct knob; the time label shows elapsed time only.
+- `Copy.landing` is outside the copy table.
+- LEAF registers its scenarios at Lens start even with `_DevTest LeafIndex` disabled (nothing runs). The LEAF tests, the bridge object and the package must go before the final build.
+- Evening Room: the venue still floats just above the coffee table (from P1b).
+
+**Next step.** Haval reviews the capture for G3 and the open issues. Then P3 (safety, G4).
+
+**Learned.** The Lens JS engine ran this compiler about 19 times slower than Node, so compile budgets must be measured inside the Lens: LAPJV with a capped row reduction took Celebration from about 3 s to 0.72 s there.

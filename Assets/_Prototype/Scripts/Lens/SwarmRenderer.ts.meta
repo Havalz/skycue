@@ -29,8 +29,11 @@
   ExportUid: 00000000-0000-0000-0000-000000000000
   PackagePolicy: CanBeUnpacked
   ScriptInputsHidden:
+    coreRadius: false
     dotSizeCm: false
     droneCount: false
+    haloFalloff: false
+    haloStrength: false
     material: false
   ScriptTypesHidden:
     {}
@@ -44,10 +47,16 @@
     - material: !<reference.Material> 00000000-0000-0000-0000-000000000000
       droneCount: 0
       dotSizeCm: 0.350000
+      coreRadius: 0.280000
+      haloStrength: 0.350000
+      haloFalloff: 2.500000
   ScriptTypes:
     -
       {}
   InputLines:
     - // @input Asset.Material material
     - // @input int droneCount
-    - // @input float dotSizeCm = 0.35
+    - // @input float dotSizeCm = 0.55
+    - // @input float coreRadius = 0.3
+    - // @input float haloStrength = 0.55
+    - // @input float haloFalloff = 1.6

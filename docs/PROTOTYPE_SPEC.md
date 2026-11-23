@@ -54,12 +54,12 @@ Define them once in Core (plain hex) and convert them in the Lens theme. Never u
 ### Typography
 - Font: Rethink Sans (OFL), chosen in P0 because its digits are tabular by default and Lens Text has no `tnum` switch. The license is in `docs/licenses/`.
 - Weights: Medium (500) for body and SemiBold (600) for titles. Never use anything below 500, because thin strokes disappear on waveguides.
-- Cap height at about 70 cm: title 1.4 cm, body 0.9 cm, labels and numbers at least 0.8 cm. Start large. Kiln & Wheel needed a 1.45x size increase after the fact.
+- Size text by visual angle, not by a fixed distance: labels and numbers at least 0.68 degrees cap height, body 0.74, title 1.15, measured from the start pose. At the console's real distance (about 96 cm) that is about 1.15 cm for labels. Start large. Kiln & Wheel needed a 1.45x size increase after the fact.
 - Times and distances use tabular numerals.
 - Wordmark "SKYCUE": a Text component with a Custom Material (5.25) giving a soft inner glow, letter spacing +8 %.
 
 ### Layout and targets
-- The console is one UIKit Frame, about 22 x 10 cm, with 1 cm padding, on a 0.5 cm grid, using UIKit radii.
+- The console is one UIKit Frame, with 1 cm padding, on a 0.5 cm grid, using UIKit radii. Its size follows section 4 (18 x 8 cm, may grow to about 21 x 9.5 cm if the larger text needs it, as long as the section 4 checks still pass).
 - Primary buttons are at least 3 cm tall.
 - At most 6 interactive targets are visible at once, and each view has one accent.
 - Controls use UIKit 4's System 3.0 theme as-is, so they feel native. Brand color appears only in custom elements: icons, status pill, leader lines and the AI glyph.
@@ -92,6 +92,7 @@ English, calm and short.
 |---|---|
 | Idle | `300 drones ready` |
 | Playing | `Scene 2 of 4 · Heart` |
+| Takeoff / landing | `Takeoff` / `Landing` |
 | Composing | `Composing…` |
 | AI success | `Composed by AI · 6.2 s` |
 | AI fallback | `AI unavailable · playing Opening` |
@@ -103,6 +104,7 @@ English, calm and short.
 ### Interaction rules
 - Every press gives a pressed state, a tick sound and a status change within 100 ms. No silent no-ops: in Kiln & Wheel, a control that looked dead was usually a no-op handler.
 - While AI is composing, the controls use `Element.inputPaused`, so they stop taking input without looking disabled.
+- The scrub slider must show a distinct knob, and the time shows elapsed and total (`0:31 / 1:12`).
 - The scrub slider uses `Slider.isDragging`. Dragging pauses playback, and on release playback resumes if it was playing before.
 - Handle `onTriggerEndOutside` and `onTriggerCanceled` so every drag ends cleanly.
 - Pinch only. No custom or two-hand gestures.
@@ -145,7 +147,7 @@ English, calm and short.
 - `color`: a show palette name.
 - `sizeM`: 20 to 80. `holdS`: 2 to 10. `transitionS`: 2 to 12. `note`: at most 80 characters.
 - `drones`: optional. It forces the active count. By default the count comes from the spacing.
-- At most 6 scenes. Takeoff from the pad and landing back on it are added automatically.
+- At most 6 scenes. Takeoff from the pad and landing back on it are added automatically. Their durations are computed by the compiler from the speed limit, `ceil(1.5 * maxDistance / maxSpeed + 0.5)`, so they are always safe; they are not part of the spec. Scene transitions keep their authored duration and are checked.
 - Validate and clamp every field. Out-of-vocabulary values map to the closest supported value, and every change is logged.
 
 ### Compiler (pure TypeScript, deterministic and seeded)
@@ -192,8 +194,8 @@ After a fix, recompile only the affected parts, check again, then play the green
 
 | Preset | Length | Content | Purpose |
 |---|---|---|---|
-| **Opening** | about 40 s | Takeoff 8 s, sun `gold` 50 m hold 5, 5 s to heart `coral` 45 m hold 5, 5 s to "HELLO" `sky` 70 m hold 6, landing 10 s | Safe. This is also the AI fallback. |
-| **Celebration** | about 35 s | Takeoff 8 s, sphere `white` 40 m hold 4, 5 s to starburst `gold` 60 m hold 4, 5 s to "2027" `warm` 24 m with 300 drones forced, hold 6, landing 10 s | Forced density issue on "2027", fixed by Respace |
+| **Opening** | about 70 s | Takeoff (computed), sun `gold` 50 m hold 5, heart `coral` 45 m hold 5, "HELLO" `sky` 70 m hold 6, landing (computed). Transition durations are chosen so every move stays within the speed limit. | Must pass every check with zero issues. This is also the AI fallback. |
+| **Celebration** | about 60 s | Takeoff (computed), sphere `white` 40 m hold 4, starburst `gold` 60 m hold 4, "2027" `warm` 24 m with 300 drones forced, hold 6, landing (computed). Transitions safe for speed. | Exactly one kind of issue: density on "2027", fixed by Respace |
 | **Crossfire** | dev only, behind a DEV flag | A ring on the left moves to a ring on the right, 80 m in 2 s. A toggle can also disable the optimal assignment. | Speed issue fixed by Slow down. Exercises the separation sampler. |
 
 The console shows Opening and Celebration as chips. Crossfire never appears in the normal UI.

@@ -1,0 +1,50 @@
+- !<AssetImportMetadata/f551c3d0-ea88-4238-af28-3cb54ef05d4b>
+  ImportedAssetIds:
+    TypeScriptAsset: !<reference> 101eacec-6098-4d3f-b11d-8333d822efa5
+  ImporterName: TypeScriptAssetImporter
+  PrimaryAsset: !<reference> 101eacec-6098-4d3f-b11d-8333d822efa5
+  PackageType: NotAPackage
+  LegacyPackagePolicy: ~
+  ExtraData:
+    {}
+  AssetDataMap:
+    TypeScriptAsset: !<own> 7b7b3ff7-50b2-47e8-a786-f07a52725746
+  DependentFiles:
+    []
+  ImporterSettings: !<AssetImporterSettings>
+    {}
+  CompressionSettings: !<own> 00000000-0000-0000-0000-000000000000
+- !<TypeScriptAssetData/7b7b3ff7-50b2-47e8-a786-f07a52725746>
+  SvgIcon: ""
+  SetupScript:
+    code: ""
+  Description: ""
+  VersionMajor: 0
+  VersionMinor: 0
+  VersionPatch: 0
+  VersionPrerelease: ""
+  UpdateOrder: 0
+  RunInEditor: false
+  ComponentUid: 883dc782-7dad-4dc1-94b2-547cdececc2a
+  ExportUid: 00000000-0000-0000-0000-000000000000
+  PackagePolicy: CanBeUnpacked
+  ScriptInputsHidden:
+    tick: false
+    tickVolume: false
+  ScriptTypesHidden:
+    {}
+  ReadMe: !<reference> 00000000-0000-0000-0000-000000000000
+  DeclarationFile: !<reference> 00000000-0000-0000-0000-000000000000
+  Tags:
+    []
+  Attachments:
+    []
+  DefaultScriptInputs:
+    - tick: !<reference.AudioTrackAsset> 00000000-0000-0000-0000-000000000000
+      tickVolume: 0.700000
+  ScriptTypes:
+    -
+      {}
+  InputLines:
+    - // @input Asset.AudioTrackAsset tick
+    - // @input float tickVolume = 0.7

@@ -1,0 +1,62 @@
+- !<AssetImportMetadata/0a26bbfa-f87c-4d51-9ba6-a57b42317965>
+  ImportedAssetIds:
+    TypeScriptAsset: !<reference> cf44fda3-5a80-46fd-9acf-5229652596a1
+  ImporterName: TypeScriptAssetImporter
+  PrimaryAsset: !<reference> cf44fda3-5a80-46fd-9acf-5229652596a1
+  PackageType: NotAPackage
+  LegacyPackagePolicy: ~
+  ExtraData:
+    {}
+  AssetDataMap:
+    TypeScriptAsset: !<own> 2b0df205-38bd-4dda-a556-9d700458daaa
+  DependentFiles:
+    []
+  ImporterSettings: !<AssetImporterSettings>
+    {}
+  CompressionSettings: !<own> 00000000-0000-0000-0000-000000000000
+- !<TypeScriptAssetData/2b0df205-38bd-4dda-a556-9d700458daaa>
+  SvgIcon: ""
+  SetupScript:
+    code: ""
+  Description: ""
+  VersionMajor: 0
+  VersionMinor: 0
+  VersionPatch: 0
+  VersionPrerelease: ""
+  UpdateOrder: 0
+  RunInEditor: false
+  ComponentUid: ffcd1f38-862a-447b-a45c-60e2a9a5bc24
+  ExportUid: 00000000-0000-0000-0000-000000000000
+  PackagePolicy: CanBeUnpacked
+  ScriptInputsHidden:
+    audio: false
+    font: false
+    iconPause: false
+    iconPlay: false
+    iconRestart: false
+    player: false
+  ScriptTypesHidden:
+    {}
+  ReadMe: !<reference> 00000000-0000-0000-0000-000000000000
+  DeclarationFile: !<reference> 00000000-0000-0000-0000-000000000000
+  Tags:
+    []
+  Attachments:
+    []
+  DefaultScriptInputs:
+    - player: !<MappingBased.AssignableType_1> 00000000-0000-0000-0000-000000000000
+      audio: !<MappingBased.AssignableType_2> 00000000-0000-0000-0000-000000000000
+      font: !<reference.Font> 00000000-0000-0000-0000-000000000000
+      iconPlay: !<reference.Texture> 00000000-0000-0000-0000-000000000000
+      iconPause: !<reference.Texture> 00000000-0000-0000-0000-000000000000
+      iconRestart: !<reference.Texture> 00000000-0000-0000-0000-000000000000
+  ScriptTypes:
+    -
+      {}
+  InputLines:
+    - // @input AssignableType_1 player
+    - // @input AssignableType_2 audio
+    - '// @input Asset.Font font {"hint":"Assets/_Prototype/Fonts/RethinkSans-Variable.ttf"}'
+    - '// @input Asset.Texture iconPlay {"hint":"Icons.lspkg play"}'
+    - '// @input Asset.Texture iconPause {"hint":"Icons.lspkg pause"}'
+    - '// @input Asset.Texture iconRestart {"hint":"Icons.lspkg reset, used as restart"}'

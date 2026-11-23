@@ -1,0 +1,22 @@
+// LEAF index for SKYCUE (dev only). Lives on the disabled "_DevTest LeafIndex"
+// object; enable it only while running LEAF, then disable it again.
+
+import {scenariosIndex} from "Leaf.lspkg/Scenarios/decorator/ScenarioIndexDecorator"
+import {ScenarioMetadata} from "Leaf.lspkg/Scenarios/scenario/ScenarioMetadata"
+import {ConsoleButtonsScenario} from "./ConsoleButtonsScenario"
+import {ConsoleReachIKScenario} from "./ConsoleReachIKScenario"
+import {OpeningPlaysScenario} from "./OpeningPlaysScenario"
+import {ScrubPausesScenario} from "./ScrubPausesScenario"
+import {SystemEventsScenario} from "./SystemEventsScenario"
+
+@component
+export class LeafIndex extends BaseScriptComponent {
+  @scenariosIndex
+  static scenariosIndex: ScenarioMetadata[] = [
+    {id: "opening-plays", typename: OpeningPlaysScenario.getTypeName()},
+    {id: "scrub-pauses", typename: ScrubPausesScenario.getTypeName()},
+    {id: "console-buttons", typename: ConsoleButtonsScenario.getTypeName()},
+    {id: "console-reach-ik", typename: ConsoleReachIKScenario.getTypeName()},
+    {id: "system-events", typename: SystemEventsScenario.getTypeName()},
+  ]
+}

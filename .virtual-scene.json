@@ -4852,13 +4852,6 @@
           "name": "SwarmRenderer",
           "enabled": true,
           "properties": {
-            "renderer": {
-              "isScriptInput": true,
-              "value": "B",
-              "type": "string",
-              "uiInfo": "{\"widget\":\"combobox\", \"values\":[{\"label\":\"A: one dynamic mesh\", \"value\":\"A\"}, {\"label\":\"B: object per drone\", \"value\":\"B\"}]}",
-              "defaultValue": "B"
-            },
             "material": {
               "isScriptInput": true,
               "value": {
@@ -4867,6 +4860,24 @@
               },
               "type": "Asset.Material"
             },
+            "haloStrength": {
+              "isScriptInput": true,
+              "value": 0.550000011920929,
+              "type": "float",
+              "defaultValue": "0.55"
+            },
+            "haloFalloff": {
+              "isScriptInput": true,
+              "value": 1.600000023841858,
+              "type": "float",
+              "defaultValue": "1.6"
+            },
+            "coreRadius": {
+              "isScriptInput": true,
+              "value": 0.30000001192092896,
+              "type": "float",
+              "defaultValue": "0.3"
+            },
             "droneCount": {
               "isScriptInput": true,
               "value": 300,
@@ -4874,21 +4885,556 @@
             },
             "dotSizeCm": {
               "isScriptInput": true,
-              "value": 0.3499999940395355,
+              "value": 0.550000011920929,
               "type": "float",
-              "defaultValue": "0.35"
+              "defaultValue": "0.55"
             },
             "scriptAsset": "@asset:_Prototype/Scripts/Lens/SwarmRenderer.ts",
-            "inputNames.0": "dotSizeCm",
-            "inputNames.1": "droneCount",
-            "inputNames.2": "material",
-            "inputNames.3": "renderer",
+            "inputNames.0": "coreRadius",
+            "inputNames.1": "dotSizeCm",
+            "inputNames.2": "droneCount",
+            "inputNames.3": "haloFalloff",
+            "inputNames.4": "haloStrength",
+            "inputNames.5": "material",
             "name": "SwarmRenderer",
             "enabled": true,
             "sceneObject": "@sceneObject:Swarm",
             "isPrefabInstanceRoot": false,
             "hasPrefabChanges": false,
             "id": "2d9b41ae-a9bf-49ae-b998-46fed58ae93d",
+            "type": "ScriptComponent"
+          }
+        }
+      ]
+    },
+    {
+      "id": "b6a3e29a-83bb-40e9-88b0-7e86e0fff285",
+      "name": "Console",
+      "enabled": true,
+      "parentId": "33468105-516f-4ba3-90ad-c629dfa0d434",
+      "transform": {
+        "position": [
+          0,
+          -6.579999923706055,
+          20.790000915527344
+        ],
+        "rotation": [
+          -26.56999969482422,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "layers": 1,
+      "components": [
+        {
+          "id": "f0c2a521-568d-4a8b-b9af-5925e4ab08fd",
+          "type": "ScriptComponent",
+          "name": "ConsoleUI",
+          "enabled": true,
+          "properties": {
+            "player": {
+              "isScriptInput": true,
+              "value": {
+                "UUID": "3881a909-81ab-4e06-a454-780ffcadc7d4",
+                "name": "ShowPlayer"
+              },
+              "type": "AssignableType_1"
+            },
+            "audio": {
+              "isScriptInput": true,
+              "value": {
+                "UUID": "9656e11f-b1c8-43b9-b2c8-76d7d5b8fc41",
+                "name": "AudioCues"
+              },
+              "type": "AssignableType_2"
+            },
+            "iconPause": {
+              "isScriptInput": true,
+              "value": {
+                "UUID": "ce968c0a-c40b-4944-8551-0db73e069849",
+                "name": "pause"
+              },
+              "type": "Asset.Texture",
+              "uiInfo": "{\"hint\":\"Icons.lspkg pause\"}"
+            },
+            "iconRestart": {
+              "isScriptInput": true,
+              "value": {
+                "UUID": "d163b2d5-abaf-4681-a0e7-6ca10679087b",
+                "name": "reset"
+              },
+              "type": "Asset.Texture",
+              "uiInfo": "{\"hint\":\"Icons.lspkg reset, used as restart\"}"
+            },
+            "iconPlay": {
+              "isScriptInput": true,
+              "value": {
+                "UUID": "a9c0060e-b208-468b-98d1-45c3fd3fa1da",
+                "name": "play"
+              },
+              "type": "Asset.Texture",
+              "uiInfo": "{\"hint\":\"Icons.lspkg play\"}"
+            },
+            "font": {
+              "isScriptInput": true,
+              "value": {
+                "UUID": "486be8e2-8f25-4b6f-bfdb-bddb6a79469e",
+                "name": "RethinkSans-Variable"
+              },
+              "type": "Asset.Font",
+              "uiInfo": "{\"hint\":\"Assets/_Prototype/Fonts/RethinkSans-Variable.ttf\"}"
+            },
+            "scriptAsset": "@asset:_Prototype/Scripts/Lens/ConsoleUI.ts",
+            "inputNames.0": "audio",
+            "inputNames.1": "font",
+            "inputNames.2": "iconPause",
+            "inputNames.3": "iconPlay",
+            "inputNames.4": "iconRestart",
+            "inputNames.5": "player",
+            "name": "ConsoleUI",
+            "enabled": true,
+            "sceneObject": "@sceneObject:Console",
+            "isPrefabInstanceRoot": false,
+            "hasPrefabChanges": false,
+            "id": "f0c2a521-568d-4a8b-b9af-5925e4ab08fd",
+            "type": "ScriptComponent"
+          }
+        }
+      ]
+    },
+    {
+      "id": "f2eb31b1-07af-43d1-9b05-5794d8a765ec",
+      "name": "Panel",
+      "enabled": true,
+      "parentId": "b6a3e29a-83bb-40e9-88b0-7e86e0fff285",
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "layers": 1,
+      "components": []
+    },
+    {
+      "id": "c8c818e7-cb70-42bd-b125-091740b91b69",
+      "name": "Content",
+      "enabled": true,
+      "parentId": "b6a3e29a-83bb-40e9-88b0-7e86e0fff285",
+      "transform": {
+        "position": [
+          0,
+          0,
+          0.6000000238418579
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "layers": 1,
+      "components": []
+    },
+    {
+      "id": "9d93eda8-6ad8-4dd0-9d3b-374f891c2241",
+      "name": "StatusRow",
+      "enabled": true,
+      "parentId": "c8c818e7-cb70-42bd-b125-091740b91b69",
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "layers": 1,
+      "components": []
+    },
+    {
+      "id": "6c168414-3233-431e-be71-bdddae760aa6",
+      "name": "SceneLabel",
+      "enabled": true,
+      "parentId": "9d93eda8-6ad8-4dd0-9d3b-374f891c2241",
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "layers": 1,
+      "components": []
+    },
+    {
+      "id": "fc95b479-8ea1-48ee-bfdf-66483d739660",
+      "name": "TimeLabel",
+      "enabled": true,
+      "parentId": "9d93eda8-6ad8-4dd0-9d3b-374f891c2241",
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "layers": 1,
+      "components": []
+    },
+    {
+      "id": "33cdfffe-558c-4037-80e4-447334d8f6a1",
+      "name": "ControlRow",
+      "enabled": true,
+      "parentId": "c8c818e7-cb70-42bd-b125-091740b91b69",
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "layers": 1,
+      "components": []
+    },
+    {
+      "id": "5f33221c-e885-4542-a085-db1ca99c69e5",
+      "name": "PlayPause",
+      "enabled": true,
+      "parentId": "33cdfffe-558c-4037-80e4-447334d8f6a1",
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "layers": 1,
+      "components": []
+    },
+    {
+      "id": "c67ae811-e71e-4a3c-85a2-2ff3636bdb88",
+      "name": "Restart",
+      "enabled": true,
+      "parentId": "33cdfffe-558c-4037-80e4-447334d8f6a1",
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "layers": 1,
+      "components": []
+    },
+    {
+      "id": "28ff4076-2169-4f57-b8cd-763942f3fb24",
+      "name": "Scrub",
+      "enabled": true,
+      "parentId": "33cdfffe-558c-4037-80e4-447334d8f6a1",
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "layers": 1,
+      "components": []
+    },
+    {
+      "id": "96929b0d-65ef-41ee-b796-a6b44e0f6fa8",
+      "name": "PresetRow",
+      "enabled": true,
+      "parentId": "c8c818e7-cb70-42bd-b125-091740b91b69",
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "layers": 1,
+      "components": []
+    },
+    {
+      "id": "828c3dd9-27b7-4bcf-b037-c010d44cc389",
+      "name": "ChipOpening",
+      "enabled": true,
+      "parentId": "96929b0d-65ef-41ee-b796-a6b44e0f6fa8",
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "layers": 1,
+      "components": []
+    },
+    {
+      "id": "b13c6dab-b8f7-41ba-8ce2-4a80b9d55e1b",
+      "name": "ChipCelebration",
+      "enabled": true,
+      "parentId": "96929b0d-65ef-41ee-b796-a6b44e0f6fa8",
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "layers": 1,
+      "components": []
+    },
+    {
+      "id": "6c8b437d-242b-462d-8daf-9c37efd5e4d9",
+      "name": "ShowEngine",
+      "enabled": true,
+      "parentId": "f5cfb744-a432-436c-b331-97743474feac",
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "layers": 1,
+      "components": [
+        {
+          "id": "7449d0e5-35b6-46e0-98d1-c25b3ab00929",
+          "type": "ScriptComponent",
+          "name": "SystemEvents",
+          "enabled": true,
+          "properties": {
+            "scriptAsset": "@asset:_Prototype/Scripts/Lens/SystemEvents.ts",
+            "name": "SystemEvents",
+            "enabled": true,
+            "sceneObject": "@sceneObject:ShowEngine",
+            "isPrefabInstanceRoot": false,
+            "hasPrefabChanges": false,
+            "id": "7449d0e5-35b6-46e0-98d1-c25b3ab00929",
+            "type": "ScriptComponent"
+          }
+        },
+        {
+          "id": "3881a909-81ab-4e06-a454-780ffcadc7d4",
+          "type": "ScriptComponent",
+          "name": "ShowPlayer",
+          "enabled": true,
+          "properties": {
+            "systemEvents": {
+              "isScriptInput": true,
+              "value": {
+                "UUID": "7449d0e5-35b6-46e0-98d1-c25b3ab00929",
+                "name": "SystemEvents"
+              },
+              "type": "AssignableType_2"
+            },
+            "swarm": {
+              "isScriptInput": true,
+              "value": {
+                "UUID": "2d9b41ae-a9bf-49ae-b998-46fed58ae93d",
+                "name": "SwarmRenderer"
+              },
+              "type": "AssignableType_1"
+            },
+            "scriptAsset": "@asset:_Prototype/Scripts/Lens/ShowPlayer.ts",
+            "inputNames.0": "swarm",
+            "inputNames.1": "systemEvents",
+            "name": "ShowPlayer",
+            "enabled": true,
+            "sceneObject": "@sceneObject:ShowEngine",
+            "isPrefabInstanceRoot": false,
+            "hasPrefabChanges": false,
+            "id": "3881a909-81ab-4e06-a454-780ffcadc7d4",
+            "type": "ScriptComponent"
+          }
+        }
+      ]
+    },
+    {
+      "id": "6d29256a-fb1e-4b71-ae8d-9ab5625f7fc7",
+      "name": "Audio",
+      "enabled": true,
+      "parentId": "f5cfb744-a432-436c-b331-97743474feac",
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "layers": 1,
+      "components": [
+        {
+          "id": "9656e11f-b1c8-43b9-b2c8-76d7d5b8fc41",
+          "type": "ScriptComponent",
+          "name": "AudioCues",
+          "enabled": true,
+          "properties": {
+            "tickVolume": {
+              "isScriptInput": true,
+              "value": 0.699999988079071,
+              "type": "float",
+              "defaultValue": "0.7"
+            },
+            "tick": {
+              "isScriptInput": true,
+              "value": {
+                "UUID": "342cc79e-cc8a-477b-9a0e-0e7685d46577"
+              },
+              "type": "Asset.AudioTrackAsset"
+            },
+            "scriptAsset": "@asset:_Prototype/Scripts/Lens/AudioCues.ts",
+            "inputNames.0": "tick",
+            "inputNames.1": "tickVolume",
+            "name": "AudioCues",
+            "enabled": true,
+            "sceneObject": "@sceneObject:Audio",
+            "isPrefabInstanceRoot": false,
+            "hasPrefabChanges": false,
+            "id": "9656e11f-b1c8-43b9-b2c8-76d7d5b8fc41",
             "type": "ScriptComponent"
           }
         }
@@ -4932,6 +5478,42 @@
               },
               "type": "Asset.Material"
             },
+            "frameDistanceCm": {
+              "isScriptInput": true,
+              "value": 100,
+              "type": "float",
+              "defaultValue": "100"
+            },
+            "drawOverlay": {
+              "isScriptInput": true,
+              "value": true,
+              "type": "bool",
+              "defaultValue": "true"
+            },
+            "consoleWidthCm": {
+              "isScriptInput": true,
+              "value": 18,
+              "type": "float",
+              "defaultValue": "18"
+            },
+            "consoleTiltDeg": {
+              "isScriptInput": true,
+              "value": -1,
+              "type": "float",
+              "defaultValue": "-1"
+            },
+            "consoleHeightCm": {
+              "isScriptInput": true,
+              "value": 8,
+              "type": "float",
+              "defaultValue": "8"
+            },
+            "consoleFrontCm": {
+              "isScriptInput": true,
+              "value": 4,
+              "type": "float",
+              "defaultValue": "4"
+            },
             "placement": {
               "isScriptInput": true,
               "value": {
@@ -4940,17 +5522,11 @@
               },
               "type": "AssignableType_1"
             },
-            "drawOverlay": {
+            "consoleDropCm": {
               "isScriptInput": true,
-              "value": true,
-              "type": "bool",
-              "defaultValue": "true"
-            },
-            "frameDistanceCm": {
-              "isScriptInput": true,
-              "value": 100,
+              "value": 3,
               "type": "float",
-              "defaultValue": "100"
+              "defaultValue": "3"
             },
             "cameraObject": {
               "isScriptInput": true,
@@ -4962,16 +5538,184 @@
             },
             "scriptAsset": "@asset:_DevTests/FitCheck/FitCheck.ts",
             "inputNames.0": "cameraObject",
-            "inputNames.1": "drawOverlay",
-            "inputNames.2": "frameDistanceCm",
-            "inputNames.3": "lineMaterial",
-            "inputNames.4": "placement",
+            "inputNames.1": "consoleDropCm",
+            "inputNames.2": "consoleFrontCm",
+            "inputNames.3": "consoleHeightCm",
+            "inputNames.4": "consoleTiltDeg",
+            "inputNames.5": "consoleWidthCm",
+            "inputNames.6": "drawOverlay",
+            "inputNames.7": "frameDistanceCm",
+            "inputNames.8": "lineMaterial",
+            "inputNames.9": "placement",
             "name": "FitCheck",
             "enabled": true,
             "sceneObject": "@sceneObject:_DevTest FitCheck",
             "isPrefabInstanceRoot": false,
             "hasPrefabChanges": false,
             "id": "36180150-bf49-4486-98ea-1edef0f09573",
+            "type": "ScriptComponent"
+          }
+        }
+      ]
+    },
+    {
+      "id": "a3d6ec9f-0824-4f80-8143-480f2a1a0341",
+      "name": "_DevTest CompileBench",
+      "enabled": false,
+      "parentId": null,
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "layers": 1,
+      "components": [
+        {
+          "id": "9d50458f-b69f-422f-852c-c8bebcbc72ba",
+          "type": "ScriptComponent",
+          "name": "CompileBench",
+          "enabled": true,
+          "properties": {
+            "runs": {
+              "isScriptInput": true,
+              "value": 5,
+              "type": "float",
+              "defaultValue": "5"
+            },
+            "scriptAsset": "@asset:_DevTests/CompileBench/CompileBench.ts",
+            "inputNames.0": "runs",
+            "name": "CompileBench",
+            "enabled": true,
+            "sceneObject": "@sceneObject:_DevTest CompileBench",
+            "isPrefabInstanceRoot": false,
+            "hasPrefabChanges": false,
+            "id": "9d50458f-b69f-422f-852c-c8bebcbc72ba",
+            "type": "ScriptComponent"
+          }
+        }
+      ]
+    },
+    {
+      "id": "115bca00-184e-40d2-b54b-806b3ad50b3d",
+      "name": "_DevTest ShowDriver",
+      "enabled": false,
+      "parentId": null,
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "layers": 1,
+      "components": [
+        {
+          "id": "3f85ca4b-2bf3-42eb-9dc4-0761783b522f",
+          "type": "ScriptComponent",
+          "name": "ShowDriver",
+          "enabled": true,
+          "properties": {
+            "seekS": {
+              "isScriptInput": true,
+              "value": 0,
+              "type": "float",
+              "defaultValue": "31"
+            },
+            "preset": {
+              "isScriptInput": true,
+              "value": "opening",
+              "type": "string",
+              "uiInfo": "{\"hint\":\"opening or celebration\"}",
+              "defaultValue": "opening"
+            },
+            "player": {
+              "isScriptInput": true,
+              "value": {
+                "UUID": "3881a909-81ab-4e06-a454-780ffcadc7d4",
+                "name": "ShowPlayer"
+              },
+              "type": "AssignableType_1"
+            },
+            "play": {
+              "isScriptInput": true,
+              "value": false,
+              "type": "bool"
+            },
+            "scriptAsset": "@asset:_DevTests/ShowDriver/ShowDriver.ts",
+            "inputNames.0": "play",
+            "inputNames.1": "player",
+            "inputNames.2": "preset",
+            "inputNames.3": "seekS",
+            "name": "ShowDriver",
+            "enabled": true,
+            "sceneObject": "@sceneObject:_DevTest ShowDriver",
+            "isPrefabInstanceRoot": false,
+            "hasPrefabChanges": false,
+            "id": "3f85ca4b-2bf3-42eb-9dc4-0761783b522f",
+            "type": "ScriptComponent"
+          }
+        }
+      ]
+    },
+    {
+      "id": "4a2ac8c1-5ef0-433e-8651-aae2e307c1bd",
+      "name": "_DevTest LeafIndex",
+      "enabled": true,
+      "parentId": null,
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "layers": 1,
+      "components": [
+        {
+          "id": "6fedf6f3-cee1-4e88-89eb-aa3144e5cc70",
+          "type": "ScriptComponent",
+          "name": "LeafIndex",
+          "enabled": true,
+          "properties": {
+            "scriptAsset": "@asset:_DevTests/Leaf/LeafIndex.ts",
+            "name": "LeafIndex",
+            "enabled": true,
+            "sceneObject": "@sceneObject:_DevTest LeafIndex",
+            "isPrefabInstanceRoot": false,
+            "hasPrefabChanges": false,
+            "id": "6fedf6f3-cee1-4e88-89eb-aa3144e5cc70",
             "type": "ScriptComponent"
           }
         }

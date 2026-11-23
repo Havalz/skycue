@@ -147,6 +147,8 @@ export const Copy = {
   idle: (droneCount: number): string => `${droneCount} drones ready`,
   playing: (sceneIndex: number, sceneCount: number, sceneName: string): string =>
     `Scene ${sceneIndex} of ${sceneCount} · ${sceneName}`,
+  /** Not in the spec's copy table; added in P2 for the automatic landing segment. */
+  landing: "Landing",
   composing: "Composing…",
   aiSuccess: (seconds: number): string => `Composed by AI · ${seconds.toFixed(1)} s`,
   aiFallback: "AI unavailable · playing Opening",

@@ -24,3 +24,6 @@ agent/
 .claude/skills/
 Cache/
 Plugins/
+
+# Added by Lens Studio (LEAF plugin)
+leaf_plugin_settings.json

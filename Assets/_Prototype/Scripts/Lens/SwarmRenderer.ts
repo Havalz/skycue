@@ -15,13 +15,19 @@
 // billboard run on the GPU; the CPU only writes positions (and, rarely, colors).
 //
 // Positions are in cm, in the Swarm object's local space (StageRoot axes:
-// +x right, +y up, +z toward the user). Core show math stays in meters; the
-// player converts with Core/Venue toCm.
+// +x right, +y up, +z toward the user). Core show math stays in meters;
+// applyFrame() converts with Core/Venue toCm.
+//
+// P2: the glow shape (core radius, halo strength and falloff) is set from this
+// component's inputs, so it can be tuned in the scene without editing the
+// material. Per-drone colors and LED levels are written only when they change
+// by more than one quantization step, because MeshBuilder has no bulk vertex
+// write (about 25 us per drone).
 
 import {createChildSceneObjectWithParentLayer} from "UIKit.lspkg/Scripts/Utility/SceneUtilities"
 
 import {DEFAULT_SHOW_COLOR, Motion, smoothstep} from "../Core/Tokens"
-import {PAD_DRONE_COUNT, padPositions, toCm} from "../Core/Venue"
+import {CM_PER_M, PAD_DRONE_COUNT, padPositions, toCm} from "../Core/Venue"
 import * as Theme from "./SkycueTheme"
 
 const TAG = "[SwarmRenderer]"
@@ -40,6 +46,23 @@ const CORNERS = [
   [1, 1],
   [0, 1],
 ]
+
+/** Quantization steps for color and LED writes (6 bits per channel). */
+const Q = 63
+
+/** Device power modes (SnapOS ThrottleMode None / Medium / High). */
+export enum PowerMode {
+  Full = 0,
+  Medium = 1,
+  High = 2,
+}
+
+/** Glow reductions per power mode: quad size and halo scale; twinkle is off when throttled. */
+const POWER_SCALE: Record<PowerMode, {dot: number; halo: number}> = {
+  [PowerMode.Full]: {dot: 1, halo: 1},
+  [PowerMode.Medium]: {dot: 0.8, halo: 0.8},
+  [PowerMode.High]: {dot: 0.65, halo: 0.6},
+}
 
 /** Seeded PRNG (mulberry32), so twinkle phases are the same on every run. */
 function mulberry32(seed: number): () => number {
@@ -76,8 +99,22 @@ export class SwarmRenderer extends BaseScriptComponent {
   /** Drone count. 300 = one per launch pad slot. */
   @input("int") droneCount: number = PAD_DRONE_COUNT
 
+  // Glow tuned in P2 so a 2 m-spaced formation (0.8 cm here) reads from the
+  // start pose: the quad is wider than the spacing, so neighboring halos join
+  // into a soft stroke while each core stays a distinct point (was 0.35 / 0.28
+  // / 0.35 / 2.5 in P1; see docs/prototype/p2-hello-before.png and -after.png).
+
   /** Half size of each glow quad, cm. */
-  @input dotSizeCm: number = 0.35
+  @input dotSizeCm: number = 0.55
+
+  /** Radius of the bright LED core, as a fraction of the quad half size. */
+  @input coreRadius: number = 0.3
+
+  /** Peak brightness of the soft halo around the core. */
+  @input haloStrength: number = 0.55
+
+  /** Halo falloff exponent toward the quad edge. Higher is tighter. */
+  @input haloFalloff: number = 1.6
 
   private xyz = new Float32Array(0)
   private rgba = new Float32Array(0)
@@ -89,6 +126,9 @@ export class SwarmRenderer extends BaseScriptComponent {
   private readonly builders: MeshBuilder[] = []
   private readonly scratch: number[] = new Array(STRIDE).fill(0)
   private readonly pos = new vec3(0, 0, 0)
+  /** Last written color + LED per drone, packed 6 bits per channel. */
+  private packed = new Int32Array(0)
+  private power = PowerMode.Full
 
   onAwake(): void {
     const t0 = getRealTimeNanos()
@@ -113,10 +153,15 @@ export class SwarmRenderer extends BaseScriptComponent {
       this.twinkle[d * 2 + 1] = Motion.twinkleHzMin + (Motion.twinkleHzMax - Motion.twinkleHzMin) * rand()
     }
 
+    this.packed = new Int32Array(this.n).fill(-1)
     const pass = this.material.mainPass as any
-    pass.dotSize = this.dotSizeCm
-    pass.twinkleAmp = Motion.twinkleAmplitude
+    pass.coreRadius = this.coreRadius
+    pass.haloFalloff = this.haloFalloff
+    this.applyPowerMode()
     pass.powerOn = 0
+    print(
+      `${TAG} glow: dot ${this.dotSizeCm} cm, core ${this.coreRadius}, halo ${this.haloStrength}, falloff ${this.haloFalloff}`,
+    )
 
     this.build()
     this.buildMs = (getRealTimeNanos() - t0) / 1e6
@@ -151,6 +196,64 @@ export class SwarmRenderer extends BaseScriptComponent {
       this.fillQuad(this.builders[d], d, false)
       this.builders[d].updateMesh()
     }
+  }
+
+  /**
+   * Draws one evaluated show frame. Positions are show-space meters (xyz per
+   * drone), colors 0..1 rgb per drone, LED levels 0..1 per drone. Positions are
+   * written every call; colors only for drones whose quantized value changed.
+   * Returns how many drones got a color write.
+   */
+  applyFrame(positionsM: Float32Array, colors: Float32Array, led: Float32Array): number {
+    const p = this.pos
+    for (let d = 0; d < this.n; d++) {
+      p.x = positionsM[d * 3] * CM_PER_M
+      p.y = positionsM[d * 3 + 1] * CM_PER_M
+      p.z = positionsM[d * 3 + 2] * CM_PER_M
+      this.transforms[d].setLocalPosition(p)
+    }
+    let writes = 0
+    for (let d = 0; d < this.n; d++) {
+      const r = Math.round(colors[d * 3] * Q)
+      const g = Math.round(colors[d * 3 + 1] * Q)
+      const b = Math.round(colors[d * 3 + 2] * Q)
+      const l = Math.round(led[d] * Q)
+      const key = r | (g << 6) | (b << 12) | (l << 18)
+      if (key === this.packed[d]) {
+        continue
+      }
+      this.packed[d] = key
+      this.rgba[d * 4] = r / Q
+      this.rgba[d * 4 + 1] = g / Q
+      this.rgba[d * 4 + 2] = b / Q
+      this.rgba[d * 4 + 3] = l / Q
+      this.fillQuad(this.builders[d], d, false)
+      this.builders[d].updateMesh()
+      writes++
+    }
+    return writes
+  }
+
+  /** Reduces glow cost when the device throttles: smaller quads, softer halo, no twinkle. */
+  setPowerMode(mode: PowerMode): void {
+    if (mode === this.power) {
+      return
+    }
+    this.power = mode
+    this.applyPowerMode()
+    print(`${TAG} power mode ${PowerMode[mode]}`)
+  }
+
+  get powerMode(): PowerMode {
+    return this.power
+  }
+
+  private applyPowerMode(): void {
+    const pass = this.material.mainPass as any
+    const k = POWER_SCALE[this.power]
+    pass.dotSize = this.dotSizeCm * k.dot
+    pass.haloStrength = this.haloStrength * k.halo
+    pass.twinkleAmp = this.power === PowerMode.Full ? Motion.twinkleAmplitude : 0
   }
 
   /** One child object per drone, each with its own quad and the shared material. */

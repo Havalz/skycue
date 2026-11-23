@@ -1,0 +1,50 @@
+- !<AssetImportMetadata/932cf1a4-753c-4692-a032-d54eee37616c>
+  ImportedAssetIds:
+    TypeScriptAsset: !<reference> e66cef70-3930-4858-8563-978e28bdce99
+  ImporterName: TypeScriptAssetImporter
+  PrimaryAsset: !<reference> e66cef70-3930-4858-8563-978e28bdce99
+  PackageType: NotAPackage
+  LegacyPackagePolicy: ~
+  ExtraData:
+    {}
+  AssetDataMap:
+    TypeScriptAsset: !<own> 8e79304f-adb9-479c-9c93-9b5a5dc46948
+  DependentFiles:
+    []
+  ImporterSettings: !<AssetImporterSettings>
+    {}
+  CompressionSettings: !<own> 00000000-0000-0000-0000-000000000000
+- !<TypeScriptAssetData/8e79304f-adb9-479c-9c93-9b5a5dc46948>
+  SvgIcon: ""
+  SetupScript:
+    code: ""
+  Description: ""
+  VersionMajor: 0
+  VersionMinor: 0
+  VersionPatch: 0
+  VersionPrerelease: ""
+  UpdateOrder: 0
+  RunInEditor: false
+  ComponentUid: 7f58d752-818b-476a-97d0-6e9150c6b839
+  ExportUid: 00000000-0000-0000-0000-000000000000
+  PackagePolicy: CanBeUnpacked
+  ScriptInputsHidden:
+    swarm: false
+    systemEvents: false
+  ScriptTypesHidden:
+    {}
+  ReadMe: !<reference> 00000000-0000-0000-0000-000000000000
+  DeclarationFile: !<reference> 00000000-0000-0000-0000-000000000000
+  Tags:
+    []
+  Attachments:
+    []
+  DefaultScriptInputs:
+    - swarm: !<MappingBased.AssignableType_1> 00000000-0000-0000-0000-000000000000
+      systemEvents: !<MappingBased.AssignableType_2> 00000000-0000-0000-0000-000000000000
+  ScriptTypes:
+    -
+      {}
+  InputLines:
+    - // @input AssignableType_1 swarm
+    - // @input AssignableType_2 systemEvents

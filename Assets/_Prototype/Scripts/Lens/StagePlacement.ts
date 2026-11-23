@@ -1,6 +1,6 @@
 // StagePlacement (spec v1, section 4; distance updated after the P1 fit check).
 //
-// Places StageRoot once at start: 100 cm ahead along the user's horizontal gaze
+// Places StageRoot once at start: 105 cm ahead along the user's horizontal gaze
 // and 40 cm below eye height, facing the user. The start view is a gaze about
 // 12 degrees down onto the venue, like looking at a tabletop model. This fixed pose is for the
 // Lens Studio preview, whose interactive scene has no queryable depth; a later
@@ -10,7 +10,7 @@
 // right, +y up, +z toward the user.
 
 /** Start pose offsets, cm. Exported so venue line art can face the start viewpoint. */
-export const STAGE_AHEAD_CM = 100
+export const STAGE_AHEAD_CM = 105
 export const STAGE_BELOW_EYE_CM = 40
 
 /** The start viewpoint (eye) in StageRoot local space, cm. */
