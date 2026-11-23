@@ -4,6 +4,8 @@
     - !<own> 00000000-0000-0065-0000-000000000064
     - !<own> 0005641c-028d-459a-0000-000000014b4d
     - !<own> d029bf48-19f5-41ef-add6-c6cc721f8ad4
+    - !<own> e4f066da-dc90-4cb1-8d26-e9cccbb98557
+    - !<own> ff3e93e9-c7da-464b-87d4-bbdf2b08b5b7
   layers: !<Layers/267ee9a7-aff2-4f9d-9a49-f71214747d03>
     userLayers:
       - id: 1
@@ -336,6 +338,33 @@
     - !<own> fec649a8-9bf8-4262-afcc-31e4466a91a4
   Components:
     []
+- !<ScriptComponent/0d79aea6-07ff-4df2-8ae9-fb791af05fae>
+  PrefabRemaps:
+    []
+  Name: SnapCloudRequirements
+  Enabled: true
+  ScriptAsset: !<reference> 36b9d7e1-258d-46ed-876a-71553a3fcaf6
+  ScriptInputsDefault:
+    text: true
+    disableWarningsWhenConfigured: true
+    showSetupInstructions: true
+    enableDebugLogs: true
+    enableLogging: true
+    enableLoggingLifecycle: true
+  ScriptTypesDefault:
+    {}
+  ScriptInputs:
+    "":
+      supabaseProject: !<reference.SupabaseProject> e4d0fe48-4e76-42ab-aeba-2cc4ec6c1021
+      text: !<reference.Text> 00000000-0000-0000-0000-000000000000
+      disableWarningsWhenConfigured: true
+      showSetupInstructions: true
+      enableDebugLogs: true
+      enableLogging: false
+      enableLoggingLifecycle: false
+  ScriptTypes:
+    "":
+      {}
 - !<SceneObject/0f73a805-6289-461e-8643-cc1d436d1391>
   PrefabRemaps:
     []
@@ -554,6 +583,21 @@
     - !<own> d4310d02-2273-47b0-9e89-57e73320c6e7
   Components:
     []
+- !<SceneObject/2603286f-f1d1-4a45-85bf-1b03dce5dd73>
+  PrefabRemaps:
+    []
+  Name: SnapCloudRequirements
+  Enabled: true
+  Layers: 1
+  LocalTransform: !<TransformEntity>
+    Position: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Rotation: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
+    HasSegmentScaleCompensation: false
+  Children:
+    []
+  Components:
+    - !<own> 0d79aea6-07ff-4df2-8ae9-fb791af05fae
 - !<SceneObject/26c11bd2-0368-41d7-9aa2-12c127397aed>
   PrefabRemaps:
     []
@@ -2034,6 +2078,22 @@
     []
   Components:
     []
+- !<ScriptComponent/da2bef18-dee9-4942-9a9a-3f2979f6eb54>
+  PrefabRemaps:
+    []
+  Name: SnapCloudSignInTest
+  Enabled: true
+  ScriptAsset: !<reference> 0575f8ac-19e6-43b6-9624-20a24be9a936
+  ScriptInputsDefault:
+    {}
+  ScriptTypesDefault:
+    {}
+  ScriptInputs:
+    "":
+      {}
+  ScriptTypes:
+    "":
+      {}
 - !<SceneObject/dc25c93b-e367-4d5e-85d6-5018a19f7aa1>
   PrefabRemaps:
     []
@@ -2193,6 +2253,41 @@
     - !<own> f0ecdf3f-6a48-49d6-8d84-01e77771e7fa
   Components:
     []
+- !<SceneObject/e4f066da-dc90-4cb1-8d26-e9cccbb98557>
+  PrefabRemaps:
+    - 039223bb-b6a9-40fb-906c-beba458d31ed: 4a273500-595c-4456-41ee-96b221ee985f
+    - 0d79aea6-07ff-4df2-8ae9-fb791af05fae: 2998b9a8-d80a-45d3-ac9f-7bb52d293497
+    - 11ef7b9d-c070-4ddf-8e44-f9d7fe1fb206: 4d21bd59-3656-4f7a-4db2-dbfb5ee03bdc
+    - 25329543-d93b-4111-8f17-608be978f063: ce971190-622d-4de5-461b-01ff5830e4c9
+    - 2603286f-f1d1-4a45-85bf-1b03dce5dd73: beba7981-1e61-41d9-9086-cceb57c470b3
+    - 2dc5eaf1-b95f-4fc9-9e33-bc344940a19f: 1fafe152-f0f8-4a78-7713-b54c52b548ed
+    - 2f77a7fc-eb3a-4759-87ce-b8f947cafbe8: b81f7d2c-d3ff-483f-6aed-f785ca361799
+    - 3c06ee94-e40d-476c-b0c8-a74b05452536: f045de48-5ca5-4bfa-6e2b-9c8efc8c8474
+    - 3fba71c6-4c57-49e5-878b-ecd4f6f146d7: 817f6be5-288e-40b7-5b36-479bb0bfd318
+    - 4524a6d3-483b-4fe9-9a54-7f7349b4e51c: 04f4e035-9e61-4556-5d3d-0993b51b8f7c
+    - 4e0114c5-22eb-4e2d-9a55-05a1b8b7338e: 4fb7ada7-f150-4278-51d9-85de7459388f
+    - 67316c57-9b93-44dd-b140-67e9daeac4af: e3707851-c1ab-43ce-56f9-7351a7aaa645
+    - 71c05d14-4e98-4202-b651-d75801166432: 6bffe740-529c-4f41-af8c-b37dcdc730fe
+    - 73757cb1-ad45-4269-b368-7525529d7509: c61a4aba-8e21-4c9b-49d6-348f663054d4
+    - 7a5b0591-7adb-4bde-b40f-52a782db50b3: 1d2e899d-27c1-4eb8-6147-707ed915b3c9
+    - 863d5b17-13aa-4487-8b77-3d6f4b3f0802: e7ba0e0d-609b-4dfe-8115-b093866e9419
+    - 9ba51341-aa31-4b3b-ba47-44740fa5aa68: 6f3ee388-4a2e-4054-52da-13ddb58a56b8
+    - ba058ce6-0f3b-4922-8228-be188b551fe5: 2dbeb290-28b1-40db-9397-6a6b9f426f36
+    - de4963ce-a5d2-4b19-a065-1da815151f7c: c5e72743-a3e6-4f8c-46ee-6983cc0ee2bf
+    - e10b06d7-3525-4121-9f35-71f2b7754ca5: 28163857-5fee-43ee-a126-96bf7ef8c0b2
+    - e4f066da-dc90-4cb1-8d26-e9cccbb98557: 9cca8893-cab7-4d40-59fb-57cf1bc09836
+  Name: SupabaseClient
+  Enabled: true
+  Layers: 1
+  LocalTransform: !<TransformEntity>
+    Position: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Rotation: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
+    HasSegmentScaleCompensation: false
+  Children:
+    - !<own> 2603286f-f1d1-4a45-85bf-1b03dce5dd73
+  Components:
+    []
 - !<DeviceTracking/e5553c8a-0b7e-4ef4-92d9-3e1318fb82c1>
   PrefabRemaps:
     []
@@ -2347,6 +2442,21 @@
     - !<own> 82559481-a17c-4ba0-aa55-1f1ec10f5ab7
   Components:
     []
+- !<SceneObject/ff3e93e9-c7da-464b-87d4-bbdf2b08b5b7>
+  PrefabRemaps:
+    []
+  Name: _DevTest SignIn
+  Enabled: false
+  Layers: 1
+  LocalTransform: !<TransformEntity>
+    Position: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Rotation: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
+    HasSegmentScaleCompensation: false
+  Children:
+    []
+  Components:
+    - !<own> da2bef18-dee9-4942-9a9a-3f2979f6eb54
 - !<SceneObject/ffa6015d-02fb-47d8-9ee9-19fba5cad543>
   PrefabRemaps:
     []

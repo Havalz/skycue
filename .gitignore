@@ -22,3 +22,5 @@ node_modules/
 agent/
 .agents/
 .claude/skills/
+Cache/
+Plugins/
