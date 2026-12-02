@@ -369,3 +369,38 @@ One entry per session, newest last. Format: date, goal, agents and skills, what 
 **Next step.** Haval picks how to get the 502 reason (options in the session report), then the live test is run again.
 
 **Learned.** Snap Cloud passes 4xx bodies through but replaces 502 and 504 bodies with its own "error code" page, so an Edge Function that reports upstream failures as 5xx needs another channel (log line or header) to say why.
+
+## 2026-12-03 · P4 live test 1 fix: retry, fallback model, reason codes in the log (gate G5, live half pending redeploy)
+
+**Goal.** Haval found the cause of live test 1 in Google AI Studio usage: all 5 requests reached Gemini (1,425 input tokens, 0 output) and got 503 ServiceUnavailable (model overloaded). Key, model name and request shape are fine. Free tier on this key for `gemini-3.8-flash`: 5 RPM, 250K TPM, 20 RPD. Inside the existing 15 s upstream budget: retry once on 503/429, then one fallback model, and report which model answered. Option B approved: the log line may carry fixed reason codes, `finishReason`, the attempt count and the model. Tests, spec section 8 and the deploy steps. No live test (daily limit).
+
+**Agents and skills.** One web-fetch agent read the current Gemini docs (aistudio.google.com/docs: models, pricing, rate limits, the 3.5 Flash-Lite and 3.8 Flash model pages, the 3.6 what's-new page). No CLAD skills needed: no Lens files changed.
+
+**What changed.**
+- `supabase/functions/choreograph/index.ts` (still one self-contained file, no imports):
+  - On Gemini 503 or 429 only: wait 1 s ± 25 % jitter and try `GEMINI_MODEL` once more. If that also ends in 503 or 429, try `GEMINI_FALLBACK_MODEL` once (new optional secret, default `gemini-3.5-flash-lite`, `off` disables it, skipped when equal to the primary). Every other failure ends the call with no retry.
+  - One shared deadline (15 s) for all attempts and the wait. An attempt starts only with at least 3 s left; if the wait does not fit, the fallback runs at once. Each attempt is aborted at the shared deadline.
+  - The fallback gets no thinking config. The docs list `minimal` (default), `medium` and `high` for 3.5 Flash-Lite, not `low`, and 3.8 Flash rejects `minimal`.
+  - The response `model` is the model that answered. Client error strings are unchanged.
+  - One log line: `status, latencyMs, promptLength, reason, finishReason, attempts, trail, model`. Reason codes come from a fixed list (`model_http_NNN` by pattern). `finishReason` is allowlisted to Gemini's enum names, otherwise `UNRECOGNIZED`. The model must look like `gemini-*`, otherwise `unrecognized`. A final guard replaces any line that contains the key, the prompt or the Authorization header with `{status, reason: "log_redacted"}`. A body read that is aborted now counts as `model_timeout`; it used to be a "no usable show" 502.
+- `tools/edge-tests.ts`: 91 checks (was 54). Added: retry and fallback paths with mocked 503/429; no retry on 400, 500, network errors, invalid JSON or no answer; overrides and `off`; the jitter range; the shared budget in real time (scaled to 600 ms, 100 ms wait, 150 ms minimum attempt); the production constants; a hostile-Gemini leak test (error bodies, answers and finishReasons echoing the prompt and the key, model env set to the key or the prompt, a key shaped like a model id); a 200-string fuzz of `logLine`.
+- `docs/PROTOTYPE_SPEC.md` section 8: retry and fallback, `model` = the model that answered, the approved log fields and codes. Status line updated.
+- `docs/prototype/P4_DEPLOY.md`: fallback model facts and the quota note (up to 3 requests per Compose, 2 on 3.8 Flash), the `GEMINI_FALLBACK_MODEL` secret row, redeploy steps, the new log line example, a troubleshooting table keyed by log `reason`.
+
+**How it was verified.**
+- `npx tsx tools/edge-tests.ts`: 91 passed, 0 failed. `npx tsx tools/core-tests.ts`: 368 passed, 0 failed.
+- Mutation check of the new tests (each bug planted, then the file restored): no retry → 6+ failures; prompt added to the log → caught by the guard, field checks fail; guard disabled → 2 failures (key-shaped model id); per-attempt timeout instead of the shared deadline → the budget test fails (909 ms against a 600 ms budget).
+- `tsc --strict --noEmit` on the function: 0 errors.
+- Lens Studio: recompile succeeded; Headless Preview refresh 0 errors, 0 warnings. No AiPreviewAgent objects; every `_DevTest` and `LEAF Plugin Bridge` disabled. No Lens files changed, so no project save was needed.
+- Not verified: the function against the real Gemini or Snap Cloud (no redeploy yet, no live test by request).
+
+**Open issues.**
+- G5 live half still open: needs Haval's redeploy, then the live test.
+- Retrying a 429 after 1 s rarely helps against a per-minute or per-day quota on the same model; the fallback (separate per-model limits) is what helps there.
+- Free-tier limits for `gemini-3.5-flash-lite` were not on the docs pages read; check them in AI Studio.
+- The Lens still shows only `error code: 502/504` for those statuses; the reason is in the function log, not in the Lens.
+- Gemini's `finishReason` list is from the API reference as known; a newer value logs as `UNRECOGNIZED`.
+
+**Next step.** Haval redeploys per `docs/prototype/P4_DEPLOY.md` ("Redeploy after a code change"), then Claude runs the live test with the three prompts and reads the log `reason` and `trail` for each call.
+
+**Learned.** Model ids are not interchangeable even within one family: the default and fallback models accept disjoint sets of thinking levels, so a fallback has to carry its own request settings.

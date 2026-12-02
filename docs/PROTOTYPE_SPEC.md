@@ -1,6 +1,6 @@
 # SKYCUE prototype spec (v1)
 
-Status: approved by Haval for prototyping, Nov 23, 2026. Last updated after the P3 review.
+Status: approved by Haval for prototyping, Nov 23, 2026. Last updated after P4 live test 1 (section 8: retry, fallback model, log fields).
 Scope: a feasibility prototype. This spec authorizes work in `Assets/_Prototype/`, `Assets/_DevTests/`, `tools/`, `supabase/functions/` and `docs/`. The product brief comes later from plan-lens (`devpost/design-brief.md`) and this spec does not replace it. All project rules in `docs/PROJECT_RULES.md` apply.
 
 ---
@@ -229,9 +229,10 @@ Lengths are whatever the compiler computes from the speed limit. Do not shorten 
   - a `responseSchema` that matches ShowSpec v1,
   - the model from env `GEMINI_MODEL`. The default is the current recommended Flash model that has a free tier, checked on ai.google.dev when the function is written. In Nov 2026 Google recommends 3.8 Flash for new projects, and 2.5 models are limited to users who used them before, so never default to 2.5. Use the lowest thinking setting that still returns valid shows,
   - the key from env `GEMINI_API_KEY`, set by Haval in the dashboard,
-  - a 15 s upstream timeout.
-- It validates and clamps on the server, then returns `{ spec, source: "ai", model, latencyMs }`, or `{ error }` with the right status code.
-- It logs only status, latency and prompt length. It never logs prompt text, tokens or keys.
+  - a 15 s upstream budget that covers every attempt and wait below.
+- Retry and fallback (added after live test 1, where every call got Gemini 503 "model overloaded"): on Gemini HTTP 503 or 429 only, wait about 1 s (750 to 1250 ms, jittered) and try the same model once more. If that also ends in 503 or 429, try one fallback model once, from env `GEMINI_FALLBACK_MODEL` (default `gemini-3.5-flash-lite`, checked on the Gemini docs on Dec 3, 2026; `off` disables it). The fallback gets no thinking config, so it uses its own default (`minimal` for 3.5 Flash-Lite, which does not accept `low`). An attempt starts only if at least 3 s of the budget is left; if the wait does not fit, the fallback runs at once. Every attempt is aborted at the shared 15 s deadline. Any other failure ends the call without a retry. One Compose can use up to 3 Gemini requests.
+- It validates and clamps on the server, then returns `{ spec, source: "ai", model, latencyMs }`, where `model` is the model that answered, or `{ error }` with the right status code.
+- It writes one log line per call with only these fields: status, latency, prompt length, a fixed reason code (`ok`, `model_http_NNN`, `model_timeout`, `model_unreachable`, `no_answer`, `invalid_json`, `no_usable_show`, `unauthorized`, `method_not_allowed`, `body_not_json`, `empty_prompt`, `not_configured`), Gemini's `finishReason` (only names from Gemini's fixed list, otherwise `UNRECOGNIZED`), the attempt count, the fixed code of each attempt (`trail`) and the model id (only `gemini-*` ids, otherwise `unrecognized`). As a last guard, a line that still contains the key, the prompt or the Authorization header is replaced by `{status, reason: "log_redacted"}`. It never logs prompt text, tokens, keys or any raw Gemini response text.
 - System instruction: the model acts as a drone show designer. It must use only the vocabulary above, with at most 6 scenes and 25 to 90 s in total. Text stays short and readable (8 characters at most). Colors come from the palette names and sizes from 20 to 80 m. Each scene gets a note of 80 characters at most that explains the choice to a client. It must map unsupported ideas to the closest supported shape and never invent new shapes.
 
 ### Client `ChoreographClient`

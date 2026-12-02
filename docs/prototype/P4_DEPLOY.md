@@ -15,6 +15,8 @@ Things to know before you use the free tier (from the Gemini API pages, checked 
 - The default model `gemini-3.8-flash` is "Stable", and its standard input and output are free of charge **until December 31, 2026**. Paid prices apply after that. Check this date against the judging period.
 - On the free tier, "Used to improve our products: Yes". The function sends Google only the sample prompt and the drone count: no user ID, no name, no location.
 - `gemini-2.5-flash` is deprecated and restricted to earlier users. Never set it as the model.
+- Fallback model `gemini-3.5-flash-lite` (checked 2026-12-03 on aistudio.google.com/docs/models/gemini-3.5-flash-lite): "Stable", free tier input and output "Free of charge" (no end date stated), structured output and thinking supported. Its thinking levels are `minimal` (default), `medium` and `high`; it does not accept `low`, so the function sends it no thinking config.
+- Free-tier limits you measured on this key for `gemini-3.8-flash`: 5 requests per minute, 250K tokens per minute, 20 requests per day. The fallback model has its own limits; check them in AI Studio. One Compose can use up to 3 requests (try, retry, fallback), 2 of them on `gemini-3.8-flash`.
 
 ## 2. Set the secrets
 
@@ -24,7 +26,8 @@ Dashboard: project `skycue` → **Edge Functions** → **Secrets** (sometimes sh
 |---|---|---|
 | `GEMINI_API_KEY` | your key from step 1 | yes |
 | `GEMINI_MODEL` | `gemini-3.8-flash` | no (the same default is in the code; setting it makes the model visible and lets you switch without a redeploy) |
-| `GEMINI_THINKING_LEVEL` | leave unset (the code uses `low`) | no; set `off` only if step 5 shows `model error 400` |
+| `GEMINI_THINKING_LEVEL` | leave unset (the code uses `low`) | no; set `off` only if step 5 shows `model error 400`. It applies to `GEMINI_MODEL` only |
+| `GEMINI_FALLBACK_MODEL` | leave unset (the code uses `gemini-3.5-flash-lite`) | no (new after live test 1). The model tried once when `GEMINI_MODEL` answers 503 or 429 twice. Set `off` to turn the fallback off |
 
 Type the names exactly as shown, in capitals. Save.
 
@@ -36,6 +39,18 @@ Type the names exactly as shown, in capitals. Save.
 4. Open `supabase/functions/choreograph/index.ts` in the repo, copy **the whole file**, and paste it into the editor.
 5. Click **Deploy** and wait until the function shows as active.
 6. Open the function's **Details** (or Settings) and check that **JWT verification** ("Enforce JWT verification" / "Verify JWT") is **on**. Spec section 8 requires it: only signed-in Snap users may call the function. The function also rejects any token whose role is not `authenticated`, as a second layer.
+
+### Redeploy after a code change (live test 1 fix, 2026-12-03)
+
+The function code changed (retry, fallback model, richer log line). The secrets you already set stay as they are; `GEMINI_FALLBACK_MODEL` is optional and can stay unset.
+
+1. Dashboard: project `skycue` → **Edge Functions** → open `choreograph`.
+2. Open its code editor (the **Code** tab, or **Edit**).
+3. Select all the code in the editor and delete it.
+4. Open `supabase/functions/choreograph/index.ts` in the repo, copy **the whole file**, paste it, and click **Deploy**. Wait until it shows as active.
+5. Check that JWT verification is still **on** ("Verify JWT with legacy secret", as for live test 1).
+6. Run the step 4 check below again (expect `401`, no key used, Gemini not reached).
+7. Tell Claude it is redeployed. Do not run Compose yourself first: each Compose can spend up to 3 of the 20 daily requests.
 
 ## 4. Check that it refuses calls without sign-in
 
@@ -57,19 +72,19 @@ Expected: `401`. Both layers answer 401 to a call without a token, so read the b
 
 Then Claude runs the live test (the second half of gate G5), which this phase did not run: Compose in Preview 1 with each of the three sample prompts, press-to-playing time, safety verdicts and the logs. Claude does not change the function or the secrets.
 
-Each call writes exactly one log line (**Edge Functions** → `choreograph` → **Logs**), for example:
+Each call writes exactly one log line (**Edge Functions** → `choreograph` → **Logs**), for example a success on the fallback after two overloaded answers:
 
 ```json
-{"status":200,"latencyMs":4210,"promptLength":74}
+{"status":200,"latencyMs":6210,"promptLength":74,"reason":"ok","finishReason":"STOP","attempts":3,"trail":["model_http_503","model_http_503","ok"],"model":"gemini-3.5-flash-lite"}
 ```
 
-The function never logs the prompt text, tokens or keys.
+The fields are: status, latency, prompt length, a fixed reason code, Gemini's `finishReason` (a name from Gemini's fixed list, or `UNRECOGNIZED`, or `null` when there was none), the attempt count, each attempt's fixed code (`trail`) and the id of the model that answered last. The function never logs the prompt text, tokens, keys or any Gemini response text. A line reading `{"status":…,"reason":"log_redacted"}` means the last guard caught a secret or the prompt in the line and dropped it; tell Claude.
 
 ## If the live test falls back
 
 The Lens log shows why, for example `[Choreograph] failed in 812 ms: FunctionsHttpError 401: … (sign in required)`. The text in round brackets is the function's own short error.
 
-**Measured on 2026-12-02:** Snap Cloud replaces the body of a **502 or 504** answer with its own page, so for those two statuses the Lens sees only `[body: error code: 502]` or `[body: error code: 504]`, never the function's reason. 4xx bodies arrive unchanged (the forced failure shows `{"code":"NOT_FOUND",…}`). For a 502, the function's own reason (one of `model error N`, `model returned no usable show`, `model unreachable`) is currently not visible anywhere: the function's log line carries only status, latency and prompt length. A 504 about 15 s after the call is the function's own `model timed out`.
+**Measured on 2026-12-02:** Snap Cloud replaces the body of a **502 or 504** answer with its own page, so for those two statuses the Lens sees only `[body: error code: 502]` or `[body: error code: 504]`, never the function's reason. 4xx bodies arrive unchanged (the forced failure shows `{"code":"NOT_FOUND",…}`). After the redeploy with the live test 1 fix (below), the reason for a 502 or 504 is the `reason` field of the function's log line (and `trail` shows every attempt). AI Studio's usage page showed the cause of live test 1: all 5 requests reached Gemini and got **503 ServiceUnavailable** (model overloaded).
 
 Also measured: a signed-in Snapchat user's token passes the platform's "Verify JWT with legacy secret" check (the calls reached the function and got its 502/504), so verification can stay on.
 
@@ -78,13 +93,22 @@ Also measured: a signed-in Snapchat user's token passes the platform's "Verify J
 | `404` | No function named `choreograph` | Check the name and that the deploy finished (step 3) |
 | `401` or `(sign in required)` | The call had no valid signed-in user token | Check that Snapchat sign-in works in the preview (`[Choreograph] signed in`) |
 | `500 (function is not configured)` | `GEMINI_API_KEY` is missing | Set the secret (step 2); no redeploy is needed |
-| `502 (model error 400)` | Gemini rejected the request | Check the spelling of `GEMINI_MODEL`; if that is right, set `GEMINI_THINKING_LEVEL` to `off` |
-| `502 (model error 403)` | The key is invalid or not allowed for the model | Create a new key in AI Studio and replace the secret |
-| `502 (model error 429)` | Quota or rate limit | Wait, or check the quota in AI Studio |
-| `502 (model returned no usable show)` | The answer had no usable scenes | Try again. If it repeats, tell Claude |
-| `502 (model unreachable)` | The function could not reach Gemini | Try again; if it repeats, check the Edge Function logs |
-| `504 (model timed out)` | Gemini took longer than 15 s | Try again (the first call after a deploy can be slow) |
+| `502` or `504` | The function could not get a usable show from Gemini | Read the `reason` in the function's log line (table below) |
 | `timeout after 20 s` | No answer within the Lens's 20 s limit | Check the network, then try again |
+
+For a 502 or 504, the function's log line says why:
+
+| Log `reason` | Meaning | What to do |
+|---|---|---|
+| `model_http_400` | Gemini rejected the request | Check the spelling of `GEMINI_MODEL`; if `trail` shows it on the fallback, check `GEMINI_FALLBACK_MODEL`. Otherwise set `GEMINI_THINKING_LEVEL` to `off` |
+| `model_http_403` | The key is invalid or not allowed for the model | Create a new key in AI Studio and replace the secret |
+| `model_http_503` / `model_http_429` after 3 attempts | Both models overloaded, or quota used up (429) | Wait; check today's usage in AI Studio (20 requests per day on `gemini-3.8-flash`) |
+| `model_http_503` after 1 or 2 attempts | Not enough of the 15 s budget left to try again | Try again later |
+| `no_answer` | Gemini sent no answer text; see `finishReason` (for example `SAFETY`) | Try another prompt; tell Claude |
+| `invalid_json` | The answer was not JSON; see `finishReason` (`MAX_TOKENS` means it was cut off) | Tell Claude |
+| `no_usable_show` | The answer had no usable scenes | Try again. If it repeats, tell Claude |
+| `model_unreachable` | The function could not reach Gemini | Try again |
+| `model_timeout` | The 15 s budget ran out | Try again (the first call after a deploy can be slow) |
 
 In every case the Lens plays Opening and says `AI unavailable · playing Opening`, so the demo never depends on the network.
 

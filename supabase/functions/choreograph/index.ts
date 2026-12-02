@@ -7,8 +7,18 @@
 // docs/prototype/P4_DEPLOY.md.
 //
 //   POST {prompt: string, droneCount: number}
-//   200  {spec, source: "ai", model, latencyMs}
+//   200  {spec, source: "ai", model, latencyMs}   (model = the model that answered)
 //   4xx/5xx {error}
+//
+// Upstream, inside one 15 s budget (UPSTREAM_TIMEOUT_MS) for all attempts:
+//   1. GEMINI_MODEL.
+//   2. On HTTP 503 or 429 only: wait about 1 s (750 to 1250 ms, jittered) and
+//      try GEMINI_MODEL once more.
+//   3. If that also ends in 503 or 429: try GEMINI_FALLBACK_MODEL once.
+//   An attempt starts only if at least MIN_ATTEMPT_MS of the budget is left
+//   (if the wait does not fit, step 2 is skipped and step 3 runs at once), and
+//   every attempt is aborted at the shared deadline. Any other failure ends
+//   the call without a retry.
 //
 // Security:
 //   - Deploy with JWT verification ON. The platform then rejects calls without
@@ -17,15 +27,23 @@
 //     signed-in Snap users can.
 //   - GEMINI_API_KEY is an Edge Function secret set in the dashboard. It is
 //     never logged or returned.
-//   - Logs carry only the status, the latency and the prompt length. Never
-//     the prompt text, tokens or keys.
+//   - One log line per call (see logLine): status, latency, prompt length, a
+//     fixed reason code, Gemini's finishReason (from a fixed list), the attempt
+//     count, the fixed code of each attempt and the model id. Every string in
+//     it comes from an allowlist, and a final guard drops the line if it
+//     contains the key or the prompt. Never the prompt text, tokens, keys or
+//     any raw Gemini response text.
 //
 // Environment:
 //   GEMINI_API_KEY          required (secret)
 //   GEMINI_MODEL            optional, default DEFAULT_MODEL
 //   GEMINI_THINKING_LEVEL   optional, default "low" (the lowest level the
 //                           default model supports); "off" sends no
-//                           thinking config at all
+//                           thinking config at all. Applies to GEMINI_MODEL.
+//   GEMINI_FALLBACK_MODEL   optional, default FALLBACK_MODEL; "off" disables
+//                           the fallback. It is sent no thinking config, so it
+//                           uses its own default (gemini-3.5-flash-lite:
+//                           "minimal", its lowest; it does not accept "low").
 //
 // The vocabulary and limits below mirror the Lens Core (Core/ShowSpec.ts,
 // Core/Tokens.ts). tools/edge-tests.ts checks that they match and that every
@@ -55,7 +73,21 @@ export const PROMPT_MAX_CHARS = 280
 export const DEFAULT_MODEL = "gemini-3.8-flash"
 /** Lowest thinking level gemini-3.8-flash supports ("minimal" is not supported on it). */
 export const DEFAULT_THINKING_LEVEL = "low"
+/**
+ * Fallback for 503/429 on the primary model: Gemini 3.5 Flash-Lite, "Stable",
+ * free tier, structured output and thinking supported (model code checked on
+ * aistudio.google.com/docs/models/gemini-3.5-flash-lite, 2026-12-03).
+ */
+export const FALLBACK_MODEL = "gemini-3.5-flash-lite"
+/** The whole upstream budget, every attempt and wait included. */
 export const UPSTREAM_TIMEOUT_MS = 15000
+/** Wait before the one retry of the primary model: 1000 ms ± 25 %. */
+export const BACKOFF_MS = 1000
+export const BACKOFF_JITTER = 0.25
+/** No attempt starts with less of the budget left than this. */
+export const MIN_ATTEMPT_MS = 3000
+/** Gemini HTTP statuses that trigger the retry and then the fallback. */
+export const RETRY_STATUSES: readonly number[] = [429, 503]
 const GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 
 type Shape = (typeof SHAPES)[number]
@@ -175,6 +207,27 @@ export function readGeminiText(body: unknown): string | null {
     }
   }
   return null
+}
+
+/**
+ * Gemini's FinishReason values (generateContent API reference). Only these
+ * reach the log; anything else is logged as "UNRECOGNIZED", so no response
+ * text can.
+ */
+export const FINISH_REASONS: readonly string[] = [
+  "FINISH_REASON_UNSPECIFIED", "STOP", "MAX_TOKENS", "SAFETY", "RECITATION", "LANGUAGE", "OTHER",
+  "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "MALFORMED_FUNCTION_CALL", "IMAGE_SAFETY",
+  "UNEXPECTED_TOOL_CALL", "TOO_MANY_TOOL_CALLS",
+]
+
+/** The first candidate's finishReason as a logged value: an allowlisted name, "UNRECOGNIZED", or null when absent. */
+export function readFinishReason(body: unknown): string | null {
+  const candidates = (body as {candidates?: unknown})?.candidates
+  const value = Array.isArray(candidates) ? (candidates[0] as {finishReason?: unknown})?.finishReason : undefined
+  if (value === undefined || value === null) {
+    return null
+  }
+  return typeof value === "string" && FINISH_REASONS.includes(value) ? value : "UNRECOGNIZED"
 }
 
 // ---------------------------------------------------------------- validate and clamp
@@ -313,16 +366,24 @@ export function isSignedInUser(authorization: string | null, nowS: number): bool
   }
 }
 
-// ---------------------------------------------------------------- handler
+// ---------------------------------------------------------------- dependencies
 
 export interface Deps {
   env: (name: string) => string | undefined
   fetch: typeof fetch
   /** Milliseconds. */
   now: () => number
-  /** One line per request: status, latency, prompt length. */
+  /** One line per request, built only by logLine. */
   log: (line: string) => void
+  /** The whole upstream budget for every attempt and wait (UPSTREAM_TIMEOUT_MS). */
   timeoutMs: number
+  /** Base wait before the retry (BACKOFF_MS); jittered by BACKOFF_JITTER. */
+  backoffMs: number
+  /** No attempt starts with less of the budget left (MIN_ATTEMPT_MS). */
+  minAttemptMs: number
+  sleep: (ms: number) => Promise<void>
+  /** Uniform in [0, 1), for the jitter. */
+  random: () => number
 }
 
 const CORS = {
@@ -331,79 +392,211 @@ const CORS = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 }
 
+// ---------------------------------------------------------------- the one log line
+
+/** Fixed reason codes. Model HTTP failures are model_http_NNN (MODEL_HTTP_CODE). */
+export const REASON_CODES: readonly string[] = [
+  "ok", "method_not_allowed", "unauthorized", "body_not_json", "empty_prompt", "not_configured",
+  "model_timeout", "model_unreachable", "no_answer", "invalid_json", "no_usable_show",
+]
+const MODEL_HTTP_CODE = /^model_http_[1-5][0-9][0-9]$/
+/** Model ids look like "gemini-3.8-flash"; anything else is logged as "unrecognized". */
+const MODEL_ID = /^gemini-[a-z0-9][a-z0-9.-]{0,47}$/
+
+export interface LogFields {
+  status: number
+  latencyMs: number
+  promptLength: number
+  reason: string
+  finishReason: string | null
+  attempts: number
+  trail: string[]
+  model: string | null
+}
+
+function safeCode(code: string): string {
+  return REASON_CODES.includes(code) || MODEL_HTTP_CODE.test(code) ? code : "unknown"
+}
+
+function safeModel(model: string | null): string | null {
+  return model === null ? null : MODEL_ID.test(model) ? model : "unrecognized"
+}
+
+/**
+ * The only way a log line is built. Each string field passes an allowlist
+ * (reason codes, Gemini finishReason names, model id shape), numbers are
+ * integers, and as a last guard a line that still contains any of `secrets`
+ * (the key, the prompt as sent and as cleaned, the Authorization header) is
+ * replaced by {status, reason: "log_redacted"}.
+ */
+export function logLine(f: LogFields, secrets: Array<string | null | undefined>): string {
+  const int = (n: number) => (Number.isFinite(n) ? Math.round(n) : -1)
+  const line = JSON.stringify({
+    status: int(f.status),
+    latencyMs: int(f.latencyMs),
+    promptLength: int(f.promptLength),
+    reason: safeCode(f.reason),
+    finishReason: f.finishReason === null ? null : FINISH_REASONS.includes(f.finishReason) ? f.finishReason : "UNRECOGNIZED",
+    attempts: int(f.attempts),
+    trail: f.trail.slice(0, 3).map(safeCode),
+    model: safeModel(f.model),
+  })
+  for (const s of secrets) {
+    if (typeof s === "string" && s.length >= 6 && line.includes(s)) {
+      return JSON.stringify({status: int(f.status), reason: "log_redacted"})
+    }
+  }
+  return line
+}
+
+// ---------------------------------------------------------------- upstream attempts
+
+interface Attempt {
+  /** "ok" or a failure reason code. */
+  code: string
+  finishReason: string | null
+  spec?: ShowSpec
+}
+
+/** One generateContent call, aborted after timeoutMs. Never throws. */
+async function callModel(
+  deps: Deps, key: string, model: string, thinkingLevel: string, prompt: string, droneCount: number, timeoutMs: number,
+): Promise<Attempt> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), Math.max(0, timeoutMs))
+  try {
+    let upstream: Response
+    try {
+      upstream = await deps.fetch(`${GEMINI_URL}/${encodeURIComponent(model)}:generateContent`, {
+        method: "POST",
+        headers: {"Content-Type": "application/json", "x-goog-api-key": key},
+        body: JSON.stringify(buildGeminiRequest(prompt, droneCount, thinkingLevel)),
+        signal: controller.signal,
+      })
+    } catch (_e) {
+      return {code: controller.signal.aborted ? "model_timeout" : "model_unreachable", finishReason: null}
+    }
+    let body: unknown = null
+    try {
+      body = await upstream.json()
+    } catch (_e) {
+      if (controller.signal.aborted) {
+        return {code: "model_timeout", finishReason: null}
+      }
+    }
+    if (!upstream.ok) {
+      return {code: `model_http_${upstream.status}`, finishReason: null}
+    }
+    const finishReason = readFinishReason(body)
+    const text = readGeminiText(body)
+    if (text === null) {
+      return {code: "no_answer", finishReason}
+    }
+    let raw: unknown
+    try {
+      raw = JSON.parse(text)
+    } catch (_e) {
+      return {code: "invalid_json", finishReason}
+    }
+    const {spec} = sanitizeSpec(raw, droneCount)
+    if (spec.scenes.length === 0) {
+      return {code: "no_usable_show", finishReason}
+    }
+    return {code: "ok", finishReason, spec}
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+function retryable(a: Attempt): boolean {
+  return RETRY_STATUSES.some((s) => a.code === `model_http_${s}`)
+}
+
+/** The client-facing answer for a failed attempt. Short fixed strings only. */
+function failureReply(code: string): {status: number; error: string} {
+  if (code === "model_timeout") return {status: 504, error: "model timed out"}
+  if (code === "model_unreachable") return {status: 502, error: "model unreachable"}
+  if (code.startsWith("model_http_")) return {status: 502, error: `model error ${code.slice("model_http_".length)}`}
+  return {status: 502, error: "model returned no usable show"}
+}
+
+// ---------------------------------------------------------------- handler
+
 export async function handle(req: Request, deps: Deps): Promise<Response> {
   const t0 = deps.now()
   let promptLength = -1
-  const reply = (status: number, body: Record<string, unknown>): Response => {
-    deps.log(JSON.stringify({status, latencyMs: Math.round(deps.now() - t0), promptLength}))
+  let rawPrompt: string | null = null
+  let prompt: string | null = null
+  let key: string | undefined
+  let finishReason: string | null = null
+  let model: string | null = null
+  const trail: string[] = []
+  const reply = (status: number, reason: string, body: Record<string, unknown>): Response => {
+    deps.log(logLine(
+      {status, latencyMs: deps.now() - t0, promptLength, reason, finishReason, attempts: trail.length, trail, model},
+      [key, rawPrompt, prompt, req.headers.get("Authorization")],
+    ))
     return new Response(JSON.stringify(body), {status, headers: {...CORS, "Content-Type": "application/json"}})
   }
   if (req.method === "OPTIONS") {
     return new Response("ok", {headers: CORS})
   }
   if (req.method !== "POST") {
-    return reply(405, {error: "use POST"})
+    return reply(405, "method_not_allowed", {error: "use POST"})
   }
   if (!isSignedInUser(req.headers.get("Authorization"), Math.floor(Date.now() / 1000))) {
-    return reply(401, {error: "sign in required"})
+    return reply(401, "unauthorized", {error: "sign in required"})
   }
   let input: Record<string, unknown>
   try {
     const parsed = await req.json()
     input = isRecord(parsed) ? parsed : {}
   } catch (_e) {
-    return reply(400, {error: "body must be JSON"})
+    return reply(400, "body_not_json", {error: "body must be JSON"})
   }
-  const prompt = cleanPrompt(input.prompt)
+  rawPrompt = typeof input.prompt === "string" ? input.prompt : null
+  prompt = cleanPrompt(input.prompt)
   promptLength = prompt.length
   if (prompt.length === 0) {
-    return reply(400, {error: "prompt is empty"})
+    return reply(400, "empty_prompt", {error: "prompt is empty"})
   }
   const droneCount = clampDroneCount(input.droneCount)
-  const key = deps.env("GEMINI_API_KEY")
+  key = deps.env("GEMINI_API_KEY")
   if (!key) {
-    return reply(500, {error: "function is not configured"})
+    return reply(500, "not_configured", {error: "function is not configured"})
   }
-  const model = deps.env("GEMINI_MODEL") || DEFAULT_MODEL
+  const primary = deps.env("GEMINI_MODEL") || DEFAULT_MODEL
   const thinkingLevel = deps.env("GEMINI_THINKING_LEVEL") || DEFAULT_THINKING_LEVEL
+  const fallbackSetting = deps.env("GEMINI_FALLBACK_MODEL") || FALLBACK_MODEL
+  const fallback = fallbackSetting === "off" || fallbackSetting === primary ? null : fallbackSetting
 
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), deps.timeoutMs)
-  let upstream: Response
-  try {
-    upstream = await deps.fetch(`${GEMINI_URL}/${encodeURIComponent(model)}:generateContent`, {
-      method: "POST",
-      headers: {"Content-Type": "application/json", "x-goog-api-key": key},
-      body: JSON.stringify(buildGeminiRequest(prompt, droneCount, thinkingLevel)),
-      signal: controller.signal,
-    })
-  } catch (_e) {
-    clearTimeout(timer)
-    return controller.signal.aborted ? reply(504, {error: "model timed out"}) : reply(502, {error: "model unreachable"})
+  const deadline = t0 + deps.timeoutMs
+  const left = () => deadline - deps.now()
+  const attempt = async (m: string, thinking: string): Promise<Attempt> => {
+    model = m
+    const a = await callModel(deps, key as string, m, thinking, prompt as string, droneCount, left())
+    trail.push(a.code)
+    finishReason = a.finishReason
+    return a
   }
-  let body: unknown
-  try {
-    body = await upstream.json()
-  } catch (_e) {
-    body = null
-  } finally {
-    clearTimeout(timer)
+
+  let result = await attempt(primary, thinkingLevel)
+  if (retryable(result)) {
+    const wait = Math.round(deps.backoffMs * (1 - BACKOFF_JITTER + 2 * BACKOFF_JITTER * deps.random()))
+    if (left() - wait >= deps.minAttemptMs) {
+      await deps.sleep(wait)
+      result = await attempt(primary, thinkingLevel)
+    }
   }
-  if (!upstream.ok) {
-    return reply(502, {error: `model error ${upstream.status}`})
+  if (retryable(result) && fallback !== null && left() >= deps.minAttemptMs) {
+    result = await attempt(fallback, "off")
   }
-  const text = readGeminiText(body)
-  let raw: unknown = null
-  try {
-    raw = text === null ? null : JSON.parse(text)
-  } catch (_e) {
-    raw = null
+
+  if (result.code !== "ok" || !result.spec) {
+    const f = failureReply(result.code)
+    return reply(f.status, result.code, {error: f.error})
   }
-  const {spec} = sanitizeSpec(raw, droneCount)
-  if (spec.scenes.length === 0) {
-    return reply(502, {error: "model returned no usable show"})
-  }
-  return reply(200, {spec, source: "ai", model, latencyMs: Math.round(deps.now() - t0)})
+  return reply(200, "ok", {spec: result.spec, source: "ai", model, latencyMs: Math.round(deps.now() - t0)})
 }
 
 // Deno entry point. Guarded so Node tests can import this file.
@@ -416,6 +609,10 @@ if (deno) {
       now: () => performance.now(),
       log: (line) => console.log(line),
       timeoutMs: UPSTREAM_TIMEOUT_MS,
+      backoffMs: BACKOFF_MS,
+      minAttemptMs: MIN_ATTEMPT_MS,
+      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      random: () => Math.random(),
     }),
   )
 }
