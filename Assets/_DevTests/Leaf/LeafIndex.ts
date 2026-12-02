@@ -4,6 +4,7 @@
 import {scenariosIndex} from "Leaf.lspkg/Scenarios/decorator/ScenarioIndexDecorator"
 import {ScenarioMetadata} from "Leaf.lspkg/Scenarios/scenario/ScenarioMetadata"
 import {AiFallbackScenario} from "./AiFallbackScenario"
+import {AiLiveScenario} from "./AiLiveScenario"
 import {CelebrationConflictRespaceScenario} from "./CelebrationConflictRespaceScenario"
 import {ConsoleButtonsScenario} from "./ConsoleButtonsScenario"
 import {CrossfireSlowdownScenario} from "./CrossfireSlowdownScenario"
@@ -24,5 +25,13 @@ export class LeafIndex extends BaseScriptComponent {
     {id: "celebration-conflict-respace", typename: CelebrationConflictRespaceScenario.getTypeName()},
     {id: "crossfire-slowdown", typename: CrossfireSlowdownScenario.getTypeName()},
     {id: "ai-fallback", typename: AiFallbackScenario.getTypeName()},
+    {
+      id: "ai-live",
+      typename: AiLiveScenario.getTypeName(),
+      parameters: {
+        prompt: {default: "1", type: "enum", options: ["1", "2", "3"]},
+        mode: {default: "live", type: "enum", options: ["live", "fail"]},
+      },
+    },
   ]
 }

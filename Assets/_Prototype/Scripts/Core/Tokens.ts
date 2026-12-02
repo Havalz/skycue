@@ -176,8 +176,11 @@ export const Copy = {
   outOfBounds: (valueM: number): string => `${formatNumber(valueM)} m out · flight envelope`,
   /** The same card after the fix (in `safe`), with the result and its cost. No button. */
   fixedHeadline: "Fixed",
+  /** The "lit" part appears only when Respace turned drones off (P4 review). */
   respaced: (closestPassM: number, lit: number, litBefore: number): string =>
-    `Closest ${closestText(closestPassM)} · ${lit} of ${litBefore} lit`,
+    lit < litBefore
+      ? `Closest ${closestText(closestPassM)} · ${lit} of ${litBefore} lit`
+      : `Closest ${closestText(closestPassM)}`,
   slowedDown: (peakMps: number, addedS: number): string => `Peak ${formatNumber(peakMps)} m/s · show +${formatNumber(addedS)} s`,
   /** Splits card copy at its separators into display lines. */
   cardLines: (text: string): string[] => text.split(" · "),

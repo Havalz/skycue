@@ -67,7 +67,11 @@ The function never logs the prompt text, tokens or keys.
 
 ## If the live test falls back
 
-The Lens log shows why, for example `[Choreograph] failed in 812 ms: FunctionsHttpError 502: … (model error 400)`. The text in brackets is the function's own short error.
+The Lens log shows why, for example `[Choreograph] failed in 812 ms: FunctionsHttpError 401: … (sign in required)`. The text in round brackets is the function's own short error.
+
+**Measured on 2026-12-02:** Snap Cloud replaces the body of a **502 or 504** answer with its own page, so for those two statuses the Lens sees only `[body: error code: 502]` or `[body: error code: 504]`, never the function's reason. 4xx bodies arrive unchanged (the forced failure shows `{"code":"NOT_FOUND",…}`). For a 502, the function's own reason (one of `model error N`, `model returned no usable show`, `model unreachable`) is currently not visible anywhere: the function's log line carries only status, latency and prompt length. A 504 about 15 s after the call is the function's own `model timed out`.
+
+Also measured: a signed-in Snapchat user's token passes the platform's "Verify JWT with legacy secret" check (the calls reached the function and got its 502/504), so verification can stay on.
 
 | Lens log says | Meaning | What to do |
 |---|---|---|

@@ -17,7 +17,7 @@
 // Owned by ConsoleUI, which provides the status row and the input pause.
 
 import {Copy, type TokenColorName} from "../Core/Tokens"
-import {type ChoreographClient} from "./ChoreographClient"
+import {type ChoreographClient, type ChoreographResult} from "./ChoreographClient"
 import {type PromptCard} from "./PromptCard"
 import {type ShowPlayer, type StagedResult} from "./ShowPlayer"
 
@@ -47,12 +47,25 @@ export interface ComposeHooks {
 
 export type ComposeOutcome = "" | "composing" | "ai" | "fallback"
 
+/** What the latest press did, for tests and the live G5 report. */
+export interface ComposeRun {
+  /** 1-based sample prompt number. */
+  prompt: number
+  /** Press to the AI show (or Opening) playing, seconds; -1 while composing. */
+  pressToPlayingS: number
+  /** The client's answer (null until the call settles). */
+  result: ChoreographResult | null
+  /** The staged compile of the AI show (null on a failed call). */
+  staged: StagedResult | null
+}
+
 export class ComposeFlow {
   private index = -1
   private busy = false
   private outcome: ComposeOutcome = ""
   private reason = ""
   private pressedAt = 0
+  private run: ComposeRun | null = null
 
   constructor(
     private readonly player: ShowPlayer,
@@ -76,6 +89,11 @@ export class ComposeFlow {
     return this.outcome
   }
 
+  /** The latest press: prompt, answer, compile and timing (tests read this). */
+  get lastRun(): ComposeRun | null {
+    return this.run
+  }
+
   /** Why the latest press fell back, or "" (tests read this). */
   get lastFailure(): string {
     return this.reason
@@ -91,6 +109,7 @@ export class ComposeFlow {
     this.outcome = "composing"
     this.reason = ""
     this.pressedAt = getTime()
+    this.run = {prompt: this.index + 1, pressToPlayingS: -1, result: null, staged: null}
     this.player.pause()
     this.hooks.began()
     this.hooks.setBusy(true)
@@ -100,6 +119,9 @@ export class ComposeFlow {
     this.client
       .compose(prompt, this.droneCount)
       .then((r) => {
+        if (this.run) {
+          this.run.result = r
+        }
         if (r.ok && r.spec) {
           this.player.compileStaged("ai", r.spec, {}, true, (staged) => this.compiled(staged))
         } else {
@@ -110,11 +132,17 @@ export class ComposeFlow {
   }
 
   private compiled(staged: StagedResult): void {
+    if (this.run) {
+      this.run.staged = staged
+    }
     if (!staged.ok || !staged.report) {
       this.fallback(`compile failed: ${staged.error}`)
       return
     }
     const seconds = getTime() - this.pressedAt
+    if (this.run) {
+      this.run.pressToPlayingS = seconds
+    }
     this.done("ai")
     this.hooks.flashStatus(Copy.aiSuccess(seconds), "cue", false)
     if (staged.report.issues.length === 0) {
@@ -132,6 +160,9 @@ export class ComposeFlow {
     this.done("fallback")
     // Opening loads, plays, and flashes its own safety verdict (ConsoleUI.onLoad).
     this.player.load("opening", true)
+    if (this.run) {
+      this.run.pressToPlayingS = getTime() - this.pressedAt
+    }
     const [headline, detail] = Copy.cardLines(Copy.aiFallback)
     this.card.showMessage(headline, detail, "warn")
     this.card.hideAfter(RESULT_HOLD_S)

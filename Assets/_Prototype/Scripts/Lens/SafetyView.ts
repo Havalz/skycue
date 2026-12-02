@@ -217,7 +217,10 @@ export class SafetyView extends BaseScriptComponent {
     card.getTransform().setLocalPosition(new vec3(x, (CONSOLE_ZONE.heightCm - CARD.heightCm) / 2, 0))
     const eye = this.eyeWorld()
     this.cardDistanceCm = eye.distance(card.getTransform().getWorldPosition())
-    this.logFit(card)
+    // The console host is placed after this card is built; measure the fit on the next frame.
+    const fit = this.createEvent("DelayedCallbackEvent")
+    fit.bind(() => this.logFit(card))
+    fit.reset(0)
 
     fixedFrame(panel, CARD_INNER_W, CARD_INNER_H, CARD.marginCm, (on) => this.console.noteHover(on), () => {
       this.cardReady = true

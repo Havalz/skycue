@@ -81,6 +81,13 @@ export const CONSOLE_ZONE = {
   frontCm: 4,
   /** Depth of the top edge below the venue plane. */
   dropCm: 3,
+  /**
+   * Horizontal shift of the console (and the cards docked at its right edge),
+   * negative = left. The 16 cm prompt card cannot get narrower (prompt 1 needs
+   * 14 cm of inner width for 5 label-size lines), so the group moves left to
+   * keep its right edge at least 1 deg inside the view at -20 deg gaze (P4 review).
+   */
+  shiftXCm: -2,
   /** Frame margin = the spec's 1 cm padding around the content. */
   marginCm: Layout.paddingCm,
 } as const
@@ -447,7 +454,7 @@ export class ConsoleUI extends BaseScriptComponent {
 
   /** Console zone from spec section 4: top edge in front of the near edge, below the plane, facing the eye. */
   private place(host: SceneObject): void {
-    const top = new vec3(0, -CONSOLE_ZONE.dropCm, toCm(Venue.depthM / 2) + CONSOLE_ZONE.frontCm)
+    const top = new vec3(CONSOLE_ZONE.shiftXCm, -CONSOLE_ZONE.dropCm, toCm(Venue.depthM / 2) + CONSOLE_ZONE.frontCm)
     const eye = new vec3(START_VIEWPOINT_LOCAL.x, START_VIEWPOINT_LOCAL.y, START_VIEWPOINT_LOCAL.z)
     const tilt = Math.atan2(eye.y - top.y, eye.z - top.z)
     const down = new vec3(0, -Math.cos(tilt), Math.sin(tilt))

@@ -327,3 +327,45 @@ One entry per session, newest last. Format: date, goal, agents and skills, what 
 **Next step.** Haval deploys and sets the secrets per `docs/prototype/P4_DEPLOY.md`, then tells Claude. Claude runs the live test with the three prompts and reports G5.
 
 **Learned.** The Lens runtime has no `AbortController`, so `functions.invoke` with a `timeout` fails before the request leaves the device. The first fallback test passed for that wrong reason, so a fallback test must assert why the call failed, not only that it fell back.
+
+## 2026-12-02 · P4 part 2: card margin, Fixed copy, G5 live test (gate G5 live half failed)
+
+**Goal.** Give the prompt card at least 1° of margin inside the view, drop "lit" from the Respace Fixed copy when no drones were turned off (re-bake, drift test), then run the G5 live test in Preview 1 with the three sample prompts and the forced failure. Haval deployed `choreograph` with "Verify JWT with legacy secret" on and set `GEMINI_API_KEY` and `GEMINI_MODEL=gemini-3.8-flash`.
+
+**Agents and skills.** specs-leaf-write-scenarios and specs-leaf-run-in-preview (patterns from earlier sessions), LEAF MCP tools. No agents. Supabase connector checked (it only sees an unrelated project, not Snap Cloud `skycue`).
+
+**What changed.**
+- `Core/Tokens.ts`: `Copy.respaced` shows "· N of M lit" only when Respace turned drones off ("Closest 1.6 m" otherwise). New core test. `PresetsBaked.ts` re-baked (hash 1201e94b…, 113.3 KB, data unchanged apart from the hash).
+- `Lens/ConsoleUI.ts`: `CONSOLE_ZONE.shiftXCm = -2`. The console and both docked cards move 2 cm left. The card could not get narrower: at the 0.68° label size prompt 1 needs 14 cm of inner width to fit 5 lines in the 8.5 cm inner height (12.25 cm gives 7 lines), measured with the font's advance widths.
+- `Lens/SafetyView.ts`: its fit log now runs one frame later, after the console is placed (it was reading the authored pose).
+- `Lens/ChoreographClient.ts`: on an HTTP error it reads the body as text; it shows the function's `{error}` if present, otherwise a one-line excerpt (at most 160 characters).
+- `Lens/ComposeFlow.ts`: read-only `lastRun` (prompt, client result, staged compile, press-to-playing) for tests.
+- New dev scenario `_DevTests/Leaf/AiLiveScenario.ts` (`ai-live`, parameters `prompt` 1 to 3 and `mode` live/fail), registered in `LeafIndex`.
+- `docs/prototype/P4_DEPLOY.md`: measured notes (502/504 bodies replaced by the platform; the legacy JWT check accepts the Snap Cloud user token).
+- Scene: `LEAF Plugin Bridge` disabled again (the LEAF panel had re-enabled it). Preview 1 camera reset, pitch −12°. Saved.
+
+**How it was verified.**
+- `npx tsx tools/core-tests.ts`: before re-baking the drift test failed as expected (2 failures: stale hash, rebake mismatch); after re-baking 368 passed, 0 failed. `tools/edge-tests.ts`: 54 passed, 0 failed.
+- Fit at −20° gaze (Preview 1 log): prompt card right corners 14.7° / 14.8° (were 15.8° / 16.0°), 1.2° inside the logged 16.0° half-view (1.35° inside the measured 16.15°). Safety card 12.7° / 12.8°.
+- G5 live, `ai-live` in Preview 1, each run a real signed-in call (sign-in attempt 1 every time, 1.5 to 3.0 s):
+
+  | Run | Result | Press to playing | Call after sign-in | Lens sees |
+  |---|---|---|---|---|
+  | Prompt 1 (3 runs) | fallback, Opening | 7.45 / 5.46 / 4.79 s | 4.4 / 3.9 / 3.1 s | 502, body `error code: 502` |
+  | Prompt 2 | fallback, Opening | 4.99 s | 3.1 s | 502, body `error code: 502` |
+  | Prompt 3 | fallback, Opening | 16.95 s | 15.4 s | 504, body `error code: 504` (the function's 15 s Gemini timeout) |
+  | Forced failure (DEV flag) | fallback, Opening, PASSED | 2.00 s | 0.25 s | 404 `{"code":"NOT_FOUND",…}` |
+
+  No AI show was produced, so there is no spec, validation or safety verdict to report for any prompt. Screenshots: `docs/prototype/p4-live-prompt1.png`, `p4-live-prompt2.png`, `p4-live-prompt3.png`, `p4-live-forced-failure.png` (each with LEAF's result banner at the top).
+- Regression LEAF in Preview 1 after the changes: 8/8 passed (opening-plays, scrub-pauses, console-buttons, console-reach-ik, system-events, celebration-conflict-respace with "69 of 300 lit" unchanged, crossfire-slowdown, ai-fallback).
+- Logger on the final refresh: 0 errors; warnings only UIKit's deprecated `capitilizationOverride` (2 lines) and the engine depth-format notice. `start()` blocked 5.3 ms.
+
+**Open issues.**
+- G5 live half fails: every live call ended in 502 (prompts 1 and 2) or 504 (prompt 3). The function runs and passes the JWT check, but its 502 reason is invisible: the platform replaces 5xx bodies, and the function logs only status, latency and prompt length. Prompt 3 timing out at 15 s suggests Gemini accepts the request (a bad key, model name or field would fail fast for every prompt), but this is an inference.
+- `_DevTest FitCheck` still models a centered console (no 2 cm shift).
+- `ai-live` leaves LEAF's result banner in screenshots even with `__leaf__diagnostic_report_duration_ms` 0.
+- The 401 contingency did not occur; the function was not changed.
+
+**Next step.** Haval picks how to get the 502 reason (options in the session report), then the live test is run again.
+
+**Learned.** Snap Cloud passes 4xx bodies through but replaces 502 and 504 bodies with its own "error code" page, so an Edge Function that reports upstream failures as 5xx needs another channel (log line or header) to say why.

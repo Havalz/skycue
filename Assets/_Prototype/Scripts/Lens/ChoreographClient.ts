@@ -110,14 +110,23 @@ export class ChoreographClient {
     if (error) {
       // The function's own {error} body is short and safe ("model error 400",
       // "sign in required"); read it so a failed call says why.
-      const context = (error as {context?: {status?: number; json?: () => Promise<unknown>}}).context
+      // A body that is not the function's JSON (a platform or runtime error)
+      // is logged as a short one-line excerpt: it never carries the prompt,
+      // a token or a key.
+      const context = (error as {context?: {status?: number; text?: () => Promise<string>}}).context
       const status = context?.status
       let detail = ""
       try {
-        const body = context && typeof context.json === "function" ? ((await context.json()) as {error?: unknown}) : null
-        detail = body && typeof body.error === "string" ? ` (${body.error})` : ""
-      } catch (_e) {
-        detail = ""
+        const text = context && typeof context.text === "function" ? await context.text() : ""
+        const body = safeParse(text) as {error?: unknown} | null
+        detail =
+          body && typeof body.error === "string"
+            ? ` (${body.error})`
+            : text
+              ? ` [body: ${text.replace(/\s+/g, " ").slice(0, 160)}]`
+              : " [empty body]"
+      } catch (e) {
+        detail = ` [body unreadable: ${errorText(e)}]`
       }
       return failure(`${error.name}${status !== undefined ? ` ${status}` : ""}: ${error.message}${detail}`)
     }
