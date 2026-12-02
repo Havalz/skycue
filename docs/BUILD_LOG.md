@@ -404,3 +404,40 @@ One entry per session, newest last. Format: date, goal, agents and skills, what 
 **Next step.** Haval redeploys per `docs/prototype/P4_DEPLOY.md` ("Redeploy after a code change"), then Claude runs the live test with the three prompts and reads the log `reason` and `trail` for each call.
 
 **Learned.** Model ids are not interchangeable even within one family: the default and fallback models accept disjoint sets of thinking levels, so a fallback has to carry its own request settings.
+
+## 2026-12-03 · P4 live test 2 (gate G5, live half)
+
+**Goal.** After Haval redeployed `choreograph` with the retry and fallback change (`GEMINI_FALLBACK_MODEL` unset, so `gemini-3.5-flash-lite`), run the G5 live test while saving quota: prompt 1 once, then prompts 2 and 3 once each only if prompt 1 succeeds. Never repeat a failed prompt. No code changes.
+
+**Agents and skills.** LEAF MCP tools (`ai-live` scenario from live test 1), lens-js-debugger (tried for the in-air screenshot, not usable, see open issues). No agents. The Supabase connector still sees only an unrelated project, not Snap Cloud `skycue`.
+
+**What changed.**
+- Screenshots: `docs/prototype/p4-live2-prompt1.png`, `p4-live2-prompt2.png`, `p4-live2-prompt3.png`, and `p4-live2-ai-show-in-air.png` (a crop of the prompt 1 frame).
+- `LEAF Plugin Bridge` was enabled for the runs, then disabled again. Preview 1 camera reset, pitch −12°. Saved. No scripts, assets or scene content changed.
+
+**How it was verified.** `ai-live` in Preview 1, one real signed-in call per run (Snapchat sign-in attempt 1 each time, 2.4, 1.5 and 1.5 s, included in the times below).
+
+| Run | Result | Press to playing | Client round trip / server `latencyMs` | Model that answered | Lens validator changes | Safety |
+|---|---|---|---|---|---|---|
+| Prompt 1 | AI show "Calm Wedding Opening": ring gold 30 m, heart rose 40 m, "LOVE" warm 50 m; 75 s | 10.92 s | 9,960 / 6,685 ms | `gemini-3.5-flash-lite` | 0 | 2 speed issues: 6.58 m/s at 32.00 s, 5.17 m/s at 43.50 s (Slow down prepared for both) |
+| Prompt 2 | Fallback, Opening; LEAF FAILED as designed (`expected ai`) | 17.10 s | 17,097 ms, `504`, body `error code: 504` | none | n/a | n/a |
+| Prompt 3 | AI show "New Year 2027": "3", "2", "1" gold 30 m, starburst white 60 m, "2027" sky 50 m; 80 s | 14.91 s | 8,852 / 6,831 ms | `gemini-3.5-flash-lite` | 0 | 6 issues: speed 6.18, 22.94, 10.86 m/s (Slow down prepared); density 1.42, 1.48, 1.48 m at 36.08, 50.40, 65.56 s (no fix prepared) |
+
+- Staged compile: prompt 1 took 17 frames, longest 113.6 ms (assignment 1), compute 683 ms. Prompt 3 took 26 frames, longest **1,614.6 ms** (assignment 4), compute 4,991 ms, wall 6,049 ms. No compile-log clamps either time.
+- Both AI shows played and paused at their first issue with the card open ("Too fast / 6.6 m/s / max 5 m/s", "Too fast / 6.2 m/s / max 5 m/s").
+- The function log lines (reason, trail, attempts, finishReason) were not read: the Snap Cloud logs are only in the dashboard.
+- Logger since the first run: 0 engine `E` lines. The only error-level lines are LEAF's two `FAILED` lines for prompt 2. Warnings come from packages or the engine only: depth-format fallback, SceneMaterialBatcher, UIKit `capitilizationOverride`.
+- Saved: 0 AiPreviewAgent objects, every `_DevTest` and `LEAF Plugin Bridge` disabled, and `Scene.scene` unchanged on disk.
+
+**Open issues.**
+- Both AI shows came from the fallback model. By the function's code that means `gemini-3.8-flash` answered 503 or 429 first, but the trail is unconfirmed until Haval reads the three log lines.
+- The prompt 2 504, 15.6 s after sign-in, looks like the 15 s budget ran out (`model_timeout`?). This is an inference; the log line will say.
+- Prompt 3 has three density issues with no fix. The spec only defines Respace for holds, so a density issue during a transition has no fix. What the card shows when playback reaches one is not checked.
+- One 1.6 s frame during Composing (prompt 3, assignment stage 4). On a device this is a visible freeze.
+- The AI picks transitions that break the 5 m/s limit (up to 22.9 m/s), so every AI show so far opens with issues.
+- `p4-live2-ai-show-in-air.png` is a crop, not a separate capture: it still shows the conflict ring and the leader line. A clean shot needs a seek without a Lens reset. The JS debugger needs the `websockets` pip package, which was not installed.
+- Quota: this session used up to 9 Gemini requests, at most 6 of them on `gemini-3.8-flash`.
+
+**Next step.** Haval pastes the three `choreograph` log lines and decides on the density-in-transition, 1.6 s frame and AI speed-awareness issues. Then P5.
+
+**Learned.** The fallback model, not the primary, delivered every live AI show, so the fallback made G5 pass and not just a backup. The AI shows also have more issues than the presets, which exercises the safety layer.
