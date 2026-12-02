@@ -30,10 +30,13 @@
   PackagePolicy: CanBeUnpacked
   ScriptInputsHidden:
     audio: false
+    devForceAiFailure: false
     font: false
+    iconMaterial: false
     iconPause: false
     iconPlay: false
     iconRestart: false
+    iconSparkle: false
     player: false
   ScriptTypesHidden:
     {}
@@ -50,6 +53,9 @@
       iconPlay: !<reference.Texture> 00000000-0000-0000-0000-000000000000
       iconPause: !<reference.Texture> 00000000-0000-0000-0000-000000000000
       iconRestart: !<reference.Texture> 00000000-0000-0000-0000-000000000000
+      iconSparkle: !<reference.VectorComposite> 00000000-0000-0000-0000-000000000000
+      iconMaterial: !<reference.Material> 00000000-0000-0000-0000-000000000000
+      devForceAiFailure: false
   ScriptTypes:
     -
       {}
@@ -60,3 +66,6 @@
     - '// @input Asset.Texture iconPlay {"hint":"Icons.lspkg play"}'
     - '// @input Asset.Texture iconPause {"hint":"Icons.lspkg pause"}'
     - '// @input Asset.Texture iconRestart {"hint":"Icons.lspkg reset, used as restart"}'
+    - '// @input Asset.VectorComposite iconSparkle {"hint":"Assets/_Prototype/Icons/icon_sparkle.svg, the AI glyph on Compose"}'
+    - '// @input Asset.Material iconMaterial {"hint":"Assets/_Prototype/Materials/IconTint.mat, cloned to tint the sparkle"}'
+    - // @input bool devForceAiFailure

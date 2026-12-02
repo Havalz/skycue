@@ -18,6 +18,7 @@ export const CONTROL = {
   scrub: "Scrub",
   opening: "ChipOpening",
   celebration: "ChipCelebration",
+  compose: "Compose",
   fix: "CardFix",
 } as const
 
@@ -62,6 +63,17 @@ export async function ready(): Promise<ConsoleRig> {
     await sleep(100)
   }
   throw new Error("ShowPlayer never loaded a show")
+}
+
+/** Waits until a staged compile (dev show or AI show) has finished, one stage per frame. */
+export async function prepared(r: ConsoleRig, timeoutMs: number = 8000): Promise<void> {
+  for (let waited = 0; waited < timeoutMs; waited += 50) {
+    if (!r.player.isPreparing) {
+      return
+    }
+    await sleep(50)
+  }
+  throw new Error("staged compile did not finish")
 }
 
 /** Waits until a safety verdict on the status row has given way to the scene label. */

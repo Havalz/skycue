@@ -10,24 +10,34 @@
 // throttle it also draws the swarm every second frame; the clock keeps real
 // time either way.
 //
-// Safety (P3): every show is checked once after compiling. When playback
-// reaches an issue, the player pauses there and raises it (the SafetyView
-// shows the ring, leader line and card). Issues with the same cause (same
-// type and the same fix target) form one group: the card shows the worst of
-// them, and none of them stops playback again until the clock goes back.
-// The fix for the raised issue is computed one frame after it is raised, so
-// the press only swaps the show. After a fix the show plays on once the
+// Presets are baked (P3 review): start() only hydrates Core/PresetsBaked.ts,
+// which holds each preset's compiled show, safety report and prepared fixes.
+// AI shows (P4) and the dev shows compile at runtime through the staged
+// Core (compileShowSteps, checkShowSteps, prepareFixesSteps), one stage per
+// frame, so no single frame does the whole compile; the longest stage is
+// logged.
+//
+// Safety (P3): when playback reaches an issue, the player pauses there and
+// raises it (the SafetyView shows the ring, leader line and card). Issues
+// with the same cause (Safety.groupIssues) form one group: the card shows
+// the worst of them, and none of them stops playback again until the clock
+// goes back. The fix for a group is prepared ahead of time (baked, or during
+// the staged compile), so the press only swaps the show; a fix that was not
+// prepared (a second issue in an already fixed show) is computed one stage
+// per frame while the card is up. After a fix the show plays on once the
 // resolve ripple has finished. Loading a show restores the original, unfixed
 // version so the demo can be repeated.
 //
 // Crossfire is dev only: it loads only when `devPresets` is on (compiled on
-// first use) and never appears in the console.
+// first use, staged) and never appears in the console.
 
-import {type CompiledShow, type CompileOptions, compileShow} from "../Core/Compiler"
-import {type ShowFrame, clampTime, createShowFrame, evaluate, formatClockPair, sceneLabelAt} from "../Core/Evaluate"
-import {type FixResult, applyFix} from "../Core/Fixes"
-import {CROSSFIRE, CROSSFIRE_NAIVE_OPTIONS, CROSSFIRE_OPTIONS, PRESETS, PRESET_IDS, type PresetId} from "../Core/Presets"
-import {type SafetyIssue, type SafetyReport, checkShow} from "../Core/Safety"
+import {hydrateEntry} from "../Core/Bake"
+import {type CompiledShow, type CompileOptions, type Steps, compileShowSteps, drain} from "../Core/Compiler"
+import {type ShowFrame, clampTime, createShowFrame, evaluate, formatClockPair, sceneLabelAt, segmentIndexAt} from "../Core/Evaluate"
+import {type FixResult, applyFixSteps, prepareFixesSteps} from "../Core/Fixes"
+import {CROSSFIRE, CROSSFIRE_NAIVE_OPTIONS, CROSSFIRE_OPTIONS, PRESET_IDS, type PresetId} from "../Core/Presets"
+import {BAKED_PRESETS} from "../Core/PresetsBaked"
+import {type SafetyIssue, type SafetyReport, checkShowSteps, groupIssues, issueGroupKey} from "../Core/Safety"
 import type {ShowSpec} from "../Core/ShowSpec"
 import * as Theme from "./SkycueTheme"
 import {PowerMode, SwarmRenderer} from "./SwarmRenderer"
@@ -37,7 +47,8 @@ const TAG = "[ShowPlayer]"
 
 /** Dev shows (DEV flag only): Crossfire, and Crossfire with the optimal assignment turned off. */
 export type DevShowId = "crossfire" | "crossfireNaive"
-export type ShowId = PresetId | DevShowId
+/** "ai": the show composed by the Edge Function (P4). */
+export type ShowId = PresetId | DevShowId | "ai"
 
 const DEV_SHOWS: Record<DevShowId, {spec: ShowSpec; options: CompileOptions}> = {
   crossfire: {spec: CROSSFIRE, options: CROSSFIRE_OPTIONS},
@@ -47,8 +58,40 @@ const DEV_SHOWS: Record<DevShowId, {spec: ShowSpec; options: CompileOptions}> = 
 interface LibraryEntry {
   show: CompiledShow
   report: SafetyReport
-  compileMs: number
-  checkMs: number
+  /** Prepared fixes for the original show, by issue group key. */
+  fixes: Map<string, FixResult>
+  /** Baked presets are hydrated; AI and dev shows are compiled at runtime. */
+  source: "baked" | "compiled"
+  /** Hydration, or the whole staged compile + check + fixes, ms of compute (not wall time). */
+  prepareMs: number
+}
+
+/** Result of a staged runtime compile (AI and dev shows). */
+export interface StagedResult {
+  ok: boolean
+  /** Why it failed, when it did. */
+  error: string
+  /** Frames the stages took, the longest single stage and the summed compute, ms. */
+  frames: number
+  longestStageMs: number
+  longestStage: string
+  computeMs: number
+  /** Wall time from the request to the loaded show, ms. */
+  wallMs: number
+  show: CompiledShow | null
+  report: SafetyReport | null
+}
+
+interface StagedJob {
+  id: ShowId
+  steps: Steps<{show: CompiledShow; report: SafetyReport; fixes: Map<string, FixResult>}>
+  autoplay: boolean
+  done: (result: StagedResult) => void
+  frames: number
+  longestStageMs: number
+  longestStage: string
+  computeMs: number
+  startedAt: number
 }
 
 /** A raised issue: the one that stopped playback and the worst of its group (shown on the card). */
@@ -83,17 +126,22 @@ export class ShowPlayer extends BaseScriptComponent {
 
   private raised: RaisedIssue | null = null
   private readonly acknowledged = new Set<SafetyIssue>()
+  /** Prepared fixes for the show as loaded (empty once a fix replaced it). */
+  private fixes = new Map<string, FixResult>()
   private pendingFix: FixResult | null = null
+  private pendingFixSteps: Steps<FixResult | null> | null = null
   private pendingFixMs = 0
-  private computeFixNextFrame = false
   private lastFixResult: FixResult | null = null
   private resumeAt = -1
+  private job: StagedJob | null = null
+  private startupMs = -1
 
   private readonly changeListeners: Array<() => void> = []
   private readonly startListeners: Array<() => void> = []
   private readonly issueListeners: Array<(issue: RaisedIssue | null) => void> = []
-  private readonly fixListeners: Array<(fix: FixResult) => void> = []
+  private readonly fixListeners: Array<(fix: FixResult, before: CompiledShow, raised: RaisedIssue) => void> = []
   private readonly loadListeners: Array<(report: SafetyReport) => void> = []
+  private readonly seekListeners: Array<() => void> = []
 
   onAwake(): void {
     this.createEvent("OnStartEvent").bind(() => this.start())
@@ -148,12 +196,29 @@ export class ShowPlayer extends BaseScriptComponent {
     return formatClockPair(this.t, this.duration)
   }
 
-  compileTimeMs(id: ShowId): number {
-    return this.library.get(id)?.compileMs ?? -1
+  /** ms to make a show ready: hydration for a baked preset, the staged compute for the others; -1 if not loaded yet. */
+  prepareTimeMs(id: ShowId): number {
+    return this.library.get(id)?.prepareMs ?? -1
   }
 
-  checkTimeMs(id: ShowId): number {
-    return this.library.get(id)?.checkMs ?? -1
+  /** "baked" or "compiled", or "" when the show is not in the library. */
+  sourceOf(id: ShowId): string {
+    return this.library.get(id)?.source ?? ""
+  }
+
+  /** ms that start() blocked (hydration and setup), for the startup report. */
+  get startupTimeMs(): number {
+    return this.startupMs
+  }
+
+  /** True while a staged compile is running. */
+  get isPreparing(): boolean {
+    return this.job !== null
+  }
+
+  /** Scene index of the segment at the current time (-1 for landing). */
+  get sceneIndexNow(): number {
+    return this.show ? this.show.segments[segmentIndexAt(this.show, this.t)].sceneIndex : -1
   }
 
   /** The original (unfixed) report of a show, for tests and logs. */
@@ -176,8 +241,8 @@ export class ShowPlayer extends BaseScriptComponent {
     this.issueListeners.push(cb)
   }
 
-  /** Runs right after a fix replaced the show. */
-  onFix(cb: (fix: FixResult) => void): void {
+  /** Runs right after a fix replaced the show, with the show before it and the issue it fixed. */
+  onFix(cb: (fix: FixResult, before: CompiledShow, raised: RaisedIssue) => void): void {
     this.fixListeners.push(cb)
   }
 
@@ -186,21 +251,51 @@ export class ShowPlayer extends BaseScriptComponent {
     this.loadListeners.push(cb)
   }
 
+  /** Runs when the clock jumps: a seek (scrub) or a restart. */
+  onSeek(cb: () => void): void {
+    this.seekListeners.push(cb)
+  }
+
   /** Loads a preset at t = 0 (on the pad), original and unfixed. Plays it when `autoplay` is set. */
   load(id: PresetId, autoplay: boolean): void {
     this.loadShow(id, autoplay)
   }
 
-  /** Loads a dev show. Only works when the DEV flag (devPresets) is on; compiles it on first use. */
+  /**
+   * Loads a dev show. Only works when the DEV flag (devPresets) is on. On
+   * first use it compiles through the same staged path as an AI show and
+   * loads when ready.
+   */
   loadDev(id: DevShowId, autoplay: boolean): void {
     if (!this.devPresets) {
       print(`${TAG} ERROR: dev show ${id} needs the devPresets flag`)
       return
     }
-    if (!this.library.has(id)) {
-      this.compile(id, DEV_SHOWS[id].spec, DEV_SHOWS[id].options)
+    if (this.library.has(id)) {
+      this.loadShow(id, autoplay)
+      return
     }
-    this.loadShow(id, autoplay)
+    this.compileStaged(id, DEV_SHOWS[id].spec, DEV_SHOWS[id].options, autoplay, () => {})
+  }
+
+  /**
+   * Compiles a show at runtime, one stage per frame (compile, check, prepare
+   * fixes), then loads it. Used for AI shows. The loaded show keeps playing
+   * until the new one is ready. `done` runs once, with ok false if anything
+   * threw (the caller falls back to Opening).
+   */
+  compileStaged(id: ShowId, spec: unknown, options: CompileOptions, autoplay: boolean, done: (result: StagedResult) => void): void {
+    if (this.job) {
+      print(`${TAG} staged compile of ${this.job.id} replaced by ${id}`)
+      this.finishJob(this.job, null, "replaced by a newer request")
+    }
+    const steps = (function* (): Steps<{show: CompiledShow; report: SafetyReport; fixes: Map<string, FixResult>}> {
+      const show = yield* compileShowSteps(spec, options)
+      const report = yield* checkShowSteps(show)
+      const prepared = yield* prepareFixesSteps(show, report)
+      return {show, report, fixes: new Map(prepared.map((p) => [p.key, p.fix]))}
+    })()
+    this.job = {id, steps, autoplay, done, frames: 0, longestStageMs: 0, longestStage: "", computeMs: 0, startedAt: getRealTimeNanos()}
   }
 
   play(): void {
@@ -245,6 +340,7 @@ export class ShowPlayer extends BaseScriptComponent {
     this.resumeAt = -1
     this.playing = true
     this.pausedBySystem = false
+    this.seeked()
     this.started()
     this.changed()
   }
@@ -255,6 +351,7 @@ export class ShowPlayer extends BaseScriptComponent {
       return
     }
     this.rewind(clampTime(this.show, t))
+    this.seeked()
     this.changed()
   }
 
@@ -270,15 +367,16 @@ export class ShowPlayer extends BaseScriptComponent {
       return null
     }
     let fix = this.pendingFix
-    let ms = this.pendingFixMs
-    if (!fix) {
+    if (!fix && this.pendingFixSteps) {
+      // Pressed before the staged fix finished: finish it now.
       const t0 = getRealTimeNanos()
-      fix = applyFix(this.show, this.report, raised.shown)
-      ms = (getRealTimeNanos() - t0) / 1e6
+      fix = drain(this.pendingFixSteps)
+      this.pendingFixMs += (getRealTimeNanos() - t0) / 1e6
     }
     if (!fix) {
       return null
     }
+    const before = this.show
     const seg = fix.show.segments[raised.trigger.segmentIndex]
     this.show = fix.show
     this.report = fix.report
@@ -286,15 +384,19 @@ export class ShowPlayer extends BaseScriptComponent {
     this.t = clampTime(fix.show, seg.t0 + raised.trigger.u * (seg.t1 - seg.t0))
     this.dirty = true
     this.lastFixResult = fix
+    // Fixes were prepared for the original show only.
+    this.fixes = new Map()
+    print(
+      `${TAG} fix: ${fix.change} | ${this.pendingFixMs > 0 ? `computed in ${this.pendingFixMs.toFixed(1)} ms` : "prepared"}, ` +
+        `rechecked segments ${fix.rechecked.join(",")} | issues ${fix.report.issues.length}, ` +
+        `closest pass ${fix.report.closestPassM.toFixed(2)} m, duration ${before.duration} -> ${fix.show.duration} s`,
+    )
+    // Listeners see the fix while the issue is still raised (the card turns to Fixed), then it clears.
+    for (const cb of this.fixListeners) {
+      cb(fix, before, raised)
+    }
     this.clearRaised()
     this.acknowledged.clear()
-    print(
-      `${TAG} fix: ${fix.change} | recompile + recheck ${ms.toFixed(1)} ms, rechecked segments ${fix.rechecked.join(",")} | ` +
-        `issues ${fix.report.issues.length}, closest pass ${fix.report.closestPassM.toFixed(2)} m, duration ${fix.show.duration} s`,
-    )
-    for (const cb of this.fixListeners) {
-      cb(fix)
-    }
     // The show plays on once the green ripple has played.
     this.resumeAt = getTime() + Theme.MotionS.resolveRipple
     this.changed()
@@ -304,34 +406,97 @@ export class ShowPlayer extends BaseScriptComponent {
   // ------------------------------------------------------------ internals
 
   private start(): void {
+    const t0 = getRealTimeNanos()
     if (!this.swarm || !this.systemEvents) {
       print(`${TAG} ERROR: swarm or systemEvents input is not wired`)
       return
     }
     for (const id of PRESET_IDS) {
-      this.compile(id, PRESETS[id], {})
+      this.hydrate(id)
     }
     this.systemEvents.onPause(() => this.onSystemPause())
     this.systemEvents.onResume(() => this.onSystemResume())
     this.systemEvents.onThrottle((level) => this.onThrottle(level))
     this.load("opening", false)
+    this.startupMs = (getRealTimeNanos() - t0) / 1e6
+    print(`${TAG} startup: start() blocked ${this.startupMs.toFixed(1)} ms (baked presets, no compile)`)
   }
 
-  private compile(id: ShowId, spec: ShowSpec, options: CompileOptions): void {
+  /** Loads a baked preset into the library: parsing only, no assignment or safety work. */
+  private hydrate(id: PresetId): void {
+    const baked = BAKED_PRESETS.entries.find((e) => e.id === id)
+    if (!baked) {
+      print(`${TAG} ERROR: preset ${id} is not baked (run npx tsx tools/bake-presets.ts)`)
+      return
+    }
     const t0 = getRealTimeNanos()
-    const show = compileShow(spec, options)
-    const t1 = getRealTimeNanos()
-    const report = checkShow(show)
-    const t2 = getRealTimeNanos()
-    const entry = {show, report, compileMs: (t1 - t0) / 1e6, checkMs: (t2 - t1) / 1e6}
-    this.library.set(id, entry)
+    const h = hydrateEntry(baked)
+    const ms = (getRealTimeNanos() - t0) / 1e6
+    this.library.set(id, {show: h.show, report: h.report, fixes: new Map(h.fixes.map((f) => [f.key, f.fix])), source: "baked", prepareMs: ms})
     print(
-      `${TAG} compiled ${id}: ${entry.compileMs.toFixed(1)} ms, checked ${entry.checkMs.toFixed(1)} ms ` +
-        `(${report.samples} samples), ${show.duration} s, active ` +
-        show.scenes.map((s) => `${s.label} ${s.activeCount}`).join(", ") +
-        ` | ${describe(report)}` +
-        (show.log.length ? ` | changes: ${show.log.join("; ")}` : ""),
+      `${TAG} hydrated ${id}: ${ms.toFixed(1)} ms, ${h.show.duration} s, active ` +
+        h.show.scenes.map((s) => `${s.label} ${s.activeCount}`).join(", ") +
+        ` | ${describe(h.report)} | ${h.fixes.length} prepared fixes`,
     )
+  }
+
+  /** One stage of the staged compile per frame. */
+  private stepJob(): void {
+    const job = this.job
+    if (!job) {
+      return
+    }
+    const t0 = getRealTimeNanos()
+    let result: IteratorResult<string, {show: CompiledShow; report: SafetyReport; fixes: Map<string, FixResult>}>
+    try {
+      result = job.steps.next()
+    } catch (e) {
+      this.finishJob(job, null, `${e}`)
+      return
+    }
+    const ms = (getRealTimeNanos() - t0) / 1e6
+    job.frames++
+    job.computeMs += ms
+    if (ms > job.longestStageMs) {
+      job.longestStageMs = ms
+      // Not narrowed by `done` in this tsconfig: a stage label is a string while not done.
+      job.longestStage = result.done ? "fixes" : (result.value as string)
+    }
+    if (result.done) {
+      this.finishJob(job, result.value, "")
+    }
+  }
+
+  private finishJob(job: StagedJob, value: {show: CompiledShow; report: SafetyReport; fixes: Map<string, FixResult>} | null, error: string): void {
+    if (this.job === job) {
+      this.job = null
+    }
+    const wallMs = (getRealTimeNanos() - job.startedAt) / 1e6
+    const result: StagedResult = {
+      ok: value !== null,
+      error,
+      frames: job.frames,
+      longestStageMs: job.longestStageMs,
+      longestStage: job.longestStage,
+      computeMs: job.computeMs,
+      wallMs,
+      show: value ? value.show : null,
+      report: value ? value.report : null,
+    }
+    if (value) {
+      this.library.set(job.id, {show: value.show, report: value.report, fixes: value.fixes, source: "compiled", prepareMs: job.computeMs})
+      print(
+        `${TAG} compiled ${job.id} (staged): ${job.frames} frames, compute ${job.computeMs.toFixed(1)} ms, longest frame ` +
+          `${job.longestStageMs.toFixed(1)} ms (${job.longestStage}), wall ${wallMs.toFixed(0)} ms | ${value.show.duration} s, active ` +
+          value.show.scenes.map((s) => `${s.label} ${s.activeCount}`).join(", ") +
+          ` | ${describe(value.report)} | ${value.fixes.size} prepared fixes` +
+          (value.show.log.length ? ` | changes: ${value.show.log.join("; ")}` : ""),
+      )
+      this.loadShow(job.id, job.autoplay)
+    } else {
+      print(`${TAG} staged compile of ${job.id} failed after ${job.frames} frames: ${error}`)
+    }
+    job.done(result)
   }
 
   private loadShow(id: ShowId, autoplay: boolean): void {
@@ -343,6 +508,7 @@ export class ShowPlayer extends BaseScriptComponent {
     this.current = id
     this.show = entry.show
     this.report = entry.report
+    this.fixes = entry.fixes
     this.frame = createShowFrame(entry.show)
     this.lastFixResult = null
     this.resumeAt = -1
@@ -368,13 +534,11 @@ export class ShowPlayer extends BaseScriptComponent {
   }
 
   private update(): void {
+    this.stepJob()
     if (!this.show || !this.frame) {
       return
     }
-    if (this.computeFixNextFrame) {
-      this.computeFixNextFrame = false
-      this.precomputeFix()
-    }
+    this.stepPendingFix()
     if (this.resumeAt >= 0 && getTime() >= this.resumeAt) {
       this.resumeAt = -1
       this.play()
@@ -431,19 +595,26 @@ export class ShowPlayer extends BaseScriptComponent {
 
   private raise(trigger: SafetyIssue): void {
     const report = this.report as SafetyReport
-    const group = report.issues.filter((i) => sameCause(i, trigger))
-    let shown = group[0]
-    for (const i of group) {
-      if (trigger.type === "speed" ? i.value > shown.value : i.value < shown.value) {
-        shown = i
-      }
-    }
+    const key = issueGroupKey(trigger)
+    const g = groupIssues(report).find((x) => x.key === key)
+    const group = g ? g.issues : [trigger]
+    const shown = g ? g.worst : trigger
     for (const i of group) {
       this.acknowledged.add(i)
     }
     this.raised = {shown, trigger, group}
     this.pendingFix = null
-    this.computeFixNextFrame = shown.fix !== null
+    this.pendingFixSteps = null
+    this.pendingFixMs = 0
+    if (shown.fix !== null) {
+      const prepared = this.fixes.get(key)
+      if (prepared) {
+        this.pendingFix = prepared
+      } else if (this.show) {
+        // Not prepared (only after an earlier fix): compute it one stage per frame while the card is up.
+        this.pendingFixSteps = applyFixSteps(this.show, report, shown)
+      }
+    }
     print(
       `${TAG} issue at ${this.clock}: ${shown.type} ${shown.value.toFixed(2)} (limit ${shown.limit}) in ${shown.segmentKind} ` +
         `segment ${shown.segmentIndex}, location (${shown.location.x.toFixed(1)}, ${shown.location.y.toFixed(1)}, ` +
@@ -454,21 +625,24 @@ export class ShowPlayer extends BaseScriptComponent {
     }
   }
 
-  /** Computes the fix while the card is up, so the press only swaps the show. */
-  private precomputeFix(): void {
-    const raised = this.raised
-    if (!raised || !this.show || !this.report) {
+  /** Advances a fix that was not prepared by one stage, while the card is up. */
+  private stepPendingFix(): void {
+    if (!this.pendingFixSteps) {
       return
     }
     const t0 = getRealTimeNanos()
-    this.pendingFix = applyFix(this.show, this.report, raised.shown)
-    this.pendingFixMs = (getRealTimeNanos() - t0) / 1e6
-    print(`${TAG} fix ready in ${this.pendingFixMs.toFixed(1)} ms: ${this.pendingFix ? this.pendingFix.change : "none"}`)
+    const r = this.pendingFixSteps.next()
+    this.pendingFixMs += (getRealTimeNanos() - t0) / 1e6
+    if (r.done) {
+      this.pendingFixSteps = null
+      this.pendingFix = r.value
+      print(`${TAG} fix ready in ${this.pendingFixMs.toFixed(1)} ms (staged): ${r.value ? r.value.change : "none"}`)
+    }
   }
 
   private clearRaised(): void {
     this.pendingFix = null
-    this.computeFixNextFrame = false
+    this.pendingFixSteps = null
     if (!this.raised) {
       return
     }
@@ -480,6 +654,12 @@ export class ShowPlayer extends BaseScriptComponent {
 
   private started(): void {
     for (const cb of this.startListeners) {
+      cb()
+    }
+  }
+
+  private seeked(): void {
+    for (const cb of this.seekListeners) {
       cb()
     }
   }
@@ -508,14 +688,6 @@ export class ShowPlayer extends BaseScriptComponent {
       cb()
     }
   }
-}
-
-/** Same cause: same type and the same fix target (or, without a fix, the same segment). */
-function sameCause(a: SafetyIssue, b: SafetyIssue): boolean {
-  if (a.type !== b.type || a.fix !== b.fix) {
-    return false
-  }
-  return a.fix !== null ? a.fixSceneIndex === b.fixSceneIndex : a.segmentIndex === b.segmentIndex
 }
 
 function lastTime(group: SafetyIssue[]): number {

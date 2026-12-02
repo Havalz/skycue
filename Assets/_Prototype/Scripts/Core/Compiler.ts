@@ -124,6 +124,12 @@ export interface Keyframe {
   colors: Float32Array
   /** LED level per drone: 1 on, 0 off. */
   led: Float32Array
+  /**
+   * The slot each drone took (scene keyframes: an index into the scene's
+   * slots; landing: a pad index). Absent on the takeoff pad. Lets the bake
+   * store keyframes once and rebuild the slots from them.
+   */
+  slotOf?: Int32Array
 }
 
 export interface CompiledScene {
@@ -161,14 +167,42 @@ export interface CompiledShow {
   options: ResolvedCompileOptions
 }
 
+/**
+ * A staged computation: a generator that yields a short stage name after each
+ * heavy step (one formation, one assignment, one checked segment) and returns
+ * the result. The Lens runs one step per frame while composing an AI show, so
+ * no single frame does the whole compile; `drain` runs it in one go (presets
+ * at bake time, tests). Both paths execute the same code.
+ */
+export type Steps<T> = Generator<string, T, void>
+
+/** Runs a staged computation to completion. */
+export function drain<T>(steps: Steps<T>): T {
+  for (;;) {
+    const r = steps.next()
+    if (r.done) {
+      return r.value
+    }
+  }
+}
+
 /** Compiles any input (preset, AI JSON) into a playable, deterministic show. */
 export function compileShow(input: unknown, options: CompileOptions = {}): CompiledShow {
+  return drain(compileShowSteps(input, options))
+}
+
+/** compileShow, one stage per step: each formation, then each assignment. */
+export function* compileShowSteps(input: unknown, options: CompileOptions = {}): Steps<CompiledShow> {
   const opts = resolveOptions(options)
   const {spec, changes} = validateShowSpec(input)
   const log = [...changes]
   const N = spec.droneCount
-  const scenes = spec.scenes.map((scene, s) => buildScene(scene, s, N, opts, log))
-  const keyframes = chainKeyframes([padKeyframe(N)], scenes, opts)
+  const scenes: CompiledScene[] = []
+  for (let s = 0; s < spec.scenes.length; s++) {
+    scenes.push(buildScene(spec.scenes[s], s, N, opts, log))
+    yield `formation ${s + 1}`
+  }
+  const keyframes = yield* chainKeyframesSteps([padKeyframe(N)], scenes, opts)
   return assemble(spec.title, N, scenes, keyframes, log, opts)
 }
 
@@ -178,10 +212,16 @@ export function compileShow(input: unknown, options: CompileOptions = {}): Compi
  * assignments from scene s to the landing are redone. Used by Respace.
  */
 export function recompileScene(show: CompiledShow, s: number, spec: SceneSpec, logLine: string): CompiledShow {
+  return drain(recompileSceneSteps(show, s, spec, logLine))
+}
+
+/** recompileScene, one stage per step. */
+export function* recompileSceneSteps(show: CompiledShow, s: number, spec: SceneSpec, logLine: string): Steps<CompiledShow> {
   const log = [...show.log, logLine]
   const scenes = show.scenes.slice()
   scenes[s] = buildScene(spec, s, show.droneCount, show.options, log)
-  const keyframes = chainKeyframes(show.keyframes.slice(0, s + 1), scenes, show.options)
+  yield `formation ${s + 1}`
+  const keyframes = yield* chainKeyframesSteps(show.keyframes.slice(0, s + 1), scenes, show.options)
   return assemble(show.title, show.droneCount, scenes, keyframes, log, show.options)
 }
 
@@ -276,6 +316,9 @@ function buildScene(scene: SceneSpec, s: number, N: number, opts: ResolvedCompil
   if (scene.drones !== undefined && active !== scene.drones) {
     log.push(`scene ${s + 1} (${label}): forced ${scene.drones} drones -> ${active}`)
   }
+  if (formation.sparse) {
+    log.push(`scene ${s + 1} (${label}): ${active} drones spread evenly along the outline`)
+  }
 
   const reserve = reserveLayer(N - active)
   const slots = new Float32Array(N * 3)
@@ -308,7 +351,7 @@ function buildScene(scene: SceneSpec, s: number, N: number, opts: ResolvedCompil
  * Extends `prefix` (keyframes 0..k-1) with one keyframe per remaining scene and
  * the landing keyframe. Each keyframe is assigned from the one before it.
  */
-function chainKeyframes(prefix: Keyframe[], scenes: CompiledScene[], opts: ResolvedCompileOptions): Keyframe[] {
+function* chainKeyframesSteps(prefix: Keyframe[], scenes: CompiledScene[], opts: ResolvedCompileOptions): Steps<Keyframe[]> {
   const keyframes = prefix.slice()
   const N = keyframes[0].led.length
   for (let s = keyframes.length - 1; s < scenes.length; s++) {
@@ -320,6 +363,7 @@ function chainKeyframes(prefix: Keyframe[], scenes: CompiledScene[], opts: Resol
       positions: new Float32Array(N * 3),
       colors: new Float32Array(N * 3),
       led: new Float32Array(N),
+      slotOf: Int32Array.from(assign),
     }
     for (let i = 0; i < N; i++) {
       const j = assign[i]
@@ -334,13 +378,16 @@ function chainKeyframes(prefix: Keyframe[], scenes: CompiledScene[], opts: Resol
       next.led[i] = on ? 1 : 0
     }
     keyframes.push(next)
+    yield `assignment ${s + 1}`
   }
 
   // Landing: every drone back to a pad slot, LEDs warm white.
   const pad = flatten(padPositions(N))
   const last = keyframes[keyframes.length - 1]
   const landAssign = assignSlots(last.positions, pad, N, "optimal")
+  yield "assignment landing"
   const landed = uniformKeyframe(new Float32Array(N * 3), rgbOf(DEFAULT_SHOW_COLOR), 1)
+  landed.slotOf = Int32Array.from(landAssign)
   for (let i = 0; i < N; i++) {
     const j = landAssign[i]
     landed.positions[i * 3] = pad[j * 3]

@@ -1,18 +1,24 @@
-// SafetyView (spec v1, sections 3 and 6, P3).
+// SafetyView (spec v1, sections 3 and 6, P3 and the P3 review).
 //
-// Appears only while an issue is raised (ShowPlayer.onIssue):
+// Appears while an issue is raised (ShowPlayer.onIssue):
 //   - a ring at the worst location, in `conflict`, pulsing at 1.2 Hz
 //     (intensity and scale; it recedes by intensity, never by darkening),
 //   - the low two-note tone from that same spot (AudioCues, spatial),
 //   - a thin `cue` leader line from the ring to the card,
-//   - the card, docked to the console's right edge in the same tilted plane:
-//     three lines of issue copy and one fix button matching the issue type.
+//   - the card, right of the console in the same tilted plane, with the
+//     console's height so their top and bottom edges align: the headline
+//     ("Too dense" in `conflict`), the detail ("0.1 m apart · min 1.5 m",
+//     shown on two lines broken at its own separator because the full line
+//     is wider than the card at the label size) and the one fix button, in
+//     UIKit's Primary style.
 // The card fades in over 180 ms with a 0.96 -> 1 scale (theme motion).
 //
-// Pressing the fix button applies the fix (ShowPlayer.applyActiveFix: partial
-// recompile and recheck), then one green ripple (600 ms, `safe`) and the chime
-// play at the ring, and the show plays on. The status row says
-// "Fixed · closest pass …" (ConsoleUI).
+// Pressing the fix button swaps in the prepared fix (ShowPlayer.applyActiveFix),
+// then one green ripple (600 ms, `safe`) and the chime play at the ring, the
+// leader fades with the ripple, and the show plays on. The same card turns to
+// "Fixed" (in `safe`) with the result and its cost ("Closest 1.6 m · 69 of
+// 300 lit", "Peak 4.8 m/s · show +23 s") and no button. It stays until the
+// next scene begins, or until a scrub, restart or preset change.
 //
 // The ring and the leader line are additive vertex-color ribbons drawn with
 // a per-view clone of the BlueprintLine material; their intensity is the
@@ -23,7 +29,8 @@ import {Button} from "UIKit.lspkg/Scripts/Components/Button/Button"
 import {type ElementContent} from "UIKit.lspkg/Scripts/Components/Content/ElementContent"
 import {VisibilityGroup} from "UIKit.lspkg/Scripts/Utility/VisibilityGroup"
 
-import {type FixResult} from "../Core/Fixes"
+import type {CompiledShow} from "../Core/Compiler"
+import {type FixResult, fixedCardCopy} from "../Core/Fixes"
 import {type SafetyIssue} from "../Core/Safety"
 import {Copy, Layout, type TokenColorName, smoothstep} from "../Core/Tokens"
 import {CM_PER_M} from "../Core/Venue"
@@ -38,14 +45,16 @@ import {RibbonMesh} from "./VenueBlueprint"
 const TAG = "[SafetyView]"
 
 /**
- * Card docked right of the console, top edges aligned, cm. It is 1 cm taller
- * than the console so the three label lines get 1.7 cm rows (about 1.1 em
+ * Card docked right of the console with the console's height, so top and
+ * bottom edges align, cm. The three label lines get 1.7 cm rows (about 1.1 em
  * leading at the label size) above the 3 cm fix button: 3 x 1.7 + 3 x 0.1 + 3
- * = 8.4 of the 8.5 cm inner height.
+ * = 8.4 of the 8.5 cm inner height. 12.5 cm wide: the widest line, "Closest
+ * 1.6 m", is 10.2 cm at the label size (measured in Rethink Sans 500); the
+ * full detail line (up to 20.2 cm) would push the card out of view at -20 deg.
  */
 export const CARD = {
-  widthCm: 12,
-  heightCm: Layout.consoleHeightCm + 1,
+  widthCm: 12.5,
+  heightCm: Layout.consoleHeightCm,
   gapCm: 0.5,
   marginCm: Layout.paddingCm,
   line: 1.7,
@@ -87,6 +96,7 @@ export class SafetyView extends BaseScriptComponent {
   private card: SceneObject | null = null
   private cardGroup: VisibilityGroup | null = null
   private lines: Text[] = []
+  private lineTokens: TokenColorName[] = []
   private fixObj: SceneObject | null = null
   private fixButton: Button | null = null
   private fixContent: ElementContent | null = null
@@ -94,6 +104,8 @@ export class SafetyView extends BaseScriptComponent {
   private cardDistanceCm = 98
 
   private shown: RaisedIssue | null = null
+  /** The Fixed card: scene index it belongs to (it hides when another scene begins). */
+  private fixedScene: number | null = null
   private ringWorld = new vec3(0, 0, 0)
   private shownAt = -1
   private hideAt = -1
@@ -105,9 +117,14 @@ export class SafetyView extends BaseScriptComponent {
     this.createEvent("UpdateEvent").bind(() => this.update())
   }
 
-  /** True while the ring, leader and card are visible (tests read this). */
+  /** True while the ring, leader and card are visible for a raised issue (tests read this). */
   get isShowing(): boolean {
     return this.shown !== null
+  }
+
+  /** True while the card shows the Fixed state (tests read this). */
+  get isFixedCard(): boolean {
+    return this.fixedScene !== null
   }
 
   /** The issue on the card, or null (tests read this). */
@@ -163,7 +180,12 @@ export class SafetyView extends BaseScriptComponent {
     this.buildCard(card, panel, content, [headline, value, limit], fixObj)
 
     this.player.onIssue((issue) => (issue ? this.show(issue) : this.hide()))
-    this.player.onFix((fix) => this.resolved(fix))
+    this.player.onFix((fix, before, raised) => this.resolved(fix, before, raised))
+    // The Fixed card leaves on a scrub, restart or preset change.
+    this.player.onSeek(() => this.dismissFixed("scrub or restart"))
+    this.player.onLoad(() => this.dismissFixed("show loaded"))
+    // ...and when Compose begins, so the prompt card has the slot.
+    this.console.onComposeStart(() => this.dismissFixed("Compose pressed"))
     print(
       `${TAG} ready: ring ${RING.radiusCm} cm at ${Theme.MotionS.conflictPulseHz} Hz, card ${CARD.widthCm} x ${CARD.heightCm} cm ` +
         `docked ${CARD.gapCm} cm right of the console, card text for ${this.cardDistanceCm.toFixed(1)} cm`,
@@ -190,7 +212,7 @@ export class SafetyView extends BaseScriptComponent {
   }
 
   private buildCard(card: SceneObject, panel: SceneObject, content: SceneObject, lineObjs: SceneObject[], fixObj: SceneObject): void {
-    // Docked to the console's right edge, top aligned, in the console's tilted plane.
+    // Docked to the console's right edge, top and bottom edges aligned, in the console's tilted plane.
     const x = CONSOLE_ZONE.widthCm / 2 + CARD.gapCm + CARD.widthCm / 2
     card.getTransform().setLocalPosition(new vec3(x, (CONSOLE_ZONE.heightCm - CARD.heightCm) / 2, 0))
     const eye = this.eyeWorld()
@@ -205,6 +227,7 @@ export class SafetyView extends BaseScriptComponent {
     column.alignItems = FlexAlign.Stretch
     column.rowGap = CARD.rowGap
     const tokens: TokenColorName[] = ["conflict", "text", "textMuted"]
+    this.lineTokens = tokens.slice()
     this.lines = lineObjs.map((o, i) => {
       const t = o.createComponent("Component.Text") as Text
       Theme.styleTextAt(t, "label", tokens[i], this.cardDistanceCm)
@@ -269,6 +292,7 @@ export class SafetyView extends BaseScriptComponent {
     }
     const issue = raised.shown
     this.shown = raised
+    this.fixedScene = null
     this.ringWorld = this.showToWorld(issue.location)
     const eye = this.eyeWorld()
     for (const o of [this.ring, this.ripple as SceneObject]) {
@@ -279,14 +303,15 @@ export class SafetyView extends BaseScriptComponent {
     }
     this.ring.enabled = true
 
-    // Card copy: three lines and one fix button matching the issue type.
-    const copy =
+    // Card copy: the headline, the detail on two lines, and one fix button matching the issue type.
+    const [headline, detail] =
       issue.type === "density"
-        ? Copy.tooDenseLines(issue.value, issue.limit)
+        ? [Copy.tooDenseHeadline, Copy.tooDense(issue.value, issue.limit)]
         : issue.type === "speed"
-          ? Copy.tooFastLines(issue.value, issue.limit)
-          : Copy.outOfBoundsLines(issue.value)
-    copy.forEach((line, i) => (this.lines[i].text = line))
+          ? [Copy.tooFastHeadline, Copy.tooFast(issue.value, issue.limit)]
+          : [Copy.outOfBoundsHeadline, Copy.outOfBounds(issue.value)]
+    const copy = [headline, ...Copy.cardLines(detail)]
+    this.setLines(copy, "conflict")
     if (this.fixObj && this.fixContent) {
       this.fixObj.enabled = issue.fix !== null
       this.fixContent.text = issue.fix === "slowDown" ? Copy.slowDown : Copy.respace
@@ -318,6 +343,28 @@ export class SafetyView extends BaseScriptComponent {
     this.hideAt = getTime()
   }
 
+  /** Hides the Fixed card (fade out). */
+  private dismissFixed(why: string): void {
+    if (this.fixedScene === null) {
+      return
+    }
+    this.fixedScene = null
+    this.hideAt = getTime()
+    print(`${TAG} Fixed card hidden: ${why}`)
+  }
+
+  /** Writes the card lines; the headline takes `headlineToken`. Rebaselines the fade group after a tint change. */
+  private setLines(lines: string[], headlineToken: TokenColorName): void {
+    for (let i = 0; i < this.lines.length; i++) {
+      this.lines[i].text = lines[i] ?? ""
+    }
+    if (this.lines.length > 0 && this.lineTokens[0] !== headlineToken) {
+      this.lineTokens[0] = headlineToken
+      this.lines[0].textFill.color = Theme.color(headlineToken)
+      this.cardGroup?.refresh()
+    }
+  }
+
   private pressFix(): void {
     if (!this.shown) {
       return
@@ -328,16 +375,29 @@ export class SafetyView extends BaseScriptComponent {
     }
   }
 
-  private resolved(fix: FixResult): void {
+  private resolved(fix: FixResult, before: CompiledShow, raised: RaisedIssue): void {
     this.fixes++
-    // ShowPlayer cleared the issue just before this (onIssue(null) -> hide()).
+    // The issue is still raised here; ShowPlayer clears it right after (hide() then sees no issue).
+    this.shown = null
+    this.audio.stopConflict()
+    if (this.ring) {
+      this.ring.enabled = false
+    }
     if (this.ripple && this.rippleMat) {
       this.ripple.getTransform().setWorldPosition(this.ringWorld)
       this.ripple.enabled = true
       this.rippleAt = getTime()
     }
     this.audio.playChime()
-    print(`${TAG} resolved: ${fix.change}; ripple and chime`)
+    // The same card turns to Fixed, with the result and its cost, and no button.
+    const copy = [Copy.fixedHeadline, ...Copy.cardLines(fixedCardCopy(before, raised.shown, fix))]
+    this.setLines(copy, "safe")
+    if (this.fixObj) {
+      this.fixObj.enabled = false
+    }
+    this.fixedScene = this.player.sceneIndexNow
+    this.hideAt = -1
+    print(`${TAG} resolved: ${fix.change}; ripple and chime; card "${copy.join(" / ")}" until scene ${this.fixedScene + 1} ends`)
   }
 
   private drawLeader(): void {
@@ -361,10 +421,14 @@ export class SafetyView extends BaseScriptComponent {
 
   private update(): void {
     const now = getTime()
+    // The Fixed card stays until the next scene begins.
+    if (this.fixedScene !== null && this.player.sceneIndexNow !== this.fixedScene) {
+      this.dismissFixed(`next scene began (${this.player.label})`)
+    }
     // Card and leader: fade in over the UI fade with a 0.96 -> 1 scale; fade out on hide.
     if (this.card && this.cardGroup) {
       let k = -1
-      if (this.shown && this.shownAt >= 0) {
+      if ((this.shown || this.fixedScene !== null) && this.shownAt >= 0) {
         k = smoothstep((now - this.shownAt) / Theme.MotionS.uiFade)
       } else if (this.hideAt >= 0) {
         k = 1 - smoothstep((now - this.hideAt) / Theme.MotionS.uiFade)
@@ -380,7 +444,7 @@ export class SafetyView extends BaseScriptComponent {
         this.cardGroup.opacity = k
         const s = Theme.MotionS.uiScaleFrom + (1 - Theme.MotionS.uiScaleFrom) * k
         this.card.getTransform().setLocalScale(new vec3(s, s, 1))
-        if (this.leaderMat) {
+        if (this.leaderMat && this.rippleAt < 0 && this.fixedScene === null) {
           this.leaderMat.mainPass.baseColor = Theme.light("cue", LEADER.intensity * k)
         }
       }
@@ -392,19 +456,25 @@ export class SafetyView extends BaseScriptComponent {
       const s = 1 + RING.pulseScale * p
       this.ring.getTransform().setLocalScale(new vec3(s, s, 1))
     }
-    // Resolve ripple: one green ring growing and fading out over 600 ms.
+    // Resolve ripple: one green ring growing and fading out over 600 ms; the leader fades with it.
     if (this.rippleAt >= 0 && this.ripple && this.rippleMat) {
       const k = smoothstep((now - this.rippleAt) / Theme.MotionS.resolveRipple)
       const s = 1 + (RIPPLE_SCALE - 1) * k
       this.ripple.getTransform().setLocalScale(new vec3(s, s, 1))
       this.rippleMat.mainPass.baseColor = Theme.light("safe", 1 - k)
+      if (this.leaderMat) {
+        this.leaderMat.mainPass.baseColor = Theme.light("cue", LEADER.intensity * (1 - k))
+      }
       if (k >= 1) {
         this.rippleAt = -1
         this.ripple.enabled = false
+        if (this.leader) {
+          this.leader.enabled = false
+        }
       }
     }
     // The card is built enabled so UIKit can initialize it; hide it once ready.
-    if (this.cardReady && !this.shown && this.hideAt < 0 && this.card && this.card.enabled && this.shownAt < 0) {
+    if (this.cardReady && !this.shown && this.fixedScene === null && this.hideAt < 0 && this.card && this.card.enabled && this.shownAt < 0) {
       this.card.enabled = false
     }
   }

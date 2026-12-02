@@ -29,12 +29,14 @@
   ExportUid: 00000000-0000-0000-0000-000000000000
   PackagePolicy: CanBeUnpacked
   ScriptInputsHidden:
+    console: false
     fixAfterS: false
     frames: false
     holdAfterFixS: false
     play: false
     player: false
     preset: false
+    promptCard: false
     seekS: false
   ScriptTypesHidden:
     {}
@@ -52,6 +54,8 @@
       frames: ""
       fixAfterS: !<float> -1.000000
       holdAfterFixS: !<float> -1.000000
+      console: !<MappingBased.AssignableType_2> 00000000-0000-0000-0000-000000000000
+      promptCard: ""
   ScriptTypes:
     -
       {}
@@ -63,3 +67,5 @@
     - // @input string frames
     - // @input float fixAfterS = -1
     - // @input float holdAfterFixS = -1
+    - // @input AssignableType_2 console
+    - "// @input string promptCard {\"hint\":\"'', 'prompt1', 'prompt2', 'prompt3' or 'fallback'\"}"

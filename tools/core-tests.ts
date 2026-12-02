@@ -6,12 +6,22 @@
 // assignment, compiler determinism, counts and bounds, the envelope clamp,
 // computed takeoff and landing, evaluate(), the safety checker (detection,
 // sampling, partial rechecks), both fixes (Respace, Slow down), Crossfire, and
-// the compile and check benchmark. Exits with code 1 on any failure.
+// the compile and check benchmark. After P3: staged = sync, the bounds
+// property test over random valid ShowSpecs, the baked presets drift test and
+// the card copy. Exits with code 1 on any failure.
 
 import {assignMinSquared, assignmentCost, solveAssignment, solveAssignmentHungarian} from "../Assets/_Prototype/Scripts/Core/Assignment"
-import {type CompiledShow, DEFAULT_ENVELOPE, ShowLimits, compileShow, safeDurationS} from "../Assets/_Prototype/Scripts/Core/Compiler"
+import {hydrateEntry, hydrateReport, hydrateShow, roundShow, serializeReport, serializeShow} from "../Assets/_Prototype/Scripts/Core/Bake"
+import {
+  type CompiledShow,
+  DEFAULT_ENVELOPE,
+  ShowLimits,
+  compileShow,
+  compileShowSteps,
+  safeDurationS,
+} from "../Assets/_Prototype/Scripts/Core/Compiler"
 import {createShowFrame, evaluate, formatClock, formatClockPair, sceneLabelAt} from "../Assets/_Prototype/Scripts/Core/Evaluate"
-import {applyFix, respace, slowDown} from "../Assets/_Prototype/Scripts/Core/Fixes"
+import {applyFix, fixedCardCopy, prepareFixes, prepareFixesSteps, respace, slowDown} from "../Assets/_Prototype/Scripts/Core/Fixes"
 import {
   BENCHMARK_FIVE_SCENES,
   CELEBRATION,
@@ -19,11 +29,24 @@ import {
   CROSSFIRE_NAIVE_OPTIONS,
   CROSSFIRE_OPTIONS,
   OPENING,
+  PRESETS,
 } from "../Assets/_Prototype/Scripts/Core/Presets"
-import {DEFAULT_SAFETY_LIMITS, MOVE_SAMPLES, type SafetyReport, checkShow, minSeparation} from "../Assets/_Prototype/Scripts/Core/Safety"
+import {BAKED_PRESETS} from "../Assets/_Prototype/Scripts/Core/PresetsBaked"
+import {
+  DEFAULT_SAFETY_LIMITS,
+  MOVE_SAMPLES,
+  type SafetyReport,
+  checkShow,
+  checkShowSteps,
+  groupIssues,
+  minSeparation,
+} from "../Assets/_Prototype/Scripts/Core/Safety"
 import {buildFormation, extentOf} from "../Assets/_Prototype/Scripts/Core/Shapes"
-import {SHAPE_KINDS, type ShapeKind, ShowSpecLimits, validateShowSpec} from "../Assets/_Prototype/Scripts/Core/ShowSpec"
-import type {Vec3M} from "../Assets/_Prototype/Scripts/Core/Venue"
+import {SHAPE_KINDS, SHOW_SPEC_VERSION, type ShapeKind, ShowSpecLimits, TEXT_CHARSET, validateShowSpec} from "../Assets/_Prototype/Scripts/Core/ShowSpec"
+import {Copy, SHOW_COLOR_NAMES, ShowPalette, formatNumber} from "../Assets/_Prototype/Scripts/Core/Tokens"
+import {Venue, type Vec3M} from "../Assets/_Prototype/Scripts/Core/Venue"
+import {BAKED_FILE, BAKED_SIZE_LIMIT_BYTES, bakeAll, bakeInputsHash} from "./bake-common"
+import {readFileSync} from "node:fs"
 
 let passed = 0
 let failed = 0
@@ -522,6 +545,184 @@ section("Safety: Slow down and Crossfire (dev)")
   check("assignment off: crossings get no fix button (both ends are well spaced)", crossing.every((i) => i.fix === null))
   check("assignment off: holds are still well spaced", rn.issues.every((i) => i.segmentKind !== "hold"))
   console.log(`  assignment off: ${fmtIssues(rn)}`)
+}
+
+// ---------------------------------------------------------------- after P3
+section("Staged compile = sync (AI shows compile one stage per frame)")
+{
+  for (const preset of [OPENING, CELEBRATION]) {
+    const steps = compileShowSteps(preset)
+    const names: string[] = []
+    let r = steps.next()
+    while (!r.done) {
+      names.push(r.value)
+      r = steps.next()
+    }
+    const staged = r.value
+    check(`${preset.title}: staged compile = compileShow`, sameShow(staged, compileShow(preset)))
+    check(`${preset.title}: one stage per formation and per assignment`, names.length === 2 * preset.scenes.length + 1, names.join(", "))
+    const cs = checkShowSteps(staged)
+    let checkStages = 0
+    let c = cs.next()
+    while (!c.done) {
+      checkStages++
+      c = cs.next()
+    }
+    const full = checkShow(staged)
+    check(`${preset.title}: staged check = checkShow`, JSON.stringify(serializeReport(c.value)) === JSON.stringify(serializeReport(full)))
+    check(`${preset.title}: one check stage per segment`, checkStages === staged.segments.length)
+    console.log(`  ${preset.title}: ${names.length} compile stages, ${checkStages} check stages`)
+  }
+  const cel = compileShow(CELEBRATION)
+  const rc = checkShow(cel)
+  const groups = groupIssues(rc)
+  check("Celebration: 3 density issues form one group (Respace 2027)", groups.length === 1 && groups[0].issues.length === 3, groups.map((g) => g.key).join(", "))
+  const prepared = prepareFixes(cel, rc)
+  check("prepareFixes: one prepared fix for Celebration", prepared.length === 1 && prepared[0].key === groups[0].key)
+  check("prepared fix = applyFix on the group's worst issue", sameShow(prepared[0].fix.show, applyFix(cel, rc, groups[0].worst)!.show))
+  let fixStages = 0
+  const pf = prepareFixesSteps(cel, rc)
+  while (!pf.next().done) fixStages++
+  console.log(`  Celebration: ${fixStages} prepare-fix stages`)
+
+  // A recheck must not re-time the previous report's issues (shared objects before P3 review).
+  const naive = compileShow(CROSSFIRE, CROSSFIRE_NAIVE_OPTIONS)
+  const rn = checkShow(naive)
+  const timesBefore = rn.issues.map((i) => i.time).join(",")
+  prepareFixes(naive, rn)
+  const speed = rn.issues.find((i) => i.fix === "slowDown")
+  if (speed) {
+    slowDown(naive, rn, speed.fixSceneIndex)
+  }
+  check("a fix's recheck leaves the original report's issue times unchanged", rn.issues.map((i) => i.time).join(",") === timesBefore)
+}
+
+section("Bounds property: random valid ShowSpecs never leave the flight box")
+{
+  const rand = rng(20261123)
+  const pick = <T,>(a: readonly T[]): T => a[Math.floor(rand() * a.length)]
+  const extreme = (lo: number, hi: number): number => (rand() < 0.3 ? (rand() < 0.5 ? lo : hi) : lo + rand() * (hi - lo))
+  const cases = 150
+  let compiled = 0
+  let boundsIssues = 0
+  let worstExcess = 0
+  let highest = 0
+  let lowest = Infinity
+  let firstError = ""
+  for (let k = 0; k < cases; k++) {
+    const droneCount = Math.round(extreme(ShowSpecLimits.droneCount.min, ShowSpecLimits.droneCount.max))
+    const scenes = Array.from({length: 1 + Math.floor(rand() * ShowSpecLimits.maxScenes)}, () => {
+      const shape = pick(SHAPE_KINDS)
+      const sc: Record<string, unknown> = {
+        shape,
+        color: pick(SHOW_COLOR_NAMES),
+        sizeM: extreme(ShowSpecLimits.sizeM.min, ShowSpecLimits.sizeM.max),
+        holdS: extreme(ShowSpecLimits.holdS.min, ShowSpecLimits.holdS.max),
+        transitionS: extreme(ShowSpecLimits.transitionS.min, ShowSpecLimits.transitionS.max),
+      }
+      if (shape === "text") {
+        const n = 1 + Math.floor(rand() * ShowSpecLimits.textMaxChars)
+        sc.text = Array.from({length: n}, () => pick(TEXT_CHARSET.split(""))).join("").trim() || "A"
+      }
+      if (rand() < 0.2) {
+        sc.drones = Math.round(extreme(20, droneCount))
+      }
+      return sc
+    })
+    const spec = {version: SHOW_SPEC_VERSION, title: `Random ${k}`, droneCount, scenes}
+    try {
+      const show = compileShow(spec, {seed: Math.floor(rand() * 1e6)})
+      compiled++
+      const report = checkShow(show)
+      for (const issue of report.issues) {
+        if (issue.type === "bounds") {
+          boundsIssues++
+          worstExcess = Math.max(worstExcess, issue.value)
+        }
+      }
+      for (let s = 1; s < show.keyframes.length - 1; s++) {
+        const p = show.keyframes[s].positions
+        for (let i = 1; i < p.length; i += 3) {
+          highest = Math.max(highest, p[i])
+          lowest = Math.min(lowest, p[i])
+        }
+      }
+    } catch (e) {
+      if (!firstError) firstError = `case ${k}: ${(e as Error).message}`
+    }
+  }
+  check(`${cases} random valid ShowSpecs all compile`, compiled === cases, firstError)
+  check("zero bounds issues", boundsIssues === 0, `${boundsIssues} issues, worst ${worstExcess} m`)
+  check(`formations stay within ${Venue.altitudeMinM} to ${Venue.altitudeMaxM} m`, lowest >= Venue.altitudeMinM && highest <= Venue.altitudeMaxM,
+    `${lowest.toFixed(3)} to ${highest.toFixed(3)}`)
+  check("safety altitude limits = the venue's 20 to 100 m", DEFAULT_SAFETY_LIMITS.altitudeMinM === 20 && DEFAULT_SAFETY_LIMITS.altitudeMaxM === 100)
+  console.log(`  ${compiled}/${cases} compiled, ${boundsIssues} bounds issues, formation altitude ${lowest.toFixed(2)} to ${highest.toFixed(2)} m`)
+}
+
+section("Baked presets: no drift from the code")
+{
+  const text = readFileSync(BAKED_FILE, "utf8")
+  const bytes = Buffer.byteLength(text)
+  const hash = bakeInputsHash()
+  const stale = "PresetsBaked.ts is stale: run npx tsx tools/bake-presets.ts"
+  check("baked inputs hash = hash of the current Core sources and preset specs", BAKED_PRESETS.hash === hash, stale)
+  const fresh = bakeAll()
+  check("baking again gives exactly the baked data", JSON.stringify(fresh) === JSON.stringify(BAKED_PRESETS), stale)
+  check(`baked file under ${BAKED_SIZE_LIMIT_BYTES / 1024} KB`, bytes <= BAKED_SIZE_LIMIT_BYTES, `${(bytes / 1024).toFixed(1)} KB`)
+  check("the file starts with the do-not-edit header", text.startsWith("// GENERATED by tools/bake-presets.ts. Do not edit by hand."))
+  check("both presets are baked", BAKED_PRESETS.entries.map((e) => e.id).join(",") === "opening,celebration")
+  for (const entry of BAKED_PRESETS.entries) {
+    const h = hydrateEntry(entry)
+    const spec = PRESETS[entry.id as keyof typeof PRESETS]
+    const rounded = roundShow(compileShow(spec))
+    check(`${entry.id}: hydrated show = compiled show after 1 mm rounding`, sameShow(h.show, rounded))
+    check(`${entry.id}: hydrated slots = rounded slots`, h.show.scenes.every((sc, s) => sc.slots.every((v, i) => v === rounded.scenes[s].slots[i])))
+    check(`${entry.id}: hydrated report = check of the rounded show`,
+      JSON.stringify(serializeReport(h.report)) === JSON.stringify(serializeReport(checkShow(rounded))))
+    check(`${entry.id}: segment issues are the report's issue objects`,
+      h.report.segments.every((sg) => sg.issues.every((i) => h.report.issues.includes(i))))
+    check(`${entry.id}: show round trip is exact`, sameShow(hydrateShow(serializeShow(h.show)), h.show))
+    check(`${entry.id}: report round trip is exact`,
+      JSON.stringify(serializeReport(hydrateReport(serializeReport(h.report)))) === JSON.stringify(serializeReport(h.report)))
+    const maxErr = Math.max(...compileShow(spec).keyframes.flatMap((k, ki) => Array.from(k.positions, (v, i) => Math.abs(v - h.show.keyframes[ki].positions[i]))))
+    check(`${entry.id}: rounding moves no drone more than 0.5 mm per axis`, maxErr <= 0.0005 + 1e-6, `${(maxErr * 1000).toFixed(3)} mm`)
+    console.log(`  ${entry.id}: ${entry.show.duration} s, ${h.report.issues.length} issues, ${h.fixes.length} prepared fixes, max rounding ${(maxErr * 1000).toFixed(3)} mm`)
+  }
+  const opening = hydrateEntry(BAKED_PRESETS.entries[0])
+  check("baked Opening: zero issues", opening.report.issues.length === 0)
+  const cel = hydrateEntry(BAKED_PRESETS.entries[1])
+  check("baked Celebration: density issues, one prepared Respace that clears them",
+    cel.report.issues.length > 0 && cel.report.issues.every((i) => i.type === "density") && cel.fixes.length === 1 &&
+      cel.fixes[0].fix.report.issues.length === 0, fmtIssues(cel.report))
+  console.log(`  ${(bytes / 1024).toFixed(1)} KB, hash ${hash.slice(0, 16)}...`)
+}
+
+section("Copy (spec section 3, P3 review)")
+{
+  check("density detail", Copy.tooDense(0.1, 1.5) === "0.1 m apart · min 1.5 m", Copy.tooDense(0.1, 1.5))
+  check("speed detail", Copy.tooFast(60, 5) === "60 m/s · max 5 m/s", Copy.tooFast(60, 5))
+  check("Respace result", Copy.respaced(1.59, 69, 300) === "Closest 1.6 m · 69 of 300 lit", Copy.respaced(1.59, 69, 300))
+  check("Slow down result", Copy.slowedDown(4.8, 23) === "Peak 4.8 m/s · show +23 s", Copy.slowedDown(4.8, 23))
+  check("safe status", Copy.safe(2.06) === "Safe · closest pass 2.1 m" && Copy.safe(Infinity) === "Safe · closest pass over 3 m")
+  check("AI copy", Copy.aiSuccess(6.2) === "Composed by AI · 6.2 s" && Copy.aiFallback === "AI unavailable · playing Opening")
+  check("card lines break only at the separator", Copy.cardLines(Copy.tooDense(0.1, 1.5)).join("|") === "0.1 m apart|min 1.5 m")
+  check("numbers: one decimal, no trailing .0", formatNumber(60) === "60" && formatNumber(4.83) === "4.8" && formatNumber(0.96) === "1")
+
+  // The values the card shows for the presets and Crossfire.
+  const cel = hydrateEntry(BAKED_PRESETS.entries[1])
+  const g = groupIssues(cel.report)[0]
+  const card = fixedCardCopy(cel.show, g.worst, cel.fixes[0].fix)
+  console.log(`  Celebration card: ${Copy.tooDenseHeadline} / ${Copy.tooDense(g.worst.value, g.worst.limit)} -> ${Copy.fixedHeadline} / ${card}`)
+  check("Celebration card values", Copy.tooDense(g.worst.value, g.worst.limit) === "0.1 m apart · min 1.5 m" && card === "Closest 1.6 m · 69 of 300 lit", card)
+  const xf = compileShow(CROSSFIRE, CROSSFIRE_OPTIONS)
+  const rx = checkShow(xf)
+  const fx = applyFix(xf, rx, rx.issues[0])!
+  const xcard = fixedCardCopy(xf, rx.issues[0], fx)
+  console.log(`  Crossfire card: ${Copy.tooFastHeadline} / ${Copy.tooFast(rx.issues[0].value, rx.issues[0].limit)} -> ${Copy.fixedHeadline} / ${xcard}`)
+  check("Crossfire card values", Copy.tooFast(rx.issues[0].value, rx.issues[0].limit) === "60 m/s · max 5 m/s" && xcard === "Peak 4.8 m/s · show +23 s", xcard)
+  check("preset colors are warm only (white, warm, gold, coral, rose)",
+    [OPENING, CELEBRATION, CROSSFIRE].every((p) => p.scenes.every((sc) => ["white", "warm", "gold", "coral", "rose"].includes(sc.color))))
+  check("palette keeps sky, violet and mint for AI shows", ["sky", "violet", "mint"].every((c) => c in ShowPalette))
 }
 
 // ---------------------------------------------------------------- benchmark

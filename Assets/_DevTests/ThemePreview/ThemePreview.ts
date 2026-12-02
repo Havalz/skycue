@@ -297,7 +297,7 @@ export class ThemePreview extends BaseScriptComponent {
       ["Safe", Copy.safe(2.1), "safe"],
       ["Density issue", Copy.tooDense(1.1, 1.5), "conflict", Copy.respace],
       ["Speed issue", Copy.tooFast(9.4, 5), "conflict", Copy.slowDown],
-      ["Resolved", Copy.resolved(1.6), "safe"],
+      ["Fixed", `${Copy.fixedHeadline} · ${Copy.respaced(1.6, 69, 300)}`, "safe"],
     ]
     const pillW = 26
     const pillH = 2.0

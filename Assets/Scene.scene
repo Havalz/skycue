@@ -949,7 +949,7 @@
       drawOverlay: true
       frameDistanceCm: !<float> 100.000000
       consoleWidthCm: !<float> 21.000000
-      consoleHeightCm: 9.500000
+      consoleHeightCm: 10.500000
       consoleFrontCm: !<float> 4.000000
       consoleDropCm: !<float> 3.000000
       consoleTiltDeg: !<float> -1.000000
@@ -1045,6 +1045,7 @@
     play: true
     fixAfterS: true
     holdAfterFixS: true
+    promptCard: true
   ScriptTypesDefault:
     {}
   ScriptInputs:
@@ -1056,6 +1057,8 @@
       frames: "0,4,8,14,15.5,17,20.5,24,25.5,27,31,37,44"
       fixAfterS: !<float> -1.000000
       holdAfterFixS: !<float> -1.000000
+      console: !<MappingBased.AssignableType_2> f0c2a521-568d-4a8b-b9af-5925e4ab08fd
+      promptCard: ""
   ScriptTypes:
     "":
       {}
@@ -3191,7 +3194,7 @@
   Enabled: true
   ScriptAsset: !<reference> cf44fda3-5a80-46fd-9acf-5229652596a1
   ScriptInputsDefault:
-    {}
+    devForceAiFailure: true
   ScriptTypesDefault:
     {}
   ScriptInputs:
@@ -3202,6 +3205,9 @@
       iconPlay: !<reference.Texture> a9c0060e-b208-468b-98d1-45c3fd3fa1da
       iconPause: !<reference.Texture> ce968c0a-c40b-4944-8551-0db73e069849
       iconRestart: !<reference.Texture> d163b2d5-abaf-4681-a0e7-6ca10679087b
+      iconSparkle: !<reference.VectorComposite> 2aac1061-e883-4d04-ac2c-f6f0a0db2bed
+      iconMaterial: !<reference.Material> 646eedad-896c-463a-92e0-fa1a8e41a8e7
+      devForceAiFailure: false
   ScriptTypes:
     "":
       {}

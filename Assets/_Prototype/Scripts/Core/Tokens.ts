@@ -112,9 +112,11 @@ export const Typography = {
 
 /** Layout and targets (spec section 3). All values in cm. */
 export const Layout = {
-  /** Console Frame, cm (spec section 3: 18 x 8, grown to 21 x 9.5 for visual-angle text after P2). */
+  /** Console Frame, cm (spec section 3: 18 x 8, grown to 21 x 10.5 for visual-angle text and row spacing after P3). */
   consoleWidthCm: 21,
-  consoleHeightCm: 9.5,
+  consoleHeightCm: 10.5,
+  /** Rows of the console stay at least this far apart (P3 review). */
+  rowGapMinCm: 0.3,
   paddingCm: 1,
   gridCm: 0.5,
   primaryButtonMinHeightCm: 3,
@@ -135,7 +137,7 @@ export const Motion = {
   conflictPulseHz: 1.2,
   resolveRippleMs: 600,
   consoleDimDelayMs: 4000,
-  /** How long a safety verdict ("Safe · …", "Fixed · …") holds on the status row before the scene label returns. */
+  /** How long a status verdict ("Safe · …", "Composed by AI · …") holds on the status row before the scene label returns. */
   statusHoldMs: 3000,
   /** Peak of d/dt smoothstep(t) on [0, 1]. The speed check must use this exact factor. */
   smoothstepPeakSpeedFactor: 1.5,
@@ -160,37 +162,40 @@ export const Copy = {
   composing: "Composing…",
   aiSuccess: (seconds: number): string => `Composed by AI · ${seconds.toFixed(1)} s`,
   aiFallback: "AI unavailable · playing Opening",
-  safe: (closestPassM: number): string => `Safe · closest pass ${closestPassM.toFixed(1)} m`,
-  tooDense: (valueM: number, minM: number): string =>
-    `Too dense · ${valueM.toFixed(1)} m (min ${minM.toFixed(1)} m)`,
-  tooFast: (valueMs: number, maxMs: number): string =>
-    `Too fast · ${valueMs.toFixed(1)} m/s (max ${formatLimit(maxMs)} m/s)`,
-  /**
-   * The same issue copy broken into three lines for the safety card (headline,
-   * value, limit), so it fits beside the console at the label size. Breaks
-   * only at the copy's own separators; the words are unchanged.
-   */
-  tooDenseLines: (valueM: number, minM: number): [string, string, string] => [
-    "Too dense",
-    `${valueM.toFixed(1)} m`,
-    `(min ${minM.toFixed(1)} m)`,
-  ],
-  tooFastLines: (valueMs: number, maxMs: number): [string, string, string] => [
-    "Too fast",
-    `${valueMs.toFixed(1)} m/s`,
-    `(max ${formatLimit(maxMs)} m/s)`,
-  ],
-  /** Not in the spec's copy table: bounds issues cannot occur in the presets (dev and test only). */
-  outOfBoundsLines: (valueM: number): [string, string, string] => ["Out of bounds", `${valueM.toFixed(1)} m out`, "(flight envelope)"],
-  resolved: (closestPassM: number): string => `Fixed · closest pass ${closestPassM.toFixed(1)} m`,
+  safe: (closestPassM: number): string => `Safe · closest pass ${closestText(closestPassM)}`,
+  // Safety card (spec section 3, P3 review): a headline, then one detail
+  // line. The card is narrower than the detail at the label size, so it
+  // breaks the detail at its own " · " separator (cardLines); the words never
+  // change.
+  tooDenseHeadline: "Too dense",
+  tooDense: (valueM: number, minM: number): string => `${formatNumber(valueM)} m apart · min ${formatNumber(minM)} m`,
+  tooFastHeadline: "Too fast",
+  tooFast: (valueMs: number, maxMs: number): string => `${formatNumber(valueMs)} m/s · max ${formatNumber(maxMs)} m/s`,
+  /** Not in the spec's copy table: bounds issues cannot occur by construction (dev and test only). */
+  outOfBoundsHeadline: "Out of bounds",
+  outOfBounds: (valueM: number): string => `${formatNumber(valueM)} m out · flight envelope`,
+  /** The same card after the fix (in `safe`), with the result and its cost. No button. */
+  fixedHeadline: "Fixed",
+  respaced: (closestPassM: number, lit: number, litBefore: number): string =>
+    `Closest ${closestText(closestPassM)} · ${lit} of ${litBefore} lit`,
+  slowedDown: (peakMps: number, addedS: number): string => `Peak ${formatNumber(peakMps)} m/s · show +${formatNumber(addedS)} s`,
+  /** Splits card copy at its separators into display lines. */
+  cardLines: (text: string): string[] => text.split(" · "),
   /** Elapsed and total time, "0:31 / 1:12". */
   clock: (elapsed: string, total: string): string => `${elapsed} / ${total}`,
   respace: "Respace",
   slowDown: "Slow down",
 } as const
 
-function formatLimit(value: number): string {
-  return Number.isInteger(value) ? value.toFixed(0) : value.toFixed(1)
+/** One decimal, without a trailing ".0": 60 -> "60", 4.83 -> "4.8", 0.1 -> "0.1". */
+export function formatNumber(value: number): string {
+  const r = Math.round(value * 10) / 10
+  return Number.isInteger(r) ? r.toFixed(0) : r.toFixed(1)
+}
+
+/** A closest pass in meters; Infinity means no pair came within 2 x the minimum separation (3 m). */
+function closestText(closestPassM: number): string {
+  return Number.isFinite(closestPassM) ? `${formatNumber(closestPassM)} m` : "over 3 m"
 }
 
 /** Parses "#RRGGBB" into 0..1 sRGB components. Throws on malformed input. */

@@ -254,3 +254,76 @@ One entry per session, newest last. Format: date, goal, agents and skills, what 
 **Next step.** Haval reviews G4, the screenshots and the open issues. Then P4.
 
 **Learned.** UIKit's ToggleGroup treats `toggle(false)` as a user action and re-enables the last chip, so UI that mirrors model state must set `isOn` instead.
+
+## 2026-11-24 · P3 review decisions applied, P4 AI choreography up to the live test (gate G5, fallback half)
+
+**Goal.** Apply the P3 review decisions with before/after screenshots and startup times, then build P4 up to the live test: check the current Gemini model and thinking setting, write the Edge Function, `ChoreographClient`, the Compose button and the fallback, prove the fallback with a forced failure, and write the deploy steps for Haval. The live test is not run.
+
+**Agents and skills.** specs-snap-cloud, specs-leaf-write-scenarios, specs-leaf-run-in-preview, editor-api (`save-project-safe`). One web-fetch agent read the Gemini docs (models, pricing, thinking, structured output, generateContent).
+
+**What changed.**
+- Baked presets: `Core/Bake.ts`, `tools/bake-presets.ts` and `tools/bake-common.ts` write `Core/PresetsBaked.ts` (generated, 113.3 KB, do-not-edit header). Positions are rounded to 1 mm, the safety check runs on the rounded positions, and fixes are prepared and fully rechecked. The hash covers the import closure of `Bake.ts` and `Presets.ts` (including `Tokens.ts`) plus the preset specs. `ShowPlayer` hydrates both presets at start and compiles nothing.
+- Staged compile: compile, check and prepare-fixes are generators (`Steps<T>`, `drain`). Dev and AI shows compile one stage per frame (`ShowPlayer.compileStaged`). `buildFormation` no longer throws: a shape that cannot fit spreads its drones evenly along the outline (`sparse`, logged).
+- Safety: the altitude rule is 20 to 100 m (limits from `Venue`). Issues group by `type/fix/scene` (`groupIssues`) and one fix is prepared per group. Fixed two latent P3 bugs: a partial recheck mutated the previous report's issue times, and the worst bounds issue was picked with the wrong comparison.
+- Presets use warm colors only: HELLO `warm`, the Crossfire rings `white`.
+- Console 21 x 10.5 cm. Rows are 0.875 cm apart (at least 0.3 cm). The card is 12.5 x 10.5 cm, so the top and bottom edges align.
+- Card copy: a headline, then the detail broken at " · " (`Copy.cardLines`): "Too dense / 0.1 m apart / min 1.5 m", "Too fast / 60 m/s / max 5 m/s". The fix button uses UIKit `Primary`.
+- Fixed state: the same card turns to "Fixed" (`safe`) with its result and cost, and no button ("Closest 1.6 m / 69 of 300 lit", "Peak 4.8 m/s / show +23 s"). It stays until the next scene, a scrub, a preset change or Compose. The old "Fixed · closest pass" status flash is gone.
+- Thin `conflict` ticks on the scrub track mark each issue time. They sit at z 0.0125, between UIKit's fill (0.01) and knob (0.015), so the knob hides them.
+- While an issue is open, the chips and Compose recede to 50 % (opacity scale on the console's fade group, 180 ms smoothstep) with `inputPaused`.
+- P4 `supabase/functions/choreograph/index.ts`: one paste-able Deno file with no imports.
+  - Gemini `generateContent` with a system instruction, JSON output, a `responseSchema` matching ShowSpec v1 and a 15 s timeout. Model and thinking come from `GEMINI_MODEL` (default `gemini-3.8-flash`) and `GEMINI_THINKING_LEVEL` (default `low`, `off` omits it). The key is `GEMINI_API_KEY`, sent in the `x-goog-api-key` header.
+  - The server validates and clamps (vocabulary, limits, 25 to 90 s authored total) and rejects tokens whose role is not `authenticated`.
+  - It returns `{spec, source, model, latencyMs}` or `{error}` with the status. It logs one line per call: status, latency, prompt length.
+- P4 Lens side:
+  - `ChoreographClient`: Snapchat sign-in once (3 tries, no anonymous), a 20 s overall timeout, client-side revalidation, and the function's short error read into the log.
+  - `ComposeFlow`: cycles the three sample prompts, pauses the show, pauses all inputs, shows "Composing…". It compiles the AI show staged and plays it, or falls back to Opening.
+  - `PromptCard`: 16 x 10.5 cm in the card slot, showing the quoted prompt while composing, or "AI unavailable / playing Opening".
+  - A Compose button (round 3 cm Secondary with the sparkle in `cue`, the 6th target).
+  - Status queue (flash, queue, hold, clear).
+  - DEV flag `ConsoleUI.devForceAiFailure`, read at each press.
+- Scene: ConsoleUI `iconSparkle` and `iconMaterial` wired. ShowDriver gained a `console` input and a `promptCard` option (holds the composing or fallback card for screenshots, no network). FitCheck height set to 10.5. ShowDriver inputs restored. All `_DevTest` objects and `LEAF Plugin Bridge` are disabled, there are no AiPreviewAgent objects, and the Preview 1 camera is reset with pitch −12°. Saved.
+- LEAF: `celebration-conflict-respace` and `crossfire-slowdown` updated (two-line copy, Fixed card, ticks, recede, a staged-compile wait via `prepared()`). New `ai-fallback`. `ThemePreview` shows the Fixed copy.
+
+**How it was verified.**
+- `npx tsx tools/core-tests.ts`: 367 passed, 0 failed. This includes: staged = sync, a bounds property test (150 random specs, 0 bounds issues, altitude 20.00 to 100.00 m), baked presets with no drift (hash, exact rebake, size, hydrate = rounded compile, max rounding ≤ 0.5 mm), all copy strings and warm-only presets.
+- `npx tsx tools/edge-tests.ts`: 54 passed, 0 failed. It covers:
+  - Vocabulary and limits match Core.
+  - 357 random and hostile model outputs, all unchanged by `validateShowSpec` and all compile.
+  - Auth: anon and expired tokens are rejected.
+  - Statuses 200, 401 ×2, 405, 400, 500, 502 ×4 and 504 (timeout), with a mocked Gemini.
+  - No log line carries the key, the prompt or the token.
+- LEAF in Preview 1, 8/8 passed:
+  - ai-fallback: the real call left the Lens, signed in, and Snap Cloud answered `FunctionsHttpError 404` for the missing function after 3.6 to 3.9 s. During composing, 6 controls had input paused, the status read "Composing…", the show was paused and the prompt card showed prompt 1. Then Opening played, the card read "AI unavailable / playing Opening", the controls were live again, and the card was gone after 3 s.
+  - celebration-conflict-respace: ticks at 54.75, 55.00 and 61.48 s; card "Too dense / 0.1 m apart / min 1.5 m"; chips and Compose at 50 % with input paused. After Respace: "Fixed / Closest 1.6 m / 69 of 300 lit", no button, 0 ticks; hidden on scrub.
+  - crossfire-slowdown: "Too fast / 60 m/s / max 5 m/s", then "Fixed / Peak 4.8 m/s / show +23 s".
+  - opening-plays, scrub-pauses, console-buttons, console-reach-ik and system-events passed unchanged.
+- Logger on the saved project: 0 errors. Warnings: UIKit's deprecated `capitilizationOverride` (2 lines), the engine depth-format notice, SceneMaterialBatcher.
+- Startup:
+  - `ShowPlayer.start()` blocked 1,526 and 1,586 ms before, and 4.8 to 8.0 ms after (9 runs).
+  - Lens reset to stage placed: 2.47 s before, 0.71 to 1.08 s after (4 runs, both previews).
+- Staged compile, Crossfire: 12 frames, longest frame 10.8 ms (check segment 0), 44 ms compute, 294 ms wall. Before, compile and check took 4.3 + 22.9 ms in one frame.
+- Fit at −20° gaze (limits 16.0° horizontal, 18.5° vertical):
+  - Safety card: 13.8 to 14.0° horizontal, −5.8 to −12.1° vertical.
+  - Prompt card: 15.8 to 16.0° horizontal, −6.6 to −12.8° vertical.
+- Screenshots in `docs/prototype/`:
+  - `p3r-before-*` and `p3r-after-*` (card-open, fixed, closeups, hello)
+  - `p4-composing.png`, `p4-composing-closeup.png` (ticks visible), `p4-fallback-closeup.png`
+
+**Open issues.**
+- G5 is only half done: the fallback is proven, the live test is pending the deploy (`docs/prototype/P4_DEPLOY.md`).
+- The prompt card's right edge sits at 16.0°, exactly the view limit (0° margin).
+- The spec says the active prompt shows "on the console". It shows on the prompt card in the card slot, because a 74-character prompt does not fit the 19 cm status row at the label size. The prompt uses the label role (0.68°), not body, so prompt 1 fits in 5 lines.
+- Card copy uses three lines (headline + detail split at " · "). The words match the spec, but one-line details measure 17 to 20 cm against a card that can be at most about 16.3 cm wide.
+- UIKit `Primary` fills the fix button with UIKit's own grey, not a token. Screenshot: `p3r-after-card-open-closeup.png`.
+- `Tokens.ts` is in the bake hash, so any copy change needs `npx tsx tools/bake-presets.ts` (the drift test catches it).
+- `Copy.respaced` would read "300 of 300 lit" if no drones were turned off.
+- The 54.75 and 55.00 s ticks merge into one mark.
+- The Gemini field names for `generateContent` (`thinkingConfig.thinkingLevel`, `responseSchema`) were not shown on the current docs pages, which use the Interactions API. `GEMINI_THINKING_LEVEL=off` is the escape hatch. The free tier ends Dec 31, 2026, and free-tier prompts may be used to improve Google products.
+- The first Compose includes Snapchat sign-in (2.2 to 3.8 s in the preview).
+- `ai-fallback` needs network: offline, the failure would not be a server 404 and the scenario would fail on purpose.
+- Tick layering by depth, the recede and the prompt card's readability: feel unproven (needs hardware).
+
+**Next step.** Haval deploys and sets the secrets per `docs/prototype/P4_DEPLOY.md`, then tells Claude. Claude runs the live test with the three prompts and reports G5.
+
+**Learned.** The Lens runtime has no `AbortController`, so `functions.invoke` with a `timeout` fails before the request leaves the device. The first fallback test passed for that wrong reason, so a fallback test must assert why the call failed, not only that it fell back.

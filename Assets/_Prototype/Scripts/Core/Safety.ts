@@ -3,10 +3,10 @@
 // Core module: pure TypeScript, deterministic, no Lens APIs.
 //
 // Limits are configurable design defaults, not certification values: minimum
-// separation 1.5 m, maximum speed 5 m/s, altitude 20 to 120 m outside takeoff
-// and landing, geofence = venue + 10 m. (The compiler keeps formations inside
-// a stricter 100 m cap so the show fits the view; the checker uses the safety
-// limit.)
+// separation 1.5 m, maximum speed 5 m/s, altitude 20 to 100 m outside takeoff
+// and landing, geofence = venue + 10 m. The checker and the compiler's
+// envelope clamp read the same altitude band (Core/Venue.ts), so formations
+// are in bounds by construction and the bounds check is an assertion.
 //
 // Checks, per segment of the compiled show:
 //   - Holds: minimum distance between any two drones, reserve included, at
@@ -22,7 +22,7 @@
 // Each segment keeps its result as a fraction of the segment, so a fix can
 // recheck only the segments it changed and re-time the rest.
 
-import {type CompiledShow, type SegmentKind, ShowLimits} from "./Compiler"
+import {type CompiledShow, type SegmentKind, ShowLimits, type Steps, drain} from "./Compiler"
 import {Motion, smoothstep} from "./Tokens"
 import {type Vec3M, Venue} from "./Venue"
 
@@ -38,8 +38,8 @@ export interface SafetyLimits {
 export const DEFAULT_SAFETY_LIMITS: SafetyLimits = {
   minSeparationM: ShowLimits.minSeparationM,
   maxSpeedMps: ShowLimits.maxSpeedMps,
-  altitudeMinM: 20,
-  altitudeMaxM: 120,
+  altitudeMinM: Venue.altitudeMinM,
+  altitudeMaxM: Venue.altitudeMaxM,
   halfWidthM: Venue.widthM / 2 + Venue.geofenceMarginM,
   halfDepthM: Venue.depthM / 2 + Venue.geofenceMarginM,
 }
@@ -105,19 +105,33 @@ export function checkShow(
   previous?: SafetyReport,
   recheck?: readonly number[],
 ): SafetyReport {
+  return drain(checkShowSteps(show, limits, previous, recheck))
+}
+
+/** checkShow, one stage per evaluated segment. */
+export function* checkShowSteps(
+  show: CompiledShow,
+  limits: SafetyLimits = DEFAULT_SAFETY_LIMITS,
+  previous?: SafetyReport,
+  recheck?: readonly number[],
+): Steps<SafetyReport> {
   const N = show.droneCount
   const scratch = new Float32Array(N * 3)
   const sep = gridFor(limits.minSeparationM)
   let samples = 0
-  const segs: SegmentSafety[] = show.segments.map((seg, i) => {
+  const segs: SegmentSafety[] = []
+  for (let i = 0; i < show.segments.length; i++) {
     const reuse = previous && recheck && !recheck.includes(i) && previous.segments[i]
     if (reuse) {
-      return reuse
+      // Copies, so re-timing them below never changes the previous report.
+      segs.push({...reuse, issues: reuse.issues.map((issue) => ({...issue}))})
+      continue
     }
     const r = checkSegment(show, i, limits, sep, scratch)
     samples += r.samples
-    return r.result
-  })
+    segs.push(r.result)
+    yield `check segment ${i}`
+  }
 
   // Absolute times from the current timeline.
   const issues: SafetyIssue[] = []
@@ -139,6 +153,42 @@ export function checkShow(
   })
   issues.sort((a, b) => a.time - b.time || a.segmentIndex - b.segmentIndex)
   return {issues, closestPassM, closestPassTime, closestPassLocation, segments: segs, samples, limits}
+}
+
+/**
+ * Issues with the same cause form one group: the same type and the same fix
+ * target (or, without a fix, the same segment). The player stops once per
+ * group and the card shows the group's worst issue; one fix clears the group.
+ */
+export interface IssueGroup {
+  key: string
+  issues: SafetyIssue[]
+  /** Lowest distance (density, bounds: highest excess) or highest speed in the group. */
+  worst: SafetyIssue
+}
+
+/** The group key of an issue (see IssueGroup). */
+export function issueGroupKey(issue: SafetyIssue): string {
+  return issue.fix !== null ? `${issue.type}/${issue.fix}/scene ${issue.fixSceneIndex}` : `${issue.type}/none/segment ${issue.segmentIndex}`
+}
+
+/** The report's issues grouped by cause, in order of each group's first issue. */
+export function groupIssues(report: SafetyReport): IssueGroup[] {
+  const groups = new Map<string, IssueGroup>()
+  for (const issue of report.issues) {
+    const key = issueGroupKey(issue)
+    const g = groups.get(key)
+    if (!g) {
+      groups.set(key, {key, issues: [issue], worst: issue})
+      continue
+    }
+    g.issues.push(issue)
+    const worse = issue.type === "density" ? issue.value < g.worst.value : issue.value > g.worst.value
+    if (worse) {
+      g.worst = issue
+    }
+  }
+  return Array.from(groups.values())
 }
 
 /** Minimum distance between any two of the first `count` points (xyz), via the same spatial hash. */

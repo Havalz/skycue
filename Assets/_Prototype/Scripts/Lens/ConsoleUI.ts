@@ -1,25 +1,38 @@
-// ConsoleUI (spec v1, sections 3, 4 and 10, P2 and P3).
+// ConsoleUI (spec v1, sections 3, 4 and 10, P2 to P4).
 //
-// The compact console: one fixed UIKit Frame, 21 x 9.5 cm (grown from 18 x 8
-// after P2 so the text can be sized by visual angle), with a 1 cm margin (the
-// spec's padding), so the content area is 19 x 7.5 cm. It sits in the zone
-// verified in P1b: top edge 4 cm in front of the venue's near edge and 3 cm
-// below the venue plane, tilted to face the start viewpoint. It never covers
-// the venue, pad, stage or audience arc (FitCheck re-run for 21 x 9.5 in P3).
+// The compact console: one fixed UIKit Frame, 21 x 10.5 cm (grown from 18 x 8
+// for visual-angle text after P2, and to 10.5 cm for row spacing after P3),
+// with a 1 cm margin (the spec's padding), so the content area is 19 x 8.5 cm.
+// It sits in the zone verified in P1b: top edge 4 cm in front of the venue's
+// near edge and 3 cm below the venue plane, tilted to face the start
+// viewpoint. It never covers the venue, pad, stage or audience arc.
 //
-//   StatusRow   scene label, or a safety verdict for 3 s          (1.75 cm)
-//   ControlRow  [play/pause] [restart] ScrubColumn                 (3.0 cm)
-//                                       slider with a distinct knob
+//   StatusRow   scene label, or a verdict for 3 s                         (1.75 cm)
+//   ControlRow  [play/pause] [restart] ScrubColumn [Compose]               (3.0 cm)
+//                                       slider with a distinct knob and
+//                                       thin `conflict` ticks at issue times
 //                                       elapsed / total, right
-//   PresetRow   [Opening] [Celebration]                            (2.0 cm)
+//   PresetRow   [Opening] [Celebration]                                    (2.0 cm)
+//   Rows are 0.875 cm apart (at least 0.3 cm, P3 review).
 //
 // All text is the label role (0.68 deg cap height) at the console's real
 // distance from the start pose, so it reads the same wherever the console is.
 //
-// Five interactive targets (limit 6; the safety card adds the sixth). Play
-// and restart are 3 x 3 cm. Controls use UIKit System 3.0 as-is; media icons
-// are Icons.lspkg glyphs. System 3.0 hides the slider knob, so the console
-// gives it its own knob: a round token-colored RoundedRectangleVisual.
+// Six interactive targets, the limit: play, restart, scrub, two chips and
+// Compose (3 x 3 cm, round, with the original sparkle glyph in `cue`, the AI
+// glyph). Controls use UIKit System 3.0 as-is; media icons are Icons.lspkg
+// glyphs. System 3.0 hides the slider knob, so the console gives it its own
+// knob: a round token-colored RoundedRectangleVisual. The scrub track shows a
+// thin `conflict` tick at the time of each issue of the loaded show, so issues
+// are visible before playback reaches them; a safe show has none and ticks
+// are not targets.
+//
+// While an issue card is open, the chips and Compose recede to 50 % opacity
+// with inputPaused, so only play, restart, scrub and the fix stay live. While
+// the AI composes, every control keeps its look but takes no input
+// (Element.inputPaused). Compose itself is ComposeFlow (P4); the prompt and
+// the AI fallback message show on the PromptCard in the card slot.
+//
 // Every press plays the UI tick (on trigger down) and its action changes the
 // status on trigger up. The scrub slider pauses while dragged (isDragging)
 // and resumes on release if the show was playing; trigger end outside and
@@ -27,7 +40,8 @@
 // after 4 s without hover, and comes back on hover.
 //
 // Hosts are authored in the scene (Console > Panel, Content > rows > controls)
-// and found by name; UIKit components are attached at runtime.
+// and found by name; the Compose host, the ticks and the prompt card are made
+// at runtime. UIKit components are attached at runtime.
 
 import {Button} from "UIKit.lspkg/Scripts/Components/Button/Button"
 import {type ElementContent} from "UIKit.lspkg/Scripts/Components/Content/ElementContent"
@@ -45,9 +59,13 @@ import {
 } from "UIKit.lspkg/Scripts/Visuals/RoundedRectangle/RoundedRectangleVisual"
 
 import {PRESETS, type PresetId} from "../Core/Presets"
+import type {SafetyReport} from "../Core/Safety"
 import {Copy, Intensity, Layout, type TokenColorName, smoothstep} from "../Core/Tokens"
 import {Venue, toCm} from "../Core/Venue"
 import {AudioCues} from "./AudioCues"
+import {CHOREOGRAPH_DEV_MISSING_FUNCTION, CHOREOGRAPH_FUNCTION, ChoreographClient} from "./ChoreographClient"
+import {ComposeFlow} from "./ComposeFlow"
+import {PromptCard} from "./PromptCard"
 import {ShowPlayer} from "./ShowPlayer"
 import * as Theme from "./SkycueTheme"
 import {START_VIEWPOINT_LOCAL} from "./StagePlacement"
@@ -67,14 +85,27 @@ export const CONSOLE_ZONE = {
   marginCm: Layout.paddingCm,
 } as const
 
-/** Row heights and gap inside the 19 x 7.5 cm content area, cm (0.5 cm grid, except the gap). */
-const ROWS = {status: 1.75, controls: 3.0, presets: 2.0, gap: 0.375}
 const CONTENT_W = CONSOLE_ZONE.widthCm - 2 * CONSOLE_ZONE.marginCm
 const CONTENT_H = CONSOLE_ZONE.heightCm - 2 * CONSOLE_ZONE.marginCm
+/** Row heights inside the 19 x 8.5 cm content area, cm; the two gaps share what is left (0.875 cm each). */
+const ROW_H = {status: 1.75, controls: 3.0, presets: 2.0}
+const ROWS = {...ROW_H, gap: (CONTENT_H - ROW_H.status - ROW_H.controls - ROW_H.presets) / 2}
 const PRIMARY = Layout.primaryButtonMinHeightCm
 const COLUMN_GAP = 0.5
-/** Scrub column: the slider on top, elapsed / total under it. */
-const SCRUB = {w: CONTENT_W - 2 * PRIMARY - 2 * COLUMN_GAP, slider: 1.5, time: 1.5, trackH: 1.0, knob: 1.5}
+/**
+ * Scrub column between restart and Compose: the slider on top, elapsed /
+ * total under it (8.5 cm; "1:24 / 1:24" measures 8.0 cm at the label size).
+ */
+const SCRUB = {w: CONTENT_W - 3 * PRIMARY - 3 * COLUMN_GAP, slider: 1.5, time: 1.5, trackH: 1.0, knob: 1.5}
+/**
+ * Issue ticks on the scrub track: thin, track height. UIKit's Slider draws
+ * developer children last, so layering is by depth: the fill sits at z 0.01
+ * and the knob at 0.015 (both write depth), and a tick between them shows over
+ * the fill and hides under the knob.
+ */
+const TICK = {w: 0.12, h: SCRUB.trackH, z: 0.0125}
+/** The sparkle glyph on Compose, cm, and its render size in pixels. */
+const SPARKLE = {cm: 1.6, px: 256, z: 0.3}
 /**
  * Chips sized to their labels in Rethink Sans at the label size (measured:
  * "Opening" 6.31 cm, "Celebration" 8.75 cm) plus UIKit's 0.8 cm padding per
@@ -104,13 +135,46 @@ export class ConsoleUI extends BaseScriptComponent {
   @hint("Icons.lspkg reset, used as restart")
   iconRestart: Texture
 
+  @input
+  @hint("Assets/_Prototype/Icons/icon_sparkle.svg, the AI glyph on Compose")
+  iconSparkle: VectorComposite
+  @input
+  @hint("Assets/_Prototype/Materials/IconTint.mat, cloned to tint the sparkle")
+  iconMaterial: Material
+
+  /**
+   * DEV flag: Compose calls a function name that does not exist, so the real
+   * call fails and the fallback plays. Read at each press (LEAF turns it on
+   * for its run and off again). Off in the product.
+   */
+  @input devForceAiFailure: boolean = false
+
   private frame: Frame | null = null
   private sceneLabel: Text | null = null
   private timeLabel: Text | null = null
   private playButton: Button | null = null
   private playContent: ElementContent | null = null
   private slider: Slider | null = null
+  private restartButton: Button | null = null
+  private composeButton: Button | null = null
+  private composeObj: SceneObject | null = null
   private readonly chips = new Map<PresetId, Button>()
+  private readonly chipObjs: SceneObject[] = []
+  private tickRoot: SceneObject | null = null
+  private ticks: SceneObject[] = []
+  private tickTimes: number[] = []
+
+  private flow: ComposeFlow | null = null
+  private client: ChoreographClient | null = null
+  private readonly composeListeners: Array<() => void> = []
+  private card: PromptCard | null = null
+  private busy = false
+  private issueOpen = false
+  /** Recede of the chips and Compose while an issue is open: 1 -> 0.5 over the UI fade. */
+  private recede = 1
+  private recedeFrom = 1
+  private recedeTo = 1
+  private recedeStart = 0
 
   private syncingSlider = false
   private scrubbing = false
@@ -119,6 +183,7 @@ export class ConsoleUI extends BaseScriptComponent {
 
   private eyeDistanceCm = 96
   private status: {text: string; token: TokenColorName; until: number} | null = null
+  private readonly statusQueue: Array<{text: string; token: TokenColorName}> = []
   private shownToken: TokenColorName = "text"
 
   private hoverCount = 0
@@ -160,9 +225,78 @@ export class ConsoleUI extends BaseScriptComponent {
     return this.sceneLabel ? this.sceneLabel.text : ""
   }
 
-  /** Shows a safety verdict on the status row for the status hold time. */
-  flashStatus(text: string, token: TokenColorName): void {
+  /** Issue tick times on the scrub track, seconds (tests read this). */
+  get issueTickTimes(): number[] {
+    return this.tickTimes.slice()
+  }
+
+  /** Opacity of the chips and Compose: 1, or 0.5 while an issue is open (tests read this). */
+  get recedeLevel(): number {
+    return this.recede
+  }
+
+  /** True while the AI composes and the controls take no input (tests read this). */
+  get isBusy(): boolean {
+    return this.busy
+  }
+
+  /** Called when a compose begins (SafetyView hides a Fixed card so the prompt card has the slot). */
+  onComposeStart(cb: () => void): void {
+    this.composeListeners.push(cb)
+  }
+
+  /** The Compose flow (tests read its state). */
+  get compose(): ComposeFlow | null {
+    return this.flow
+  }
+
+  /** The prompt card (tests read its text). */
+  get promptCard(): PromptCard | null {
+    return this.card
+  }
+
+  /** Input state of every console control, by name (tests read this). */
+  get inputPausedByControl(): Record<string, boolean> {
+    const out: Record<string, boolean> = {}
+    const add = (name: string, e: {inputPaused: boolean} | null) => {
+      if (e) {
+        out[name] = e.inputPaused
+      }
+    }
+    add("PlayPause", this.playButton)
+    add("Restart", this.restartButton)
+    add("Scrub", this.slider)
+    add("Compose", this.composeButton)
+    for (const [id, chip] of this.chips) {
+      add(`Chip ${id}`, chip)
+    }
+    return out
+  }
+
+  /**
+   * Shows a verdict on the status row for the status hold time. With `queue`,
+   * it waits until the verdict before it has had its time.
+   */
+  flashStatus(text: string, token: TokenColorName, queue: boolean = false): void {
+    if (queue && this.status) {
+      this.statusQueue.push({text, token})
+      return
+    }
+    this.statusQueue.length = 0
     this.status = {text, token, until: getTime() + Theme.MotionS.statusHold}
+    this.refresh()
+  }
+
+  /** Holds a status until it is replaced or cleared (Composing…). */
+  holdStatus(text: string, token: TokenColorName): void {
+    this.statusQueue.length = 0
+    this.status = {text, token, until: Infinity}
+    this.refresh()
+  }
+
+  clearStatus(): void {
+    this.statusQueue.length = 0
+    this.status = null
     this.refresh()
   }
 
@@ -179,8 +313,8 @@ export class ConsoleUI extends BaseScriptComponent {
   // ------------------------------------------------------------ build
 
   private start(): void {
-    if (!this.player || !this.audio || !this.font || !this.iconPlay || !this.iconPause || !this.iconRestart) {
-      print(`${TAG} ERROR: an input is not wired (player, audio, font, icons)`)
+    if (!this.player || !this.audio || !this.font || !this.iconPlay || !this.iconPause || !this.iconRestart || !this.iconSparkle || !this.iconMaterial) {
+      print(`${TAG} ERROR: an input is not wired (player, audio, font, icons, sparkle, icon material)`)
       return
     }
     const host = this.getSceneObject()
@@ -206,7 +340,7 @@ export class ConsoleUI extends BaseScriptComponent {
     )
     content.getTransform().setLocalPosition(new vec3(0, 0, CONTENT_Z_LIFT))
 
-    // Column of three rows filling the 19 x 7.5 cm content area.
+    // Column of three rows filling the 19 x 8.5 cm content area.
     const column = flex(content, FlexDirection.Column, CONTENT_W, CONTENT_H, 0)
     column.alignItems = FlexAlign.Stretch
     column.rowGap = ROWS.gap
@@ -225,14 +359,23 @@ export class ConsoleUI extends BaseScriptComponent {
     this.playContent = play.content
     play.button.onTriggerUp.add(() => this.press("play/pause", () => this.player.togglePlay()))
     const restart = this.iconButton(restartObj, this.iconRestart, "Secondary")
+    this.restartButton = restart.button
     restart.button.onTriggerUp.add(() => this.press("restart", () => this.player.restart()))
     const scrubFlex = flex(scrubColumnObj, FlexDirection.Column, SCRUB.w, ROWS.controls, 0)
     scrubFlex.alignItems = FlexAlign.Stretch
     scrubFlex.justifyContent = FlexJustify.Center
     this.slider = this.buildSlider(scrubObj, SCRUB.w)
+    this.tickRoot = createChildSceneObjectWithParentLayer("ScrubTicks", scrubObj)
     this.timeLabel = this.text(timeLabelObj, "textMuted", SCRUB.w, SCRUB.time, HorizontalAlignment.Right)
     scrubFlex.addItems([item(scrubObj, SCRUB.w, SCRUB.slider), item(timeLabelObj, SCRUB.w, SCRUB.time)])
-    controlFlex.addItems([item(playObj, PRIMARY, PRIMARY), item(restartObj, PRIMARY, PRIMARY), item(scrubColumnObj, SCRUB.w, ROWS.controls)])
+    const composeObj = createChildSceneObjectWithParentLayer("Compose", controlRow)
+    this.buildCompose(composeObj)
+    controlFlex.addItems([
+      item(playObj, PRIMARY, PRIMARY),
+      item(restartObj, PRIMARY, PRIMARY),
+      item(scrubColumnObj, SCRUB.w, ROWS.controls),
+      item(composeObj, PRIMARY, PRIMARY),
+    ])
 
     // Preset row: two exclusive chips.
     const group = presetRow.createComponent(ToggleGroup.getTypeName()) as ToggleGroup
@@ -246,35 +389,58 @@ export class ConsoleUI extends BaseScriptComponent {
       group.registerToggleable(chip, id)
       chip.onTriggerUp.add(() => this.press(`preset ${id}`, () => this.player.load(id, true)))
       this.chips.set(id, chip)
+      this.chipObjs.push(obj)
       chipItems.push(item(obj, CHIP.w[id], CHIP.h))
     }
     presetFlex.addItems(chipItems)
 
+    // The prompt card (card slot) and the Compose flow (P4).
+    this.card = new PromptCard(host, CONSOLE_ZONE.widthCm)
+    this.card.build()
+    this.client = new ChoreographClient(this, CHOREOGRAPH_FUNCTION)
+    this.flow = new ComposeFlow(this.player, this.card, this.client, {
+      began: () => this.composeListeners.forEach((cb) => cb()),
+      setBusy: (b) => this.setBusy(b),
+      holdStatus: (t, k) => this.holdStatus(t, k),
+      flashStatus: (t, k, q) => this.flashStatus(t, k, q),
+      clearStatus: () => this.clearStatus(),
+    })
+
     this.player.onChange(() => this.refresh())
     this.player.onShowStart(() => this.audio.playSwell())
     this.player.onLoad((report) => {
+      this.setTicks(report)
       if (report.issues.length === 0) {
         this.flashStatus(Copy.safe(report.closestPassM), "safe")
       } else {
-        this.status = null
+        this.clearStatus()
       }
     })
-    this.player.onFix((fix) => {
-      if (fix.report.issues.length === 0) {
-        this.flashStatus(Copy.resolved(fix.report.closestPassM), "safe")
+    // The card says "Fixed" with the result and its cost; the track loses its ticks.
+    this.player.onFix((fix) => this.setTicks(fix.report))
+    this.player.onIssue((issue) => {
+      this.issueOpen = issue !== null
+      if (issue) {
+        this.card?.hideNow()
       }
+      this.applyInputState()
     })
-    // The first show loaded before this subscription: show its verdict now.
+    // The first show loaded before this subscription: show its verdict and ticks now.
     const first = this.player.safety
-    if (first && first.issues.length === 0) {
-      this.flashStatus(Copy.safe(first.closestPassM), "safe")
+    if (first) {
+      this.setTicks(first)
+      if (first.issues.length === 0) {
+        this.flashStatus(Copy.safe(first.closestPassM), "safe")
+      }
     }
     this.lastActivity = getTime()
     this.refresh()
     print(
       `${TAG} built: frame ${CONSOLE_ZONE.widthCm} x ${CONSOLE_ZONE.heightCm} cm, content ${CONTENT_W} x ${CONTENT_H} cm, ` +
-        `5 targets (play ${PRIMARY} cm, restart ${PRIMARY} cm, slider ${SCRUB.w} cm with a ${SCRUB.knob} cm knob, ` +
-        `chips ${CHIP.w.opening} and ${CHIP.w.celebration} x ${CHIP.h} cm); label cap ${Theme.capCm("label", this.eyeDistanceCm).toFixed(3)} cm ` +
+        `rows ${ROWS.status} / ${ROWS.controls} / ${ROWS.presets} cm, ${ROWS.gap} cm apart; ` +
+        `6 targets (play ${PRIMARY} cm, restart ${PRIMARY} cm, slider ${SCRUB.w} cm with a ${SCRUB.knob} cm knob, ` +
+        `chips ${CHIP.w.opening} and ${CHIP.w.celebration} x ${CHIP.h} cm, Compose ${PRIMARY} cm); ` +
+        `label cap ${Theme.capCm("label", this.eyeDistanceCm).toFixed(3)} cm ` +
         `(${Theme.capDeg("label")} deg at ${this.eyeDistanceCm.toFixed(1)} cm), text size ${Theme.textSize("label", this.eyeDistanceCm).toFixed(1)}`,
     )
   }
@@ -316,6 +482,32 @@ export class ConsoleUI extends BaseScriptComponent {
     content.leadingIconSize = ICON_CM
     this.wireFeedback(button)
     return {button, content}
+  }
+
+  /** Compose: a round 3 cm Secondary button with the sparkle glyph in `cue` (the AI glyph). */
+  private buildCompose(obj: SceneObject): void {
+    const button = obj.createComponent(Button.getTypeName()) as Button
+    button.setVariant({theme: "System3", shape: "Round", style: "Secondary"})
+    button.size = new vec3(PRIMARY, PRIMARY, 1)
+    button.initialize()
+    this.wireFeedback(button)
+    button.onTriggerUp.add(() => this.press("compose", () => this.pressCompose()))
+    this.composeButton = button
+    this.composeObj = obj
+    Theme.renderVectorIcon(this.iconSparkle, SPARKLE.px)
+      .then((tex) => {
+        const glyph = createChildSceneObjectWithParentLayer("ComposeSparkle", obj)
+        glyph.getTransform().setLocalPosition(new vec3(0, 0, SPARKLE.z))
+        const visual = glyph.createComponent("Component.RenderMeshVisual") as RenderMeshVisual
+        visual.mesh = quadMesh(SPARKLE.cm)
+        const material = this.iconMaterial.clone()
+        material.mainPass.baseTex = tex
+        material.mainPass.baseColor = Theme.color("cue")
+        visual.mainMaterial = material
+        // A fade group that already exists must pick up the new glyph.
+        this.fade?.refresh()
+      })
+      .catch((e) => print(`${TAG} ERROR: sparkle glyph failed: ${e}`))
   }
 
   private chip(obj: SceneObject, label: string, width: number, on: boolean): Button {
@@ -409,6 +601,76 @@ export class ConsoleUI extends BaseScriptComponent {
     button.onHoverExit.add(() => this.hover(false))
   }
 
+  /** Compose press: the DEV flag picks a missing function name so the real call fails. */
+  private pressCompose(): void {
+    if (!this.client || !this.flow) {
+      return
+    }
+    this.client.functionName = this.devForceAiFailure ? CHOREOGRAPH_DEV_MISSING_FUNCTION : CHOREOGRAPH_FUNCTION
+    if (this.devForceAiFailure) {
+      print(`${TAG} DEV: Compose calls "${this.client.functionName}" to force the AI fallback`)
+    }
+    this.flow.press()
+  }
+
+  /** One thin `conflict` tick per issue, at its time on the track (none for a safe show). */
+  private setTicks(report: SafetyReport): void {
+    if (!this.tickRoot || !this.slider) {
+      return
+    }
+    for (const t of this.ticks) {
+      t.destroy()
+    }
+    this.ticks = []
+    const duration = this.player.duration
+    this.tickTimes = duration > 0 ? report.issues.map((i) => i.time) : []
+    // Same mapping as the knob: value v sits at (v - 0.5) * (track - knob).
+    const travel = SCRUB.w - SCRUB.knob
+    for (const time of this.tickTimes) {
+      const obj = createChildSceneObjectWithParentLayer("IssueTick", this.tickRoot)
+      obj.getTransform().setLocalPosition(new vec3((time / duration - 0.5) * travel, 0, TICK.z))
+      const style: Partial<RoundedRectangleVisualParameters> = {
+        default: {baseType: "Color", baseColor: Theme.color("conflict"), hasBorder: false},
+      }
+      const visual = new RoundedRectangleVisual({sceneObject: obj, style})
+      visual.size = new vec3(TICK.w, TICK.h, 1)
+      visual.cornerRadius = TICK.w / 2
+      this.ticks.push(obj)
+    }
+    this.fade?.refresh()
+    if (this.tickTimes.length > 0) {
+      print(`${TAG} ${this.tickTimes.length} issue ticks at ${this.tickTimes.map((t) => t.toFixed(2)).join(", ")} s`)
+    }
+  }
+
+  /** While composing every control pauses; while an issue is open the chips and Compose pause and recede. */
+  private setBusy(busy: boolean): void {
+    this.busy = busy
+    this.applyInputState()
+  }
+
+  private applyInputState(): void {
+    const quiet = this.busy || this.issueOpen
+    for (const e of [this.playButton, this.restartButton, this.slider]) {
+      if (e) {
+        e.inputPaused = this.busy
+      }
+    }
+    for (const chip of this.chips.values()) {
+      chip.inputPaused = quiet
+    }
+    if (this.composeButton) {
+      this.composeButton.inputPaused = quiet
+    }
+    const target = this.issueOpen ? Intensity.consoleDimmed : 1
+    if (target !== this.recedeTo) {
+      this.recedeFrom = this.recede
+      this.recedeTo = target
+      this.recedeStart = getTime()
+      print(`${TAG} chips and Compose ${target < 1 ? "recede" : "return"}`)
+    }
+  }
+
   // ------------------------------------------------------------ behavior
 
   private tick(): void {
@@ -436,7 +698,8 @@ export class ConsoleUI extends BaseScriptComponent {
   private refresh(): void {
     const p = this.player
     if (this.status && getTime() >= this.status.until) {
-      this.status = null
+      const next = this.statusQueue.shift()
+      this.status = next ? {...next, until: getTime() + Theme.MotionS.statusHold} : null
     }
     const text = this.status ? this.status.text : p.label
     const token: TokenColorName = this.status ? this.status.token : "text"
@@ -484,6 +747,30 @@ export class ConsoleUI extends BaseScriptComponent {
     }
     this.refresh()
     this.updateDim()
+    this.updateRecede()
+    this.card?.update()
+  }
+
+  /** Chips and Compose: 50 % while an issue is open, through the console's fade group so it composes with the dim. */
+  private updateRecede(): void {
+    if (this.recede === this.recedeTo) {
+      return
+    }
+    const group = this.fadeGroup()
+    const k = smoothstep((getTime() - this.recedeStart) / Theme.MotionS.uiFade)
+    this.recede = k >= 1 ? this.recedeTo : this.recedeFrom + (this.recedeTo - this.recedeFrom) * k
+    for (const obj of [...this.chipObjs, this.composeObj]) {
+      if (obj) {
+        group.setOpacityScale(obj, this.recede)
+      }
+    }
+  }
+
+  private fadeGroup(): VisibilityGroup {
+    if (!this.fade) {
+      this.fade = new VisibilityGroup(this.getSceneObject())
+    }
+    return this.fade
   }
 
   /** Auto-dim (spec section 3): 50 % after 4 s without hover during playback, back on hover. */
@@ -500,11 +787,24 @@ export class ConsoleUI extends BaseScriptComponent {
     if (this.opacity === this.fadeTo) {
       return
     }
-    if (!this.fade) {
-      this.fade = new VisibilityGroup(this.getSceneObject())
-    }
+    const group = this.fadeGroup()
     const k = smoothstep((now - this.fadeStart) / Theme.MotionS.uiFade)
     this.opacity = k >= 1 ? this.fadeTo : this.fadeFrom + (this.fadeTo - this.fadeFrom) * k
-    this.fade.opacity = this.opacity
+    group.opacity = this.opacity
   }
+}
+
+/** A square quad in the XY plane, facing +Z, with UVs. */
+function quadMesh(size: number): RenderMesh {
+  const builder = new MeshBuilder([
+    {name: "position", components: 3},
+    {name: "texture0", components: 2},
+  ])
+  builder.topology = MeshTopology.Triangles
+  builder.indexType = MeshIndexType.UInt16
+  const h = size / 2
+  builder.appendVerticesInterleaved([-h, -h, 0, 0, 0, h, -h, 0, 1, 0, h, h, 0, 1, 1, -h, h, 0, 0, 1])
+  builder.appendIndices([0, 1, 2, 0, 2, 3])
+  builder.updateMesh()
+  return builder.getMesh()
 }

@@ -22,7 +22,7 @@ export const OPENING: ShowSpec = {
   scenes: [
     {shape: "sun", color: "gold", sizeM: 50, holdS: 5, transitionS: 8, note: "A warm rise to open the night"},
     {shape: "heart", color: "coral", sizeM: 45, holdS: 5, transitionS: 5, note: "A heart for the people here"},
-    {shape: "text", text: "HELLO", color: "sky", sizeM: 70, holdS: 6, transitionS: 8, note: "A clear greeting"},
+    {shape: "text", text: "HELLO", color: "warm", sizeM: 70, holdS: 6, transitionS: 8, note: "A clear greeting"},
   ],
 }
 
@@ -63,8 +63,8 @@ export const CROSSFIRE: ShowSpec = {
   title: "Crossfire",
   droneCount: 40,
   scenes: [
-    {shape: "ring", color: "sky", sizeM: 30, holdS: 3, transitionS: 8, drones: 40, note: "Left"},
-    {shape: "ring", color: "sky", sizeM: 30, holdS: 3, transitionS: 2, drones: 40, note: "Right, 80 m in 2 s"},
+    {shape: "ring", color: "white", sizeM: 30, holdS: 3, transitionS: 8, drones: 40, note: "Left"},
+    {shape: "ring", color: "white", sizeM: 30, holdS: 3, transitionS: 2, drones: 40, note: "Right, 80 m in 2 s"},
   ],
 }
 

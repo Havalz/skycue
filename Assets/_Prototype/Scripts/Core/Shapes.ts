@@ -43,6 +43,8 @@ export interface Formation {
   /** Spacing along outlines actually used, meters (0 for a forced count). */
   spacingM: number
   forced: boolean
+  /** True when the default spacing could not fit and the points were spread evenly instead. */
+  sparse?: boolean
 }
 
 export interface Extent {
@@ -103,7 +105,11 @@ export function buildFormation(req: ShapeRequest): Formation {
     }
     spacing *= Math.max(1.02, points.length / maxPoints)
   }
-  throw new Error(`[Shapes] could not fit ${req.shape} into ${maxPoints} points`)
+  // Fewer drones than the outline's corners and stroke ends need at any
+  // spacing (a 12-ray sun with 24 drones): spread them evenly along the
+  // outline instead. Found by the bounds property test in core-tests.
+  const points = sampleForced(geometry, maxPoints, req.seed)
+  return {points, spacingM: spacing, forced: false, sparse: true}
 }
 
 /** Exact bounding box of a shape's geometry at a given size, meters. */

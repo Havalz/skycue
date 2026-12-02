@@ -3,6 +3,7 @@
 
 import {scenariosIndex} from "Leaf.lspkg/Scenarios/decorator/ScenarioIndexDecorator"
 import {ScenarioMetadata} from "Leaf.lspkg/Scenarios/scenario/ScenarioMetadata"
+import {AiFallbackScenario} from "./AiFallbackScenario"
 import {CelebrationConflictRespaceScenario} from "./CelebrationConflictRespaceScenario"
 import {ConsoleButtonsScenario} from "./ConsoleButtonsScenario"
 import {CrossfireSlowdownScenario} from "./CrossfireSlowdownScenario"
@@ -22,5 +23,6 @@ export class LeafIndex extends BaseScriptComponent {
     {id: "system-events", typename: SystemEventsScenario.getTypeName()},
     {id: "celebration-conflict-respace", typename: CelebrationConflictRespaceScenario.getTypeName()},
     {id: "crossfire-slowdown", typename: CrossfireSlowdownScenario.getTypeName()},
+    {id: "ai-fallback", typename: AiFallbackScenario.getTypeName()},
   ]
 }

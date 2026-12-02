@@ -12,9 +12,30 @@
 // After a fix only the affected parts are recompiled (Compiler.recompileScene
 // or Compiler.retimeTransition) and only the affected segments are checked
 // again (Safety.checkShow with `recheck`).
+//
+// Fixes are prepared ahead of playback (prepareFixes): baked for the presets
+// (tools/bake-presets.ts) and computed during Composing for AI shows, one
+// stage per frame. Pressing the fix button only swaps in the prepared result.
 
-import {type CompiledShow, clampedSizeM, recompileScene, retimeTransition, safeDurationS} from "./Compiler"
-import {DEFAULT_SAFETY_LIMITS, type SafetyIssue, type SafetyLimits, type SafetyReport, checkShow, minSeparation} from "./Safety"
+import {
+  type CompiledShow,
+  type Steps,
+  clampedSizeM,
+  drain,
+  recompileSceneSteps,
+  retimeTransition,
+  safeDurationS,
+} from "./Compiler"
+import {
+  DEFAULT_SAFETY_LIMITS,
+  type SafetyIssue,
+  type SafetyLimits,
+  type SafetyReport,
+  checkShowSteps,
+  groupIssues,
+  minSeparation,
+} from "./Safety"
+import {Copy} from "./Tokens"
 import {buildFormation} from "./Shapes"
 import {type SceneSpec, ShowSpecLimits} from "./ShowSpec"
 
@@ -37,13 +58,67 @@ export function applyFix(
   issue: SafetyIssue,
   limits: SafetyLimits = DEFAULT_SAFETY_LIMITS,
 ): FixResult | null {
+  return drain(applyFixSteps(show, report, issue, limits))
+}
+
+/** applyFix, one stage per recompile or rechecked segment. */
+export function* applyFixSteps(
+  show: CompiledShow,
+  report: SafetyReport,
+  issue: SafetyIssue,
+  limits: SafetyLimits = DEFAULT_SAFETY_LIMITS,
+): Steps<FixResult | null> {
   if (issue.fix === "respace" && issue.fixSceneIndex >= 0) {
-    return respace(show, report, issue.fixSceneIndex, limits)
+    return yield* respaceSteps(show, report, issue.fixSceneIndex, limits)
   }
   if (issue.fix === "slowDown" && issue.fixSceneIndex >= 0) {
-    return slowDown(show, report, issue.fixSceneIndex, limits)
+    return yield* slowDownSteps(show, report, issue.fixSceneIndex, limits)
   }
   return null
+}
+
+/**
+ * The Fixed card's result and its cost (spec section 3): after Respace the
+ * show's closest pass and how many of the scene's drones stay lit, after Slow
+ * down the move's new peak speed and how much longer the show got.
+ */
+export function fixedCardCopy(before: CompiledShow, issue: SafetyIssue, fix: FixResult): string {
+  if (issue.fix === "slowDown") {
+    const seg = fix.show.segments[issue.segmentIndex]
+    return Copy.slowedDown(seg.peakSpeedMps, fix.show.duration - before.duration)
+  }
+  const s = issue.fixSceneIndex
+  return Copy.respaced(fix.report.closestPassM, fix.show.scenes[s].activeCount, before.scenes[s].activeCount)
+}
+
+/** A fix prepared for one issue group (Safety.groupIssues), keyed by the group key. */
+export interface PreparedFix {
+  key: string
+  fix: FixResult
+}
+
+/** Prepares the fix for every issue group that has one, applied to the group's worst issue. */
+export function prepareFixes(show: CompiledShow, report: SafetyReport, limits: SafetyLimits = DEFAULT_SAFETY_LIMITS): PreparedFix[] {
+  return drain(prepareFixesSteps(show, report, limits))
+}
+
+/** prepareFixes, one stage per step of each fix. */
+export function* prepareFixesSteps(
+  show: CompiledShow,
+  report: SafetyReport,
+  limits: SafetyLimits = DEFAULT_SAFETY_LIMITS,
+): Steps<PreparedFix[]> {
+  const out: PreparedFix[] = []
+  for (const group of groupIssues(report)) {
+    if (group.worst.fix === null) {
+      continue
+    }
+    const fix = yield* applyFixSteps(show, report, group.worst, limits)
+    if (fix) {
+      out.push({key: group.key, fix})
+    }
+  }
+  return out
 }
 
 /** Most Respace rounds: a first scale, then follow-ups for moves that still dip. */
@@ -58,6 +133,16 @@ export const RESPACE_MAX_ROUNDS = 4
  * stop it.
  */
 export function respace(show: CompiledShow, report: SafetyReport, s: number, limits: SafetyLimits = DEFAULT_SAFETY_LIMITS): FixResult {
+  return drain(respaceSteps(show, report, s, limits))
+}
+
+/** respace, one stage per recompile step and rechecked segment. */
+export function* respaceSteps(
+  show: CompiledShow,
+  report: SafetyReport,
+  s: number,
+  limits: SafetyLimits = DEFAULT_SAFETY_LIMITS,
+): Steps<FixResult> {
   const scene = show.scenes[s]
   const minSep = limits.minSeparationM
   const formationBefore = minSeparation(scene.slots, scene.activeCount, minSep)
@@ -86,10 +171,11 @@ export function respace(show: CompiledShow, report: SafetyReport, s: number, lim
       // Bounds stop the scale: turn drones off evenly until the spacing passes.
       drones = largestSpacedCount(show, s, next, drones, targetSep)
       next = {...next, drones}
+      yield "respace count"
     }
-    const fixed = recompileScene(show, s, next, "")
+    const fixed = yield* recompileSceneSteps(show, s, next, "")
     // The formation and every assignment after it changed: recheck from the move into scene s.
-    result = {show: fixed, report: checkShow(fixed, limits, report, rechecked)}
+    result = {show: fixed, report: yield* checkShowSteps(fixed, limits, report, rechecked)}
     const left = worstTouching(fixed, result.report, s)
     if (left >= minSep) {
       break
@@ -113,6 +199,16 @@ export function respace(show: CompiledShow, report: SafetyReport, s: number, lim
 
 /** Slow down the transition into scene `s`. */
 export function slowDown(show: CompiledShow, report: SafetyReport, s: number, limits: SafetyLimits = DEFAULT_SAFETY_LIMITS): FixResult {
+  return drain(slowDownSteps(show, report, s, limits))
+}
+
+/** slowDown as a staged computation (a single recheck). */
+export function* slowDownSteps(
+  show: CompiledShow,
+  report: SafetyReport,
+  s: number,
+  limits: SafetyLimits = DEFAULT_SAFETY_LIMITS,
+): Steps<FixResult> {
   const index = show.segments.findIndex((g) => g.kind === "transition" && g.sceneIndex === s)
   const seg = show.segments[index]
   const before = seg.t1 - seg.t0
@@ -122,7 +218,7 @@ export function slowDown(show: CompiledShow, report: SafetyReport, s: number, li
     `(${round1(seg.maxDistanceM)} m, peak ${round1(seg.peakSpeedMps)} -> ${round1((1.5 * seg.maxDistanceM) / T)} m/s)`
   const fixed = retimeTransition(show, s, T, change)
   // Positions are unchanged, so only this segment's speed changes; the rest are re-timed.
-  return {show: fixed, report: checkShow(fixed, limits, report, [index]), change, rechecked: [index]}
+  return {show: fixed, report: yield* checkShowSteps(fixed, limits, report, [index]), change, rechecked: [index]}
 }
 
 // ---------------------------------------------------------------- internals
