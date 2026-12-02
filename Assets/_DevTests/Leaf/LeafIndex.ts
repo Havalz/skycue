@@ -8,6 +8,7 @@ import {AiLiveScenario} from "./AiLiveScenario"
 import {CelebrationConflictRespaceScenario} from "./CelebrationConflictRespaceScenario"
 import {ConsoleButtonsScenario} from "./ConsoleButtonsScenario"
 import {CrossfireSlowdownScenario} from "./CrossfireSlowdownScenario"
+import {FixAllScenario} from "./FixAllScenario"
 import {ConsoleReachIKScenario} from "./ConsoleReachIKScenario"
 import {OpeningPlaysScenario} from "./OpeningPlaysScenario"
 import {ScrubPausesScenario} from "./ScrubPausesScenario"
@@ -31,6 +32,14 @@ export class LeafIndex extends BaseScriptComponent {
       parameters: {
         prompt: {default: "1", type: "enum", options: ["1", "2", "3"]},
         mode: {default: "live", type: "enum", options: ["live", "fail"]},
+      },
+    },
+    {
+      id: "fix-all",
+      typename: FixAllScenario.getTypeName(),
+      parameters: {
+        prompt: {default: "3", type: "enum", options: ["1", "3"]},
+        phase: {default: "after", type: "enum", options: ["before", "after"]},
       },
     },
   ]

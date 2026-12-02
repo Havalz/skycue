@@ -56,6 +56,13 @@ export interface SceneSpec {
   note?: string
   /** Optional: forces the active drone count. By default the count comes from the spacing. */
   drones?: number
+  /**
+   * Internal, never authored: the outline spacing for this scene, meters. Only
+   * the move Respace sets it, scaling it with sizeM so the formation is an
+   * exact scaled copy (same drones, same layout). The validator drops it from
+   * any input, so AI shows cannot set it.
+   */
+  spacingM?: number
 }
 
 /** A whole show. Takeoff and landing are added automatically by the compiler. */

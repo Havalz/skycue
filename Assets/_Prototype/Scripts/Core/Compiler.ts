@@ -28,8 +28,8 @@
 // Coordinates are show space (Core/Venue.ts): meters, origin at the venue
 // center on the ground, x right, y up, z toward the audience.
 
-import {assignMinSquared} from "./Assignment"
-import {buildFormation, shapeExtent, shapeLabel} from "./Shapes"
+import {assignMinSquaredSteps} from "./Assignment"
+import {buildFormationSteps, shapeExtent, shapeLabel} from "./Shapes"
 import {type SceneSpec, validateShowSpec} from "./ShowSpec"
 import {DEFAULT_SHOW_COLOR, Motion, type ShowColorName, ShowPalette, hexToRgb01} from "./Tokens"
 import {type Vec3M, Venue, padPositions} from "./Venue"
@@ -199,7 +199,7 @@ export function* compileShowSteps(input: unknown, options: CompileOptions = {}):
   const N = spec.droneCount
   const scenes: CompiledScene[] = []
   for (let s = 0; s < spec.scenes.length; s++) {
-    scenes.push(buildScene(spec.scenes[s], s, N, opts, log))
+    scenes.push(yield* buildSceneSteps(spec.scenes[s], s, N, opts, log))
     yield `formation ${s + 1}`
   }
   const keyframes = yield* chainKeyframesSteps([padKeyframe(N)], scenes, opts)
@@ -216,12 +216,30 @@ export function recompileScene(show: CompiledShow, s: number, spec: SceneSpec, l
 }
 
 /** recompileScene, one stage per step. */
-export function* recompileSceneSteps(show: CompiledShow, s: number, spec: SceneSpec, logLine: string): Steps<CompiledShow> {
-  const log = [...show.log, logLine]
+export function recompileSceneSteps(show: CompiledShow, s: number, spec: SceneSpec, logLine: string): Steps<CompiledShow> {
+  return recompileScenesSteps(show, [[s, spec]], logLine)
+}
+
+/**
+ * Rebuilds several scenes from new specs (the transition Respace scales both
+ * ends of a move) and recompiles from the earliest of them: keyframes before
+ * it are kept, other formations are reused, and the assignments from there to
+ * the landing are redone.
+ */
+export function* recompileScenesSteps(
+  show: CompiledShow,
+  changes: ReadonlyArray<readonly [number, SceneSpec]>,
+  logLine: string,
+): Steps<CompiledShow> {
+  const log = logLine ? [...show.log, logLine] : show.log.slice()
   const scenes = show.scenes.slice()
-  scenes[s] = buildScene(spec, s, show.droneCount, show.options, log)
-  yield `formation ${s + 1}`
-  const keyframes = yield* chainKeyframesSteps(show.keyframes.slice(0, s + 1), scenes, show.options)
+  let first = scenes.length
+  for (const [s, spec] of changes) {
+    scenes[s] = yield* buildSceneSteps(spec, s, show.droneCount, show.options, log)
+    first = Math.min(first, s)
+    yield `formation ${s + 1}`
+  }
+  const keyframes = yield* chainKeyframesSteps(show.keyframes.slice(0, first + 1), scenes, show.options)
   return assemble(show.title, show.droneCount, scenes, keyframes, log, show.options)
 }
 
@@ -285,7 +303,8 @@ function resolveOptions(o: CompileOptions): ResolvedCompileOptions {
 }
 
 /** Formation and reserve slots for one scene, with the envelope clamp. */
-function buildScene(scene: SceneSpec, s: number, N: number, opts: ResolvedCompileOptions, log: string[]): CompiledScene {
+/** One scene's formation and slots, resumable between the formation's sampling attempts. */
+function* buildSceneSteps(scene: SceneSpec, s: number, N: number, opts: ResolvedCompileOptions, log: string[]): Steps<CompiledScene> {
   const label = shapeLabel(scene.shape, scene.text)
   const off = opts.sceneOffsetsM[s] ?? {x: 0, y: 0, z: 0}
   const center: Vec3M = {x: off.x, y: Venue.formationCenterAltM + off.y, z: Venue.imagePlaneZM + off.z}
@@ -302,16 +321,16 @@ function buildScene(scene: SceneSpec, s: number, N: number, opts: ResolvedCompil
     )
   }
 
-  const formation = buildFormation({
+  const formation = yield* buildFormationSteps({
     shape: scene.shape,
     sizeM,
     text: scene.text,
-    spacingM: opts.spacingM,
+    spacingM: Math.max(scene.spacingM ?? opts.spacingM, opts.minSeparationM),
     minSeparationM: opts.minSeparationM,
     maxPoints: N,
     forcedCount: scene.drones,
     seed: opts.seed,
-  })
+  }, `formation ${s + 1}`)
   const active = formation.points.length
   if (scene.drones !== undefined && active !== scene.drones) {
     log.push(`scene ${s + 1} (${label}): forced ${scene.drones} drones -> ${active}`)
@@ -357,7 +376,7 @@ function* chainKeyframesSteps(prefix: Keyframe[], scenes: CompiledScene[], opts:
   for (let s = keyframes.length - 1; s < scenes.length; s++) {
     const scene = scenes[s]
     const prev = keyframes[keyframes.length - 1]
-    const assign = assignSlots(prev.positions, scene.slots, N, opts.assignment)
+    const assign = yield* assignSlotsSteps(prev.positions, scene.slots, N, opts.assignment, `assignment ${s + 1}`)
     const color = rgbOf(scene.spec.color)
     const next: Keyframe = {
       positions: new Float32Array(N * 3),
@@ -384,7 +403,7 @@ function* chainKeyframesSteps(prefix: Keyframe[], scenes: CompiledScene[], opts:
   // Landing: every drone back to a pad slot, LEDs warm white.
   const pad = flatten(padPositions(N))
   const last = keyframes[keyframes.length - 1]
-  const landAssign = assignSlots(last.positions, pad, N, "optimal")
+  const landAssign = yield* assignSlotsSteps(last.positions, pad, N, "optimal", "assignment landing")
   yield "assignment landing"
   const landed = uniformKeyframe(new Float32Array(N * 3), rgbOf(DEFAULT_SHOW_COLOR), 1)
   landed.slotOf = Int32Array.from(landAssign)
@@ -398,8 +417,9 @@ function* chainKeyframesSteps(prefix: Keyframe[], scenes: CompiledScene[], opts:
   return keyframes
 }
 
-function assignSlots(from: Float32Array, slots: Float32Array, N: number, mode: AssignmentMode): Int32Array {
-  const optimal = assignMinSquared(from, slots, N)
+/** The assignment for one move, resumable: it yields between the solver's chunks (Assignment.ts). */
+function* assignSlotsSteps(from: Float32Array, slots: Float32Array, N: number, mode: AssignmentMode, label: string): Steps<Int32Array> {
+  const optimal = yield* assignMinSquaredSteps(from, slots, N, label)
   if (mode === "optimal") {
     return optimal
   }

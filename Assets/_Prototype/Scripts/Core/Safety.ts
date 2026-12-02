@@ -47,8 +47,25 @@ export const DEFAULT_SAFETY_LIMITS: SafetyLimits = {
 /** Samples per move (spec: 24 steps per transition). */
 export const MOVE_SAMPLES = 24
 
+/**
+ * The staged check yields after every sample: one sample of 300 drones takes
+ * up to about 30 ms in the Lens preview (P4 review), so a chunk of several
+ * samples alone broke the 50 ms frame limit.
+ */
+export const SAMPLES_PER_STAGE = 1
+
 export type IssueType = "density" | "speed" | "bounds"
-export type FixKind = "respace" | "slowDown"
+/**
+ * respace:     a dense formation (the hold, or a move whose end is too dense).
+ * respaceMove: a move whose ends are both well spaced but whose paths pass too
+ *              close; Respace scales the formations at both ends (P4 review).
+ * slowDown:    a transition faster than the speed limit.
+ * Every issue the checker can raise has one of these, except bounds issues
+ * and takeoff or landing speed issues, which cannot occur by construction
+ * (the envelope clamp and the computed durations; the core property test
+ * asserts both).
+ */
+export type FixKind = "respace" | "respaceMove" | "slowDown"
 
 export interface SafetyIssue {
   type: IssueType
@@ -68,7 +85,11 @@ export interface SafetyIssue {
   drones: number[]
   /** The fix button for this issue, or null when no deterministic fix applies. */
   fix: FixKind | null
-  /** Scene the fix changes: the dense formation (Respace) or the slow transition (Slow down); -1 without a fix. */
+  /**
+   * Scene the fix changes: the dense formation (respace), the scene end of the
+   * move (respaceMove: the scene it forms, or the last scene for the landing)
+   * or the scene the fast transition forms (slowDown); -1 without a fix.
+   */
   fixSceneIndex: number
 }
 
@@ -117,7 +138,12 @@ export function* checkShowSteps(
 ): Steps<SafetyReport> {
   const N = show.droneCount
   const scratch = new Float32Array(N * 3)
+  const fresh = !grids.has(limits.minSeparationM)
   const sep = gridFor(limits.minSeparationM)
+  if (fresh) {
+    // First use allocates the grid: its own stage (the Lens also warms it at start, see warmSafetyGrid).
+    yield "check grid"
+  }
   let samples = 0
   const segs: SegmentSafety[] = []
   for (let i = 0; i < show.segments.length; i++) {
@@ -127,7 +153,7 @@ export function* checkShowSteps(
       segs.push({...reuse, issues: reuse.issues.map((issue) => ({...issue}))})
       continue
     }
-    const r = checkSegment(show, i, limits, sep, scratch)
+    const r = yield* checkSegmentSteps(show, i, limits, sep, scratch)
     samples += r.samples
     segs.push(r.result)
     yield `check segment ${i}`
@@ -169,7 +195,11 @@ export interface IssueGroup {
 
 /** The group key of an issue (see IssueGroup). */
 export function issueGroupKey(issue: SafetyIssue): string {
-  return issue.fix !== null ? `${issue.type}/${issue.fix}/scene ${issue.fixSceneIndex}` : `${issue.type}/none/segment ${issue.segmentIndex}`
+  if (issue.fix === null || issue.fix === "respaceMove") {
+    // A crossing belongs to its own move (the landing and the move into the last scene share a scene end).
+    return `${issue.type}/${issue.fix ?? "none"}/segment ${issue.segmentIndex}`
+  }
+  return `${issue.type}/${issue.fix}/scene ${issue.fixSceneIndex}`
 }
 
 /** The report's issues grouped by cause, in order of each group's first issue. */
@@ -191,6 +221,14 @@ export function groupIssues(report: SafetyReport): IssueGroup[] {
   return Array.from(groups.values())
 }
 
+/**
+ * Allocates the separation grid ahead of time (about 0.5 MB), so the first
+ * compose never pays for it inside a frame.
+ */
+export function warmSafetyGrid(minSeparationM: number = ShowLimits.minSeparationM): void {
+  gridFor(minSeparationM)
+}
+
 /** Minimum distance between any two of the first `count` points (xyz), via the same spatial hash. */
 export function minSeparation(positions: Float32Array, count: number, minSeparationM: number = ShowLimits.minSeparationM): number {
   return gridFor(minSeparationM).closest(positions, count).d
@@ -198,13 +236,13 @@ export function minSeparation(positions: Float32Array, count: number, minSeparat
 
 // ---------------------------------------------------------------- internals
 
-function checkSegment(
+function* checkSegmentSteps(
   show: CompiledShow,
   index: number,
   limits: SafetyLimits,
   grid: SeparationGrid,
   scratch: Float32Array,
-): {result: SegmentSafety; samples: number} {
+): Steps<{result: SegmentSafety; samples: number}> {
   const seg = show.segments[index]
   const N = show.droneCount
   const a = show.keyframes[seg.from].positions
@@ -216,7 +254,11 @@ function checkSegment(
 
   let closest = {d: Infinity, i: -1, j: -1, u: 0, mid: {x: 0, y: 0, z: 0}}
   let worstBounds = {excess: 0, drone: -1, u: 0, at: {x: 0, y: 0, z: 0}}
-  for (const u of us) {
+  for (let n = 0; n < us.length; n++) {
+    if (n > 0 && n % SAMPLES_PER_STAGE === 0) {
+      yield `check segment ${index}`
+    }
+    const u = us[n]
     const e = isMove ? smoothstep(u) : 0
     for (let k = 0; k < N * 3; k++) {
       scratch[k] = a[k] + (b[k] - a[k]) * e
@@ -252,7 +294,9 @@ function checkSegment(
   const issues: SafetyIssue[] = []
   const base = {segmentIndex: index, segmentKind: seg.kind, sceneIndex: seg.sceneIndex, time: 0}
   if (closest.d < limits.minSeparationM) {
-    const fixScene = denseScene(show, index, limits)
+    const dense = denseScene(show, index, limits)
+    // Both ends well spaced: the paths pass too close, and Respace scales the move's scene ends.
+    const fixScene = dense >= 0 ? dense : seg.to <= show.scenes.length ? seg.to - 1 : seg.from - 1
     issues.push({
       ...base,
       type: "density",
@@ -261,7 +305,7 @@ function checkSegment(
       value: closest.d,
       limit: limits.minSeparationM,
       drones: [closest.i, closest.j],
-      fix: fixScene >= 0 ? "respace" : null,
+      fix: dense >= 0 ? "respace" : "respaceMove",
       fixSceneIndex: fixScene,
     })
   }
@@ -334,25 +378,35 @@ function denseScene(show: CompiledShow, index: number, limits: SafetyLimits): nu
   return -1
 }
 
-/** One grid per cell size, allocated once (about 4 MB) and cleared after every use. */
+/**
+ * One grid per minimum separation, allocated once (about 0.5 MB) and cleared
+ * after every use. Heads store index + 1 so an empty cell is 0: the typed
+ * array comes zeroed and needs no fill (a fill took about 40 ms in the Lens).
+ */
 const grids = new Map<number, SeparationGrid>()
-function gridFor(cell: number): SeparationGrid {
-  let g = grids.get(cell)
+function gridFor(minSeparationM: number): SeparationGrid {
+  let g = grids.get(minSeparationM)
   if (!g) {
-    g = new SeparationGrid(cell, 512)
-    grids.set(cell, g)
+    g = new SeparationGrid(SeparationGrid.REACH_CELLS * minSeparationM, 512)
+    grids.set(minSeparationM, g)
   }
   return g
 }
 
 /**
- * Uniform spatial hash, cell size = minimum separation, stored as linked
- * lists over a fixed grid that covers the geofence with margin. Points outside
- * are clamped to the border cells, which can only add candidate pairs, never
- * lose one. Each pair is tested once.
+ * Uniform spatial hash stored as linked lists over a fixed grid that covers
+ * the geofence with margin. Points outside are clamped to the border cells,
+ * which can only add candidate pairs, never lose one. Each pair is tested once.
+ *
+ * Cells are twice the minimum separation and each point looks at its 27
+ * neighbour cells, so every pair closer than 2 x minimum separation is found
+ * (the same guarantee as 1 x cells with a reach of 2, at 27 cell lookups per
+ * point instead of 125: a check sample took up to 54 ms in the Lens before).
  */
 class SeparationGrid {
-  private static readonly REACH = 2
+  /** Cell size in minimum separations: pairs closer than this many are always found. */
+  static readonly REACH_CELLS = 2
+  private static readonly REACH = 1
   private readonly cell: number
   private readonly nx: number
   private readonly ny: number
@@ -377,7 +431,7 @@ class SeparationGrid {
     this.nx = Math.ceil((2 * halfX) / cell) + 2 * r + 1
     this.ny = Math.ceil(145 / cell) + 2 * r + 1
     this.nz = Math.ceil((2 * halfZ) / cell) + 2 * r + 1
-    this.head = new Int32Array(this.nx * this.ny * this.nz).fill(-1)
+    this.head = new Int32Array(this.nx * this.ny * this.nz)
     this.next = new Int32Array(capacity)
     this.touched = new Int32Array(capacity)
     const offs: number[] = []
@@ -411,7 +465,7 @@ class SeparationGrid {
       const cz = clampInt(Math.floor((z - this.oz) * inv) + r, r, this.nz - 1 - r)
       const c = (cx * this.ny + cy) * this.nz + cz
       for (let o = 0; o < this.offsets.length; o++) {
-        for (let j = this.head[c + this.offsets[o]]; j >= 0; j = this.next[j]) {
+        for (let j = this.head[c + this.offsets[o]] - 1; j >= 0; j = this.next[j]) {
           const dx = p[j * 3] - x
           const dy = p[j * 3 + 1] - y
           const dz = p[j * 3 + 2] - z
@@ -423,12 +477,12 @@ class SeparationGrid {
           }
         }
       }
-      this.next[i] = this.head[c]
-      this.head[c] = i
+      this.next[i] = this.head[c] - 1
+      this.head[c] = i + 1
       this.touched[i] = c
     }
     for (let i = 0; i < count; i++) {
-      this.head[this.touched[i]] = -1
+      this.head[this.touched[i]] = 0
     }
     // Pairs farther than REACH cells may be missed, so only report what the grid guarantees.
     const d = Math.sqrt(best)

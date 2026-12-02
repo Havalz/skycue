@@ -1,0 +1,10 @@
+{
+  "version": "skycue.show.v1",
+  "title": "Calm Wedding Opening",
+  "droneCount": 300,
+  "scenes": [
+    {"shape": "ring", "color": "gold", "sizeM": 30, "holdS": 5, "transitionS": 6},
+    {"shape": "heart", "color": "rose", "sizeM": 40, "holdS": 6, "transitionS": 6},
+    {"shape": "text", "text": "LOVE", "color": "warm", "sizeM": 50, "holdS": 8, "transitionS": 5}
+  ]
+}

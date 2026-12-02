@@ -19,8 +19,33 @@
 // benchmark transitions it is 3.8x faster than the Hungarian in Node and
 // reaches the same optimum on all of them. Deterministic.
 //
+// Resumable (P4 review): the solver is a generator (`solveAssignmentSteps`,
+// `assignMinSquaredSteps`) that yields between bounded chunks of work, so the
+// Lens can spread one 300-drone assignment over several frames under a
+// per-frame time budget (ShowPlayer). One AI transition took a single 1.6 s
+// frame in live test 2. `assignMinSquared` and `solveAssignment` run the same
+// generator to completion, so both paths give bit-identical results.
+//
 // The Hungarian method is kept as `solveAssignmentHungarian`, a reference the
 // Core tests compare against (same optimal cost on every instance).
+
+/**
+ * A resumable computation: yields a short label after each bounded chunk of
+ * work and returns the result. Structurally the same as Compiler.Steps, so
+ * the compiler can `yield*` into it (no import, to keep this module a leaf).
+ */
+export type AssignSteps<T> = Generator<string, T, void>
+
+/**
+ * Chunk sizes for the resumable solver (spec section 5, P4 review: no frame
+ * may block more than 50 ms while composing). Each chunk is O(n) to O(n^2)
+ * work on at most CHUNK_ROWS rows, a few ms in the Lens at n = 300; the
+ * caller runs chunks until its per-frame time budget is spent.
+ */
+const CHUNK_ROWS = 12
+const CHUNK_REDUCTIONS = 24
+/** A shortest augmenting path yields after this many scanned columns (each scan is O(n)). */
+const CHUNK_SCANS = 64
 
 /**
  * Optimal assignment that minimizes the sum of squared distances.
@@ -30,20 +55,17 @@
  * @returns     `assign[i]` = index of the goal slot for drone i (a permutation)
  */
 export function assignMinSquared(from: ArrayLike<number>, to: ArrayLike<number>, n: number): Int32Array {
+  return drainSteps(assignMinSquaredSteps(from, to, n))
+}
+
+/** assignMinSquared, resumable: the cost matrix in row chunks, then the solver's chunks. */
+export function* assignMinSquaredSteps(from: ArrayLike<number>, to: ArrayLike<number>, n: number, label = "assignment"): AssignSteps<Int32Array> {
   const cost = new Float64Array(n * n)
-  for (let i = 0; i < n; i++) {
-    const ax = from[i * 3]
-    const ay = from[i * 3 + 1]
-    const az = from[i * 3 + 2]
-    const row = i * n
-    for (let j = 0; j < n; j++) {
-      const dx = to[j * 3] - ax
-      const dy = to[j * 3 + 1] - ay
-      const dz = to[j * 3 + 2] - az
-      cost[row + j] = dx * dx + dy * dy + dz * dz
-    }
+  for (let r0 = 0; r0 < n; r0 += CHUNK_ROWS) {
+    costRows(cost, from, to, n, r0, Math.min(n, r0 + CHUNK_ROWS))
+    yield `${label} cost`
   }
-  return solveAssignment(cost, n)
+  return yield* solveAssignmentSteps(cost, n, label)
 }
 
 /**
@@ -55,6 +77,17 @@ export function assignMinSquared(from: ArrayLike<number>, to: ArrayLike<number>,
  * minimal reduced cost `cost[i][j] - v[j]`.
  */
 export function solveAssignment(cost: Float64Array, n: number): Int32Array {
+  return drainSteps(solveAssignmentSteps(cost, n))
+}
+
+/**
+ * solveAssignment, resumable. The phases are the same and run in the same
+ * order on the same state, so the result is bit-identical to running it in
+ * one go; it only yields between chunks: column minima and reduction transfer
+ * in row chunks, augmenting row reduction in chunks of reductions, and one
+ * shortest augmenting path per chunk.
+ */
+export function* solveAssignmentSteps(cost: Float64Array, n: number, label = "assignment"): AssignSteps<Int32Array> {
   const x = new Int32Array(n).fill(-1) // row -> column
   const y = new Int32Array(n).fill(-1) // column -> row
   const v = new Float64Array(n)
@@ -66,40 +99,11 @@ export function solveAssignment(cost: Float64Array, n: number): Int32Array {
     return x
   }
   const free = new Int32Array(n)
-  let numFree = columnReduction(cost, n, x, y, v, free)
-  for (let pass = 0; pass < 2 && numFree > 0; pass++) {
-    numFree = augmentingRowReduction(cost, n, x, y, v, free, numFree)
-  }
-  if (numFree > 0) {
-    const d = new Float64Array(n)
-    const pred = new Int32Array(n)
-    const cols = new Int32Array(n)
-    for (let f = 0; f < numFree; f++) {
-      augmentFrom(cost, n, free[f], x, y, v, d, pred, cols)
-    }
-  }
-  return x
-}
-
-/** Column reduction and reduction transfer. Fills `free` with unmatched rows; returns their count. */
-function columnReduction(
-  cost: Float64Array,
-  n: number,
-  x: Int32Array,
-  y: Int32Array,
-  v: Float64Array,
-  free: Int32Array,
-): number {
+  // Column reduction: column minima over row chunks, then the reduction transfer.
   v.fill(Infinity)
-  for (let i = 0; i < n; i++) {
-    const row = i * n
-    for (let j = 0; j < n; j++) {
-      const c = cost[row + j]
-      if (c < v[j]) {
-        v[j] = c
-        y[j] = i
-      }
-    }
+  for (let r0 = 0; r0 < n; r0 += CHUNK_ROWS) {
+    columnMinima(cost, n, y, v, r0, Math.min(n, r0 + CHUNK_ROWS))
+    yield `${label} column reduction`
   }
   const unique = new Uint8Array(n).fill(1)
   for (let j = n - 1; j >= 0; j--) {
@@ -111,10 +115,86 @@ function columnReduction(
       y[j] = -1
     }
   }
-  let numFree = 0
-  for (let i = 0; i < n; i++) {
+  const counter = {numFree: 0}
+  for (let r0 = 0; r0 < n; r0 += CHUNK_ROWS) {
+    reductionTransfer(cost, n, x, v, free, unique, counter, r0, Math.min(n, r0 + CHUNK_ROWS))
+    yield `${label} reduction transfer`
+  }
+  let numFree = counter.numFree
+  for (let pass = 0; pass < 2 && numFree > 0; pass++) {
+    const arr = startRowReduction(numFree)
+    while (!rowReductionChunk(cost, n, x, y, v, free, arr, CHUNK_REDUCTIONS)) {
+      yield `${label} row reduction`
+    }
+    numFree = arr.newFree
+    yield `${label} row reduction`
+  }
+  if (numFree > 0) {
+    const d = new Float64Array(n)
+    const pred = new Int32Array(n)
+    const cols = new Int32Array(n)
+    for (let f = 0; f < numFree; f++) {
+      yield* augmentFrom(cost, n, free[f], x, y, v, d, pred, cols, label)
+      yield `${label} augment`
+    }
+  }
+  return x
+}
+
+function drainSteps<T>(steps: AssignSteps<T>): T {
+  for (;;) {
+    const r = steps.next()
+    if (r.done) {
+      return r.value
+    }
+  }
+}
+
+/** Rows [r0, r1) of the squared-distance cost matrix. */
+function costRows(cost: Float64Array, from: ArrayLike<number>, to: ArrayLike<number>, n: number, r0: number, r1: number): void {
+  for (let i = r0; i < r1; i++) {
+    const ax = from[i * 3]
+    const ay = from[i * 3 + 1]
+    const az = from[i * 3 + 2]
+    const row = i * n
+    for (let j = 0; j < n; j++) {
+      const dx = to[j * 3] - ax
+      const dy = to[j * 3 + 1] - ay
+      const dz = to[j * 3 + 2] - az
+      cost[row + j] = dx * dx + dy * dy + dz * dz
+    }
+  }
+}
+
+/** Column reduction, first half: the minimum of each column over rows [r0, r1) (lowest row wins ties). */
+function columnMinima(cost: Float64Array, n: number, y: Int32Array, v: Float64Array, r0: number, r1: number): void {
+  for (let i = r0; i < r1; i++) {
+    const row = i * n
+    for (let j = 0; j < n; j++) {
+      const c = cost[row + j]
+      if (c < v[j]) {
+        v[j] = c
+        y[j] = i
+      }
+    }
+  }
+}
+
+/** Column reduction, second half (reduction transfer) for rows [r0, r1): collects free rows in order. */
+function reductionTransfer(
+  cost: Float64Array,
+  n: number,
+  x: Int32Array,
+  v: Float64Array,
+  free: Int32Array,
+  unique: Uint8Array,
+  counter: {numFree: number},
+  r0: number,
+  r1: number,
+): void {
+  for (let i = r0; i < r1; i++) {
     if (x[i] < 0) {
-      free[numFree++] = i
+      free[counter.numFree++] = i
     } else if (unique[i] === 1) {
       const j1 = x[i]
       const row = i * n
@@ -130,29 +210,44 @@ function columnReduction(
       v[j1] -= min
     }
   }
-  return numFree
 }
 
-/** One augmenting row reduction pass over `free[0..numFree)`. Returns the rows still free. */
-function augmentingRowReduction(
+/** State of one augmenting row reduction pass over `free[0..numFree)`, kept between chunks. */
+interface RowReduction {
+  current: number
+  newFree: number
+  steps: number
+  numFree: number
+  maxSteps: number
+}
+
+function startRowReduction(numFree: number): RowReduction {
+  // Near-tie geometric costs make the reduction ping-pong on tiny price steps;
+  // past 2 steps per free row it costs more than augmenting (P2 measurement:
+  // Kazmar's cap of current * n spent up to 92k steps on one transition).
+  return {current: 0, newFree: 0, steps: 0, numFree, maxSteps: 2 * numFree}
+}
+
+/**
+ * Runs up to `budget` reductions of the pass. Returns true when the pass is
+ * complete; `newFree` then holds the rows that are still free.
+ */
+function rowReductionChunk(
   cost: Float64Array,
   n: number,
   x: Int32Array,
   y: Int32Array,
   v: Float64Array,
   free: Int32Array,
-  numFree: number,
-): number {
-  let current = 0
-  let newFree = 0
-  let steps = 0
-  // Near-tie geometric costs make the reduction ping-pong on tiny price steps;
-  // past 2 steps per free row it costs more than augmenting (P2 measurement:
-  // Kazmar's cap of current * n spent up to 92k steps on one transition).
-  const maxSteps = 2 * numFree
-  while (current < numFree) {
-    steps++
-    const i = free[current++]
+  s: RowReduction,
+  budget: number,
+): boolean {
+  for (let k = 0; k < budget; k++) {
+    if (s.current >= s.numFree) {
+      return true
+    }
+    s.steps++
+    const i = free[s.current++]
     const row = i * n
     // Lowest and second lowest reduced cost in this row.
     let j1 = 0
@@ -177,7 +272,7 @@ function augmentingRowReduction(
     const lowered = v[j1] - (v2 - v1)
     const lowers = lowered < v[j1]
     // Past the cap, rows take their cheapest column without a price change; augmentation finishes.
-    if (steps <= maxSteps) {
+    if (s.steps <= s.maxSteps) {
       if (lowers) {
         v[j1] = lowered
       } else if (i0 >= 0 && j2 >= 0) {
@@ -186,13 +281,13 @@ function augmentingRowReduction(
       }
       if (i0 >= 0) {
         if (lowers) {
-          free[--current] = i0
+          free[--s.current] = i0
         } else {
-          free[newFree++] = i0
+          free[s.newFree++] = i0
         }
       }
     } else if (i0 >= 0) {
-      free[newFree++] = i0
+      free[s.newFree++] = i0
     }
     x[i] = j1
     y[j1] = i
@@ -200,15 +295,16 @@ function augmentingRowReduction(
       x[i0] = -1
     }
   }
-  return newFree
+  return s.current >= s.numFree
 }
 
 /**
  * Shortest augmenting path from free row `start` (Dijkstra on reduced costs),
  * then the price update of the scanned columns and the augmentation.
  * `cols` is split into ready [0, lo), scan [lo, hi) and todo [hi, n).
+ * Resumable: it yields after every CHUNK_SCANS scanned columns.
  */
-function augmentFrom(
+function* augmentFrom(
   cost: Float64Array,
   n: number,
   start: number,
@@ -218,7 +314,8 @@ function augmentFrom(
   d: Float64Array,
   pred: Int32Array,
   cols: Int32Array,
-): void {
+  label: string,
+): AssignSteps<void> {
   const startRow = start * n
   for (let j = 0; j < n; j++) {
     cols[j] = j
@@ -230,7 +327,11 @@ function augmentFrom(
   let ready = 0
   let mind = 0
   let end = -1
+  let scans = 0
   while (end < 0) {
+    if (scans > 0 && scans % CHUNK_SCANS === 0) {
+      yield `${label} augment`
+    }
     if (lo === hi) {
       // Move every todo column at the new minimum distance into the scan list.
       ready = lo
@@ -259,6 +360,7 @@ function augmentFrom(
       }
     }
     // Scan one column at the minimum distance: relax through its matched row.
+    scans++
     const j1 = cols[lo++]
     const i = y[j1]
     const row = i * n

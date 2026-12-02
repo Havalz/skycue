@@ -182,6 +182,19 @@ export const Copy = {
       ? `Closest ${closestText(closestPassM)} · ${lit} of ${litBefore} lit`
       : `Closest ${closestText(closestPassM)}`,
   slowedDown: (peakMps: number, addedS: number): string => `Peak ${formatNumber(peakMps)} m/s · show +${formatNumber(addedS)} s`,
+  /** Fix all's button: one button for every issue group in the show (P4 review). */
+  fixAll: (groups: number): string => `Fix all · ${groups}`,
+  /**
+   * The Fixed card after Fix all: the total cost (time added, and lit drones
+   * when Respace turned some off), with the closest pass when there is room.
+   */
+  fixedAll: (closestPassM: number, addedS: number, lit: number, litBefore: number): string => {
+    const time = `show ${addedS < 0 ? "-" : "+"}${formatNumber(Math.abs(addedS))} s`
+    if (lit < litBefore) {
+      return addedS !== 0 ? `Show ${time.slice(5)} · ${lit} of ${litBefore} lit` : `Closest ${closestText(closestPassM)} · ${lit} of ${litBefore} lit`
+    }
+    return `Closest ${closestText(closestPassM)} · ${time}`
+  },
   /** Splits card copy at its separators into display lines. */
   cardLines: (text: string): string[] => text.split(" · "),
   /** Elapsed and total time, "0:31 / 1:12". */

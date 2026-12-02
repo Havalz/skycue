@@ -1,6 +1,6 @@
 # SKYCUE prototype spec (v1)
 
-Status: approved by Haval for prototyping, Nov 23, 2026. Last updated after P4 live test 1 (section 8: retry, fallback model, log fields).
+Status: approved by Haval for prototyping, Nov 23, 2026. Last updated after the P4 review, Dec 3, 2026 (sections 3, 5, 6, 9, 10: Fix all, Respace for a move, the per-frame compose budget).
 Scope: a feasibility prototype. This spec authorizes work in `Assets/_Prototype/`, `Assets/_DevTests/`, `tools/`, `supabase/functions/` and `docs/`. The product brief comes later from plan-lens (`devpost/design-brief.md`) and this spec does not replace it. All project rules in `docs/PROJECT_RULES.md` apply.
 
 ---
@@ -104,7 +104,8 @@ English, calm and short.
 | Safe | `Safe · closest pass 2.1 m` |
 | Density issue | Card: `Too dense` (in `conflict`), then `0.1 m apart · min 1.5 m`, with the button **Respace** |
 | Speed issue | Card: `Too fast` (in `conflict`), then `60 m/s · max 5 m/s`, with the button **Slow down** |
-| Resolved | The same card turns to `Fixed` (in `safe`), then the result and its cost: `Closest 1.6 m · 69 of 300 lit` after Respace, `Peak 4.8 m/s · show +23 s` after Slow down. No button. It stays until the next scene begins, or until a scrub or preset change. |
+| Several issues | When the show has more than one issue group, the card shows the issue that stopped playback and its single button reads **Fix all · N**, where N counts issue groups (issues with one cause and one fix count once, so Celebration's three density issues stay one **Respace**). Still one button. |
+| Resolved | The same card turns to `Fixed` (in `safe`), then the result and its cost: `Closest 1.6 m · 69 of 300 lit` after Respace, `Peak 4.8 m/s · show +23 s` after Slow down. After Fix all it states the total cost: `Closest 1.6 m · show +22 s`, or `Show +22 s · 69 of 300 lit` when drones were also turned off. No button. It stays until the next scene begins, or until a scrub or preset change. |
 
 ### Interaction rules
 - Every press gives a pressed state, a tick sound and a status change within 100 ms. No silent no-ops: in Kiln & Wheel, a control that looked dead was usually a no-op handler.
@@ -161,7 +162,7 @@ English, calm and short.
 1. **Formation points:** in real meters, sampled evenly by arc length along outlines. The spacing is at least `minSeparation`, unless the scene forces a drone count.
 2. **Envelope clamp:** if a formation would leave the 20 to 100 m altitude band or the geofence, scale it down to fit and log the change.
 3. **Active and reserve split:** drones a formation does not use go to the reserve layer.
-4. **Assignment:** for every transition, assign drones to points by minimizing the sum of squared distances, using Jonker–Volgenant (LAPJV) or Hungarian. With synchronized straight-line trajectories, this CAPT-style assignment (Turpin, Michael & Kumar) keeps drones apart when start and goal positions are well spaced. The safety check still verifies this.
+4. **Assignment:** for every transition, assign drones to points by minimizing the sum of squared distances, using Jonker–Volgenant (LAPJV) or Hungarian. With synchronized straight-line trajectories, this CAPT-style assignment (Turpin, Michael & Kumar) keeps drones apart when start and goal positions are well spaced. The safety check still verifies this. The LAPJV solver is resumable (P4 review): it yields between chunks of the cost matrix (12 rows), the column and row reductions, and the augmenting paths (64 scanned columns), and gives exactly the one-go result.
 5. **Trajectories:** straight lines, every drone on the same smoothstep timing.
 6. **Output:** a `CompiledShow` with keyframe positions per drone in assignment order, colors, LED mask, timings and a safety report.
 
@@ -171,7 +172,7 @@ English, calm and short.
 ### Baked presets (added after P3)
 Presets do not compile at runtime. `tools/bake-presets.ts` runs the same Core code at build time and writes `Scripts/Core/PresetsBaked.ts`: each preset's CompiledShow, its safety report and its prepared fixes, with positions rounded to 1 mm. The file is generated, starts with a do-not-edit header and stores a hash of its inputs (the Core source and the preset specs). A core test recompiles every preset and requires an exact match after the same rounding and the same hash, so the baked data can never drift from the code. Keep the file under about 300 KB.
 
-The runtime compiler runs only for AI shows. It compiles, checks and prepares fixes during the Composing state, split across frames by stage, so nothing heavy runs during playback. Report the longest single frame.
+The runtime compiler runs only for AI shows. It compiles, checks and prepares fixes (Fix all when the show has more than one issue group) during the Composing state, so nothing heavy runs during playback. Every stage is a chunk of a resumable computation, and no frame may block more than 50 ms while composing (P4 review). Each frame runs chunks for a budget of 20 ms and stops early when the next chunk, predicted from the slowest chunk of its stage so far, would not fit. A fix that was not prepared (only after an earlier fix) is computed the same way while its card is up; pressing it early applies it once ready, never in one blocking frame. Report the longest frame.
 
 ### Text font
 Design an original single-stroke geometric font on a 4 x 6 grid, covering A to Z, 0 to 9, space, `!`, `.` and `-`, and tune it so it reads well as drone dots. Do not copy glyph data from existing fonts.
@@ -183,9 +184,9 @@ Design an original single-stroke geometric font on a 4 x 6 grid, covering A to Z
 These defaults are configurable design defaults, not certification values: minimum separation 1.5 m, maximum speed 5 m/s, altitude 20 to 100 m outside takeoff and landing, and a geofence of the venue plus 10 m.
 
 ### Checks
-- **Holds:** the minimum distance between any two drones, reserve included. Use a spatial hash with cell size equal to `minSeparation`.
+- **Holds:** the minimum distance between any two drones, reserve included. Use a spatial hash with cells of 2 x `minSeparation` and the 27 neighbour cells (changed in the P4 review: same pairs found as 1 x cells with a reach of 2, at about a fifth of the cost in the Lens).
 - **Transitions:** the peak speed is computed exactly as `1.5 * distance / transitionS` per drone. Separation is sampled at 24 steps per transition. Bounds are checked too.
-- **Bounds by construction:** formations are clamped into the flight box, and every path is a straight line between two points inside it, so no drone can leave the box. The bounds check stays as an assertion. A core property test over random valid ShowSpecs must find zero bounds issues. Only takeoff and landing are exempt from the minimum altitude.
+- **Bounds by construction:** formations are clamped into the flight box, and every path is a straight line between two points inside it, so no drone can leave the box. The bounds check stays as an assertion. A core property test over random valid ShowSpecs must find zero bounds issues. Only takeoff and landing are exempt from the minimum altitude. Takeoff and landing durations are computed from the speed limit, so they never have a speed issue either.
 - **Report:** a list of issues `{type, scene or transition index, time, location (midpoint of the worst pair), value, limit}`, plus the closest pass overall.
 
 ### View
@@ -193,11 +194,14 @@ This appears only when an issue exists.
 - A conflict ring at the worst location, pulsing, in `conflict` color. It uses the line material; the SafetyRing shader is dropped (changed after P3).
 - A low tone from that same spot.
 - A thin `cue` leader line from the ring to a card on the console.
-- One fix button on the card, matching the issue type.
+- One fix button on the card, matching the issue type, or **Fix all · N** when the show has more than one issue group.
+- No issue ever appears without a fix button. If a fix cannot clear an issue, the log reports it (see Fixes).
 
 ### Fixes (deterministic)
 - **Respace:** scale the formation about its center by the needed factor plus 5 %, within bounds. If bounds stop it, turn off active drones evenly until the spacing passes.
+- **Respace (move)** (P4 review): when both ends of a transition are well spaced but the paths pass too close, scale both formations at the ends of the transition by the needed factor plus 5 %, within bounds (80 m and the envelope), then check again; repeat while it helps. The scaled formation is an exact scaled copy with the same drone count (outline spacing scales with the size). The button reads **Respace**.
 - **Slow down:** set `transitionS = ceil(1.5 * maxDistance / maxSpeed + 0.5)`.
+- **Fix all** (P4 review): when the show has more than one issue group, the one button applies the matching fix to every issue group (Respace first, then Slow down), checks the whole show again, and repeats until the show is safe or a round makes no progress (at most 4 rounds). It keeps the best result. If issues remain, the log reports each one it could not fix.
 
 After a fix, recompile only the affected parts, check again, then play the green ripple and the chime.
 
@@ -265,6 +269,9 @@ Assets/_Prototype/
 Assets/_DevTests/ThemePreview      (disabled after Haval approves P0)
 tools/core-tests.ts                (run with npx tsx; no other dependencies)
 tools/bake-presets.ts              (run with npx tsx; writes PresetsBaked.ts)
+tools/fixtures/                    (the two AI shows from P4 live test 2, as JSON test fixtures)
+Assets/_DevTests/Leaf/             (LEAF scenarios; AiFixtures.ts mirrors tools/fixtures/ for the Lens,
+                                    a core test keeps them equal; FixAllScenario.ts uses them without network)
 supabase/functions/choreograph/index.ts
 docs/BUILD_LOG.md
 docs/prototype/                    (screenshots, perf numbers, PROTOTYPE_REPORT.md)
@@ -336,6 +343,7 @@ No show logic in this phase.
   - `celebration-conflict-respace`
   - `crossfire-slowdown`
   - `ai-fallback`
+  - `fix-all` (both live test 2 fixtures: Fix all · N, zero issues, the Fixed card, and the longest compose frame under 50 ms)
 - A perf trace and a final Design QA.
 - `docs/prototype/PROTOTYPE_REPORT.md`, with:
   - the gate table and its numbers,

@@ -96,7 +96,8 @@ export class AiLiveScenario extends Scenario {
           `Lens validator changes ${res!.changes.length}${res!.changes.length ? ` [${res!.changes.join("; ")}]` : ""} | ` +
           `"${spec.title}", ${spec.scenes.length} scenes: ${scenes} | ` +
           `compiled ${show.duration.toFixed(1)} s (takeoff ${show.takeoffS} s, landing ${show.landingS} s), ` +
-          `staged ${staged.frames} frames, longest ${staged.longestStageMs.toFixed(1)} ms (${staged.longestStage}), ` +
+          `staged ${staged.frames} frames, longest frame ${staged.longestFrameMs.toFixed(1)} ms (${staged.longestFrameStage}), ` +
+          `longest chunk ${staged.longestStepMs.toFixed(1)} ms, longest real frame ${staged.longestDeltaMs.toFixed(1)} ms, ` +
           `compute ${staged.computeMs.toFixed(0)} ms, wall ${staged.wallMs.toFixed(0)} ms | ` +
           `compile log ${clamps.length}${clamps.length ? ` [${clamps.join("; ")}]` : ""} | safety: ${verdict}`,
       )

@@ -98,6 +98,8 @@ export interface BakedFix {
   rechecked: number[]
   show: BakedShow
   report: BakedReport
+  /** Present only on Fix all (a preset with more than one issue group). */
+  all?: {groups: number; rounds: number}
 }
 
 export interface BakedEntry {
@@ -141,7 +143,11 @@ export function bakePreset(id: string, spec: ShowSpec, options: CompileOptions =
   const fixes = prepareFixes(show, report).map((p): BakedFix => {
     // The fixed show is rounded too, then checked in full on the rounded positions.
     const fixed = roundShow(p.fix.show)
-    return {key: p.key, change: p.fix.change, rechecked: p.fix.rechecked.slice(), show: serializeShow(fixed), report: serializeReport(checkShow(fixed))}
+    const baked: BakedFix = {key: p.key, change: p.fix.change, rechecked: p.fix.rechecked.slice(), show: serializeShow(fixed), report: serializeReport(checkShow(fixed))}
+    if (p.fix.all) {
+      baked.all = {...p.fix.all}
+    }
+    return baked
   })
   return {id, show: serializeShow(show), report: serializeReport(report), fixes}
 }
@@ -233,7 +239,11 @@ export function hydrateEntry(entry: BakedEntry): HydratedEntry {
     report: hydrateReport(entry.report),
     fixes: entry.fixes.map((f) => {
       const fixed = hydrateShow(f.show)
-      return {key: f.key, fix: {show: fixed, report: hydrateReport(f.report), change: f.change, rechecked: f.rechecked.slice()}}
+      const fix: PreparedFix["fix"] = {show: fixed, report: hydrateReport(f.report), change: f.change, rechecked: f.rechecked.slice()}
+      if (f.all) {
+        fix.all = {...f.all}
+      }
+      return {key: f.key, fix}
     }),
   }
 }

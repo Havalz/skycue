@@ -7,7 +7,17 @@
 //              the flight envelope). If the bounds stop it, turn active
 //              drones off evenly (they move to the reserve layer, LEDs off)
 //              until the spacing passes.
+//   Respace (move): when a move's paths pass too close although both ends
+//              are well spaced, scale the formations at both ends of the move
+//              (only the scene end for takeoff and landing; the pad is fixed)
+//              by the needed factor plus 5 %, within bounds, keeping each
+//              scene's drone count, then check again (P4 review).
 //   Slow down: set the transition to ceil(1.5 * maxDistance / maxSpeed + 0.5).
+//   Fix all:   when a show has more than one issue group, one button applies
+//              the matching fix to every group (Respace first, then Slow
+//              down, since a larger formation can lengthen a move), checks
+//              the whole show again, and repeats until the show is safe or a
+//              round makes no progress (P4 review).
 //
 // After a fix only the affected parts are recompiled (Compiler.recompileScene
 // or Compiler.retimeTransition) and only the affected segments are checked
@@ -23,11 +33,13 @@ import {
   clampedSizeM,
   drain,
   recompileSceneSteps,
+  recompileScenesSteps,
   retimeTransition,
   safeDurationS,
 } from "./Compiler"
 import {
   DEFAULT_SAFETY_LIMITS,
+  type FixKind,
   type SafetyIssue,
   type SafetyLimits,
   type SafetyReport,
@@ -49,7 +61,15 @@ export interface FixResult {
   change: string
   /** Segments that were checked again. */
   rechecked: number[]
+  /** Set by Fix all: the issue groups it started from, the rounds it ran. */
+  all?: {groups: number; rounds: number}
 }
+
+/** The prepared-fix key of Fix all (a show with more than one issue group). */
+export const FIX_ALL_KEY = "all"
+
+/** Most Fix all rounds (each: every group's fix, then a full check). */
+export const FIX_ALL_MAX_ROUNDS = 4
 
 /** Applies the fix for an issue. Returns null when the issue has no deterministic fix. */
 export function applyFix(
@@ -74,7 +94,16 @@ export function* applyFixSteps(
   if (issue.fix === "slowDown" && issue.fixSceneIndex >= 0) {
     return yield* slowDownSteps(show, report, issue.fixSceneIndex, limits)
   }
+  if (issue.fix === "respaceMove") {
+    return yield* respaceMoveSteps(show, report, issue.segmentIndex, limits)
+  }
   return null
+}
+
+/** The fix button for a report: Fix all when there is more than one issue group, else the group's own fix. */
+export function fixButtonFor(report: SafetyReport): {all: boolean; groups: number; fix: FixKind | null} {
+  const groups = groupIssues(report)
+  return {all: groups.length > 1, groups: groups.length, fix: groups.length > 0 ? groups[0].worst.fix : null}
 }
 
 /**
@@ -83,6 +112,19 @@ export function* applyFixSteps(
  * down the move's new peak speed and how much longer the show got.
  */
 export function fixedCardCopy(before: CompiledShow, issue: SafetyIssue, fix: FixResult): string {
+  if (fix.all) {
+    // The total cost: time added or saved, and the scene that lost the most lit drones.
+    let lit = 0
+    let litBefore = 0
+    before.scenes.forEach((sc, s) => {
+      const after = fix.show.scenes[s].activeCount
+      if (after < sc.activeCount && (litBefore === 0 || after / sc.activeCount < lit / litBefore)) {
+        lit = after
+        litBefore = sc.activeCount
+      }
+    })
+    return Copy.fixedAll(fix.report.closestPassM, fix.show.duration - before.duration, lit, litBefore)
+  }
   if (issue.fix === "slowDown") {
     const seg = fix.show.segments[issue.segmentIndex]
     return Copy.slowedDown(seg.peakSpeedMps, fix.show.duration - before.duration)
@@ -97,7 +139,11 @@ export interface PreparedFix {
   fix: FixResult
 }
 
-/** Prepares the fix for every issue group that has one, applied to the group's worst issue. */
+/**
+ * Prepares what the card's one button will do: with one issue group, that
+ * group's fix (applied to its worst issue), keyed by the group key; with more
+ * than one, Fix all, keyed FIX_ALL_KEY.
+ */
 export function prepareFixes(show: CompiledShow, report: SafetyReport, limits: SafetyLimits = DEFAULT_SAFETY_LIMITS): PreparedFix[] {
   return drain(prepareFixesSteps(show, report, limits))
 }
@@ -108,8 +154,12 @@ export function* prepareFixesSteps(
   report: SafetyReport,
   limits: SafetyLimits = DEFAULT_SAFETY_LIMITS,
 ): Steps<PreparedFix[]> {
+  const groups = groupIssues(report)
+  if (groups.length > 1) {
+    return [{key: FIX_ALL_KEY, fix: yield* fixAllSteps(show, report, limits)}]
+  }
   const out: PreparedFix[] = []
-  for (const group of groupIssues(report)) {
+  for (const group of groups) {
     if (group.worst.fix === null) {
       continue
     }
@@ -119,6 +169,76 @@ export function* prepareFixesSteps(
     }
   }
   return out
+}
+
+/** Fix all, in one go (tests, bake). */
+export function fixAll(show: CompiledShow, report: SafetyReport, limits: SafetyLimits = DEFAULT_SAFETY_LIMITS): FixResult {
+  return drain(fixAllSteps(show, report, limits))
+}
+
+/**
+ * Fix all: each round applies the matching fix to every issue group of the
+ * current report (Respace and the move Respace first, then Slow down), then
+ * checks the whole show again. It repeats until the show is safe or a round
+ * makes no progress (fewer issues, or the same number with less total excess
+ * over the limits), and returns the best show it reached. Issues it could not
+ * clear stay in the returned report.
+ */
+export function* fixAllSteps(show: CompiledShow, report: SafetyReport, limits: SafetyLimits = DEFAULT_SAFETY_LIMITS): Steps<FixResult> {
+  const startGroups = groupIssues(report).length
+  let cur = {show, report}
+  let best = cur
+  const changes: string[] = []
+  let rounds = 0
+  while (cur.report.issues.length > 0 && rounds < FIX_ALL_MAX_ROUNDS) {
+    rounds++
+    const done = new Set<string>()
+    const roundChanges: string[] = []
+    for (const phase of [["respace", "respaceMove"], ["slowDown"]]) {
+      for (;;) {
+        const g = groupIssues(cur.report).find((x) => !done.has(x.key) && x.worst.fix !== null && phase.includes(x.worst.fix))
+        if (!g) {
+          break
+        }
+        done.add(g.key)
+        const r = yield* applyFixSteps(cur.show, cur.report, g.worst, limits)
+        if (r) {
+          cur = {show: r.show, report: r.report}
+          roundChanges.push(r.change)
+        }
+      }
+    }
+    // Every fix rechecked what it changed; the round ends with a full check of the whole show.
+    cur = {show: cur.show, report: yield* checkShowSteps(cur.show, limits)}
+    if (!(score(cur.report) < score(best.report))) {
+      break
+    }
+    best = cur
+    changes.push(...roundChanges)
+  }
+  const left = best.report.issues.length
+  const change =
+    `Fix all: ${startGroups} issue groups, ${rounds} round${rounds === 1 ? "" : "s"}, ` +
+    `${left === 0 ? "safe" : `${left} issues left (no fix made progress)`}` +
+    (changes.length ? ` | ${changes.join(" | ")}` : "")
+  const finalShow = {...best.show, log: [...show.log, change]}
+  return {
+    show: finalShow,
+    report: best.report,
+    change,
+    rechecked: show.segments.map((_, i) => i),
+    all: {groups: startGroups, rounds},
+  }
+}
+
+/** Lower is better: the issue count first, then the total excess over the limits (each below 1). */
+function score(report: SafetyReport): number {
+  let excess = 0
+  for (const i of report.issues) {
+    const over = i.type === "density" ? (i.limit - i.value) / i.limit : i.type === "speed" ? (i.value - i.limit) / i.value : 1
+    excess += Math.max(0, Math.min(over, 1))
+  }
+  return report.issues.length + excess / (report.issues.length + 1)
 }
 
 /** Most Respace rounds: a first scale, then follow-ups for moves that still dip. */
@@ -169,7 +289,7 @@ export function* respaceSteps(
     bounded = sizeM < wantedLast - 1e-6
     if (bounded && formationSeparation(show, s, next, drones) < targetSep) {
       // Bounds stop the scale: turn drones off evenly until the spacing passes.
-      drones = largestSpacedCount(show, s, next, drones, targetSep)
+      drones = yield* largestSpacedCountSteps(show, s, next, drones, targetSep)
       next = {...next, drones}
       yield "respace count"
     }
@@ -193,6 +313,81 @@ export function* respaceSteps(
   const change =
     `Respace scene ${s + 1} (${scene.label}): ${detail}; formation closest ${round2(formationBefore)} m before` +
     (rounds > 0 ? `, ${rounds + 1} rounds` : "")
+  const finalShow = {...result.show, log: [...show.log, change]}
+  return {show: finalShow, report: result.report, change, rechecked}
+}
+
+/** Respace a move whose ends are well spaced but whose paths pass too close (segment `seg`). */
+export function respaceMove(show: CompiledShow, report: SafetyReport, seg: number, limits: SafetyLimits = DEFAULT_SAFETY_LIMITS): FixResult {
+  return drain(respaceMoveSteps(show, report, seg, limits))
+}
+
+/**
+ * respaceMove, one stage per recompile step and rechecked segment. Scaling
+ * both end formations about their common center by f scales every distance
+ * along the synchronized straight paths by f (and keeps the optimal
+ * assignment), so the needed factor is minSeparation / closest. Each scene
+ * is rebuilt as an exact scaled copy (size and outline spacing scale
+ * together), so it keeps its drones and its layout.
+ * Reserve drones and the pad do not scale, so a move that still dips gets
+ * further rounds, up to RESPACE_MAX_ROUNDS, until the bounds stop it.
+ */
+export function* respaceMoveSteps(
+  show: CompiledShow,
+  report: SafetyReport,
+  segIndex: number,
+  limits: SafetyLimits = DEFAULT_SAFETY_LIMITS,
+): Steps<FixResult> {
+  const minSep = limits.minSeparationM
+  const seg = show.segments[segIndex]
+  const S = show.scenes.length
+  // Keyframe k (1..S) is scene k - 1; the pad ends (0 and S + 1) stay as they are.
+  const ends = [seg.from, seg.to].filter((k, n, a) => k >= 1 && k <= S && a.indexOf(k) === n).map((k) => k - 1)
+  const first = show.segments.findIndex((g) => g.to === Math.min(...ends) + 1)
+  const rechecked = show.segments.map((_, i) => i).filter((i) => i >= first)
+  const sizesBefore = ends.map((e) => show.scenes[e].spec.sizeM)
+  const closestBefore = worstIn(report, segIndex)
+
+  let result: {show: CompiledShow; report: SafetyReport} = {show, report}
+  let d = closestBefore
+  let rounds = 0
+  let bounded = false
+  while (rounds < RESPACE_MAX_ROUNDS && d < minSep) {
+    rounds++
+    const factor = (minSep / Math.max(d, 1e-3)) * (1 + RESPACE_MARGIN)
+    const changes: Array<[number, SceneSpec]> = []
+    for (const e of ends) {
+      const sc = result.show.scenes[e]
+      const wanted = Math.min(sc.spec.sizeM * factor, ShowSpecLimits.sizeM.max)
+      const sizeM = clampedSizeM(result.show, e, {...sc.spec, sizeM: wanted})
+      if (sizeM > sc.spec.sizeM + 1e-6) {
+        // An exact scaled copy: a forced count stays forced (its sampler scales), an outline keeps its
+        // drone count by scaling its spacing with the size (arc-length sampling scales with both).
+        const k = sizeM / sc.spec.sizeM
+        const spec: SceneSpec = {...sc.spec, sizeM}
+        if (sc.spec.drones === undefined && sc.spacingM > 0) {
+          spec.spacingM = sc.spacingM * k
+        }
+        changes.push([e, spec])
+      }
+      bounded = bounded || sizeM < sc.spec.sizeM * factor - 1e-6
+    }
+    if (changes.length === 0) {
+      break
+    }
+    const fixed = yield* recompileScenesSteps(result.show, changes, "")
+    result = {show: fixed, report: yield* checkShowSteps(fixed, limits, result.report, rechecked)}
+    d = worstIn(result.report, segIndex)
+  }
+
+  const detail = ends
+    .map((e, n) => `${result.show.scenes[e].label} ${round1(sizesBefore[n])} m -> ${round1(result.show.scenes[e].spec.sizeM)} m`)
+    .join(", ")
+  const change =
+    `Respace ${seg.kind} ${segIndex} (${ends.map((e) => show.scenes[e].label).join(" -> ")}): ${detail}; ` +
+    `closest ${round2(closestBefore)} m before, ${Number.isFinite(d) ? `${round2(d)} m` : "over 3 m"} after` +
+    (rounds > 1 ? `, ${rounds} rounds` : "") +
+    (bounded ? " (bounds stop it)" : "")
   const finalShow = {...result.show, log: [...show.log, change]}
   return {show: finalShow, report: result.report, change, rechecked}
 }
@@ -222,6 +417,17 @@ export function* slowDownSteps(
 }
 
 // ---------------------------------------------------------------- internals
+
+/** Closest density value in one segment (Infinity if it has no density issue). */
+function worstIn(report: SafetyReport, segIndex: number): number {
+  let worst = Infinity
+  for (const issue of report.issues) {
+    if (issue.type === "density" && issue.segmentIndex === segIndex) {
+      worst = Math.min(worst, issue.value)
+    }
+  }
+  return worst
+}
 
 /** Worst density value in the hold of scene `s` and the moves into and out of it (Infinity if none). */
 function worstTouching(show: CompiledShow, report: SafetyReport, s: number): number {
@@ -261,7 +467,7 @@ function formationSeparation(show: CompiledShow, s: number, spec: SceneSpec, dro
  * minimum separation. Binary search, then a downward walk in case the
  * separation is not monotonic in the count.
  */
-function largestSpacedCount(show: CompiledShow, s: number, spec: SceneSpec, upper: number, minSep: number): number {
+function* largestSpacedCountSteps(show: CompiledShow, s: number, spec: SceneSpec, upper: number, minSep: number): Steps<number> {
   let lo = 1
   let hi = upper
   while (lo < hi) {
@@ -271,10 +477,12 @@ function largestSpacedCount(show: CompiledShow, s: number, spec: SceneSpec, uppe
     } else {
       hi = mid - 1
     }
+    yield "respace count"
   }
   let n = lo
   while (n > 1 && formationSeparation(show, s, spec, n) < minSep) {
     n--
+    yield "respace count"
   }
   return n
 }

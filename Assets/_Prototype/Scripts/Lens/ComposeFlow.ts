@@ -151,7 +151,7 @@ export class ComposeFlow {
     this.card.hideAfter(RESULT_HOLD_S)
     print(
       `${TAG} AI show playing ${seconds.toFixed(1)} s after the press (staged compile: ${staged.frames} frames, longest ` +
-        `${staged.longestStageMs.toFixed(1)} ms)`,
+        `frame ${staged.longestFrameMs.toFixed(1)} ms)`,
     )
   }
 

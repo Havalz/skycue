@@ -8,9 +8,18 @@
 // sampling, partial rechecks), both fixes (Respace, Slow down), Crossfire, and
 // the compile and check benchmark. After P3: staged = sync, the bounds
 // property test over random valid ShowSpecs, the baked presets drift test and
-// the card copy. Exits with code 1 on any failure.
+// the card copy. After P4 live test 2: the resumable assignment, the move
+// Respace, Fix all on the two live AI shows (tools/fixtures/), and every
+// issue having a fix. Exits with code 1 on any failure.
 
-import {assignMinSquared, assignmentCost, solveAssignment, solveAssignmentHungarian} from "../Assets/_Prototype/Scripts/Core/Assignment"
+import {
+  assignMinSquared,
+  assignMinSquaredSteps,
+  assignmentCost,
+  solveAssignment,
+  solveAssignmentHungarian,
+  solveAssignmentSteps,
+} from "../Assets/_Prototype/Scripts/Core/Assignment"
 import {hydrateEntry, hydrateReport, hydrateShow, roundShow, serializeReport, serializeShow} from "../Assets/_Prototype/Scripts/Core/Bake"
 import {
   type CompiledShow,
@@ -21,7 +30,19 @@ import {
   safeDurationS,
 } from "../Assets/_Prototype/Scripts/Core/Compiler"
 import {createShowFrame, evaluate, formatClock, formatClockPair, sceneLabelAt} from "../Assets/_Prototype/Scripts/Core/Evaluate"
-import {applyFix, fixedCardCopy, prepareFixes, prepareFixesSteps, respace, slowDown} from "../Assets/_Prototype/Scripts/Core/Fixes"
+import {
+  FIX_ALL_KEY,
+  applyFix,
+  fixAll,
+  fixAllSteps,
+  fixButtonFor,
+  fixedCardCopy,
+  prepareFixes,
+  prepareFixesSteps,
+  respace,
+  respaceMove,
+  slowDown,
+} from "../Assets/_Prototype/Scripts/Core/Fixes"
 import {
   BENCHMARK_FIVE_SCENES,
   CELEBRATION,
@@ -35,6 +56,7 @@ import {BAKED_PRESETS} from "../Assets/_Prototype/Scripts/Core/PresetsBaked"
 import {
   DEFAULT_SAFETY_LIMITS,
   MOVE_SAMPLES,
+  SAMPLES_PER_STAGE,
   type SafetyReport,
   checkShow,
   checkShowSteps,
@@ -46,6 +68,7 @@ import {SHAPE_KINDS, SHOW_SPEC_VERSION, type ShapeKind, ShowSpecLimits, TEXT_CHA
 import {Copy, SHOW_COLOR_NAMES, ShowPalette, formatNumber} from "../Assets/_Prototype/Scripts/Core/Tokens"
 import {Venue, type Vec3M} from "../Assets/_Prototype/Scripts/Core/Venue"
 import {BAKED_FILE, BAKED_SIZE_LIMIT_BYTES, bakeAll, bakeInputsHash} from "./bake-common"
+import {AI_LIVE2_PROMPT1, AI_LIVE2_PROMPT3} from "../Assets/_DevTests/Leaf/AiFixtures"
 import {readFileSync} from "node:fs"
 
 let passed = 0
@@ -542,7 +565,7 @@ section("Safety: Slow down and Crossfire (dev)")
   const rn = checkShow(naive)
   const crossing = rn.issues.filter((i) => i.type === "density" && i.segmentKind !== "hold")
   check("assignment off: the sampler finds crossing paths in the moves", crossing.length >= 1, fmtIssues(rn))
-  check("assignment off: crossings get no fix button (both ends are well spaced)", crossing.every((i) => i.fix === null))
+  check("assignment off: crossings get the move Respace (both ends are well spaced)", crossing.every((i) => i.fix === "respaceMove"))
   check("assignment off: holds are still well spaced", rn.issues.every((i) => i.segmentKind !== "hold"))
   console.log(`  assignment off: ${fmtIssues(rn)}`)
 }
@@ -560,17 +583,30 @@ section("Staged compile = sync (AI shows compile one stage per frame)")
     }
     const staged = r.value
     check(`${preset.title}: staged compile = compileShow`, sameShow(staged, compileShow(preset)))
-    check(`${preset.title}: one stage per formation and per assignment`, names.length === 2 * preset.scenes.length + 1, names.join(", "))
+    const stages = new Set(names)
+    const want = [
+      ...preset.scenes.map((_, n) => `formation ${n + 1}`),
+      ...preset.scenes.map((_, n) => `assignment ${n + 1}`),
+      "assignment landing",
+    ]
+    check(`${preset.title}: a stage for every formation and assignment`, want.every((w) => stages.has(w)), Array.from(stages).join(", "))
+    check(`${preset.title}: every assignment is split into chunks (cost, column reduction, transfer)`,
+      names.filter((x) => x === "assignment 1 cost").length > 1 && stages.has("assignment 1 column reduction") && stages.has("assignment 1 reduction transfer"))
     const cs = checkShowSteps(staged)
     let checkStages = 0
+    const checkLabels = new Set<string>()
     let c = cs.next()
     while (!c.done) {
       checkStages++
+      checkLabels.add(c.value)
       c = cs.next()
     }
     const full = checkShow(staged)
     check(`${preset.title}: staged check = checkShow`, JSON.stringify(serializeReport(c.value)) === JSON.stringify(serializeReport(full)))
-    check(`${preset.title}: one check stage per segment`, checkStages === staged.segments.length)
+    const moves = staged.segments.filter((g) => g.from !== g.to).length
+    const perMove = Math.ceil(MOVE_SAMPLES / SAMPLES_PER_STAGE) - 1
+    check(`${preset.title}: check stages per segment, moves in chunks of ${SAMPLES_PER_STAGE} sample(s)`,
+      checkLabels.size === staged.segments.length && checkStages === staged.segments.length + moves * perMove, `${checkStages}`)
     console.log(`  ${preset.title}: ${names.length} compile stages, ${checkStages} check stages`)
   }
   const cel = compileShow(CELEBRATION)
@@ -597,6 +633,135 @@ section("Staged compile = sync (AI shows compile one stage per frame)")
   check("a fix's recheck leaves the original report's issue times unchanged", rn.issues.map((i) => i.time).join(",") === timesBefore)
 }
 
+
+section("Resumable assignment (P4 review: no frame over 50 ms while composing)")
+{
+  const rand = rng(31)
+  let same = 0
+  let optimal = 0
+  const trials = 40
+  let chunks = 0
+  for (let trial = 0; trial < trials; trial++) {
+    const n = 2 + Math.floor(rand() * 120)
+    const from = Float32Array.from({length: n * 3}, () => (rand() - 0.5) * 80)
+    const to = Float32Array.from({length: n * 3}, () => (rand() - 0.5) * 80)
+    const steps = assignMinSquaredSteps(from, to, n)
+    let r = steps.next()
+    while (!r.done) {
+      chunks++
+      r = steps.next()
+    }
+    const direct = assignMinSquared(from, to, n)
+    if (r.value.every((v, i) => v === direct[i])) same++
+    const cost = new Float64Array(n * n)
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) cost[i * n + j] = (from[i * 3] - to[j * 3]) ** 2 + (from[i * 3 + 1] - to[j * 3 + 1]) ** 2 + (from[i * 3 + 2] - to[j * 3 + 2]) ** 2
+    const h = solveAssignmentHungarian(cost, n)
+    if (Math.abs(assignmentCost(from, to, r.value) - assignmentCost(from, to, h)) < 1e-6 * Math.max(1, assignmentCost(from, to, h))) optimal++
+  }
+  check(`resumable assignment = one-go assignment on ${trials} random sets`, same === trials, `${same}/${trials}`)
+  check("resumable assignment reaches the Hungarian optimum", optimal === trials, `${optimal}/${trials}`)
+  check("solveAssignmentSteps yields between chunks", chunks > trials * 3, `${chunks}`)
+  // A fresh bake with the resumable solver reproduces the committed preset data (checked below by the drift test).
+  const one = solveAssignmentSteps(new Float64Array([0]), 1)
+  check("n = 1 needs no chunks", one.next().done === true)
+}
+
+section("Fix all and the move Respace on the live test 2 AI shows (P4 review)")
+{
+  const load = (name: string): unknown => JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), "utf8"))
+  const f1 = load("ai-live2-prompt1")
+  const f3 = load("ai-live2-prompt3")
+  check("Lens fixture copy = tools/fixtures (prompt 1)", JSON.stringify(AI_LIVE2_PROMPT1) === JSON.stringify(f1))
+  check("Lens fixture copy = tools/fixtures (prompt 3)", JSON.stringify(AI_LIVE2_PROMPT3) === JSON.stringify(f3))
+
+  const cases: Array<{name: string; spec: unknown; duration: number; issues: string}> = [
+    {name: "prompt 1", spec: f1, duration: 75, issues: "speed 6.58 @32.00, speed 5.17 @43.50"},
+    {
+      name: "prompt 3",
+      spec: f3,
+      duration: 80,
+      issues: "speed 6.18 @36.00, density 1.42 @36.08, speed 22.94 @42.50, density 1.48 @50.40, speed 10.86 @50.50, density 1.48 @65.56",
+    },
+  ]
+  for (const c of cases) {
+    check(`${c.name}: the validator changes nothing`, validateShowSpec(c.spec).changes.length === 0)
+    const show = compileShow(c.spec)
+    const report = checkShow(show)
+    const got = report.issues.map((i) => `${i.type} ${i.value.toFixed(2)} @${i.time.toFixed(2)}`).join(", ")
+    check(`${c.name}: reproduces the live test verdict (${c.duration} s)`, show.duration === c.duration && got === c.issues, `${show.duration} s: ${got}`)
+    check(`${c.name}: every issue has a fix button`, report.issues.every((i) => i.fix !== null), fmtIssues(report))
+    const button = fixButtonFor(report)
+    check(`${c.name}: more than one issue group, so the button is Fix all · ${button.groups}`, button.all && button.groups > 1)
+    const prepared = prepareFixes(show, report)
+    check(`${c.name}: the prepared fix is Fix all, keyed "${FIX_ALL_KEY}"`, prepared.length === 1 && prepared[0].key === FIX_ALL_KEY)
+    const fx = prepared[0].fix
+    check(`${c.name}: one Fix all reaches zero issues`, fx.report.issues.length === 0, fmtIssues(fx.report))
+    check(`${c.name}: in one round`, fx.all?.rounds === 1, `${fx.all?.rounds}`)
+    const full = checkShow(fx.show)
+    check(`${c.name}: a full check of the fixed show agrees (zero issues)`, full.issues.length === 0 && Math.abs(full.closestPassM - fx.report.closestPassM) < 1e-9)
+    check(`${c.name}: closest pass >= 1.5 m and every move within 5 m/s`,
+      fx.report.closestPassM >= 1.5 && fx.show.segments.every((g) => g.peakSpeedMps <= 5 + 1e-9), fx.report.closestPassM.toFixed(3))
+    check(`${c.name}: Fix all is deterministic`, sameShow(fx.show, fixAll(show, report).show))
+    check(`${c.name}: staged Fix all = one go`, sameShow(drainSteps(fixAllSteps(show, report)).show, fx.show))
+    check(`${c.name}: no scene loses lit drones`, fx.show.scenes.every((sc, s) => sc.activeCount === show.scenes[s].activeCount))
+    check(`${c.name}: the change is logged once`, fx.show.log.filter((l) => l.startsWith("Fix all:")).length === 1)
+    const card = fixedCardCopy(show, report.issues[0], fx)
+    check(`${c.name}: the Fixed card states the total cost`, card === Copy.fixedAll(fx.report.closestPassM, fx.show.duration - show.duration, 300, 300), card)
+    console.log(`  ${c.name}: ${report.issues.length} issues in ${button.groups} groups -> ${fx.report.issues.length}; ${show.duration} -> ${fx.show.duration} s; card "${Copy.fixAll(button.groups)}" -> "Fixed / ${Copy.cardLines(card).join(" / ")}"`)
+    console.log(`    ${fx.change}`)
+  }
+
+  // The move Respace alone, on prompt 3's first crossing (2 -> 1): an exact scale by the needed factor + 5 %.
+  const show3 = compileShow(f3)
+  const r3 = checkShow(show3)
+  const crossing = r3.issues.find((i) => i.type === "density")!
+  check("prompt 3: the 2 -> 1 crossing is a move Respace on both ends", crossing.fix === "respaceMove" && crossing.segmentKind === "transition")
+  const rm = respaceMove(show3, r3, crossing.segmentIndex)
+  const factor = (1.5 / crossing.value) * 1.05
+  const s1 = show3.scenes[1]
+  const s2 = show3.scenes[2]
+  check("move Respace scales both ends by the needed factor + 5 %",
+    Math.abs(rm.show.scenes[1].spec.sizeM / s1.spec.sizeM - factor) < 1e-4 && Math.abs(rm.show.scenes[2].spec.sizeM / s2.spec.sizeM - factor) < 1e-4,
+    `${(rm.show.scenes[1].spec.sizeM / s1.spec.sizeM).toFixed(4)} vs ${factor.toFixed(4)}`)
+  check("move Respace keeps each end's drones", rm.show.scenes[1].activeCount === s1.activeCount && rm.show.scenes[2].activeCount === s2.activeCount)
+  // Exact scaled copy: every slot moves out from the center by the same factor.
+  const k = rm.show.scenes[1].spec.sizeM / s1.spec.sizeM
+  let maxErr = 0
+  for (let i = 0; i < s1.activeCount; i++) {
+    for (const [a, c] of [[0, s1.center.x], [1, s1.center.y], [2, s1.center.z]] as const) {
+      maxErr = Math.max(maxErr, Math.abs(rm.show.scenes[1].slots[i * 3 + a] - (c + (s1.slots[i * 3 + a] - c) * k)))
+    }
+  }
+  check("move Respace is an exact scaled copy of the formation (< 1 mm)", maxErr < 1e-3, `${(maxErr * 1000).toFixed(3)} mm`)
+  check("move Respace clears its crossing", !rm.report.issues.some((i) => i.segmentIndex === crossing.segmentIndex && i.type === "density"), fmtIssues(rm.report))
+  check("move Respace keeps the scenes before it", rm.show.keyframes[1] === show3.keyframes[1] && rm.show.scenes[0] === show3.scenes[0])
+  check("authored input cannot set the internal spacing", validateShowSpec({...(f3 as object), scenes: [{shape: "ring", color: "gold", sizeM: 30, holdS: 3, transitionS: 4, spacingM: 9}]}).spec.scenes[0].spacingM === undefined)
+  console.log(`  ${rm.change}`)
+
+  // Crossfire with the assignment off: two crossing moves, so Fix all.
+  const naive = compileShow(CROSSFIRE, CROSSFIRE_NAIVE_OPTIONS)
+  const rn = checkShow(naive)
+  const fn = prepareFixes(naive, rn)
+  console.log(`  Crossfire, assignment off: ${fmtIssues(rn)} -> ${fn.map((p) => `${p.key}: ${p.fix.report.issues.length} left`).join(", ")}`)
+  console.log(`    ${fn[0]?.fix.change ?? "no fix"}`)
+  // Known limit, reported: the dev assignment is deliberately crossing, so scaling the rings within the
+  // geofence cannot clear it. Fix all must still have a button, stop on no progress, and say what is left.
+  check("Crossfire, assignment off: one Fix all button", fn.length === 1 && fn[0].key === FIX_ALL_KEY)
+  check("Crossfire, assignment off: Fix all stops on no progress and reports what is left",
+    fn[0].fix.report.issues.length > 0 && fn[0].fix.change.includes("issues left (no fix made progress)") &&
+      fn[0].fix.report.issues.length <= rn.issues.length)
+
+  // Presets keep their one-cause buttons.
+  check("Celebration keeps one group, so its button stays Respace", !fixButtonFor(checkShow(compileShow(CELEBRATION))).all)
+}
+
+function drainSteps<T>(steps: Generator<string, T, void>): T {
+  for (;;) {
+    const r = steps.next()
+    if (r.done) return r.value
+  }
+}
+
 section("Bounds property: random valid ShowSpecs never leave the flight box")
 {
   const rand = rng(20261123)
@@ -609,6 +774,9 @@ section("Bounds property: random valid ShowSpecs never leave the flight box")
   let highest = 0
   let lowest = Infinity
   let firstError = ""
+  let issuesSeen = 0
+  let issuesWithoutFix = 0
+  let computedSpeedIssues = 0
   for (let k = 0; k < cases; k++) {
     const droneCount = Math.round(extreme(ShowSpecLimits.droneCount.min, ShowSpecLimits.droneCount.max))
     const scenes = Array.from({length: 1 + Math.floor(rand() * ShowSpecLimits.maxScenes)}, () => {
@@ -635,6 +803,9 @@ section("Bounds property: random valid ShowSpecs never leave the flight box")
       compiled++
       const report = checkShow(show)
       for (const issue of report.issues) {
+        issuesSeen++
+        if (issue.fix === null) issuesWithoutFix++
+        if (issue.type === "speed" && issue.segmentKind !== "transition") computedSpeedIssues++
         if (issue.type === "bounds") {
           boundsIssues++
           worstExcess = Math.max(worstExcess, issue.value)
@@ -652,11 +823,16 @@ section("Bounds property: random valid ShowSpecs never leave the flight box")
     }
   }
   check(`${cases} random valid ShowSpecs all compile`, compiled === cases, firstError)
+  check("every issue in every random show has a fix button", issuesWithoutFix === 0, `${issuesWithoutFix} of ${issuesSeen}`)
+  check("no speed issue on a computed takeoff or landing", computedSpeedIssues === 0, `${computedSpeedIssues}`)
   check("zero bounds issues", boundsIssues === 0, `${boundsIssues} issues, worst ${worstExcess} m`)
   check(`formations stay within ${Venue.altitudeMinM} to ${Venue.altitudeMaxM} m`, lowest >= Venue.altitudeMinM && highest <= Venue.altitudeMaxM,
     `${lowest.toFixed(3)} to ${highest.toFixed(3)}`)
   check("safety altitude limits = the venue's 20 to 100 m", DEFAULT_SAFETY_LIMITS.altitudeMinM === 20 && DEFAULT_SAFETY_LIMITS.altitudeMaxM === 100)
-  console.log(`  ${compiled}/${cases} compiled, ${boundsIssues} bounds issues, formation altitude ${lowest.toFixed(2)} to ${highest.toFixed(2)} m`)
+  console.log(
+    `  ${compiled}/${cases} compiled, ${boundsIssues} bounds issues, formation altitude ${lowest.toFixed(2)} to ${highest.toFixed(2)} m, ` +
+      `${issuesSeen} issues, ${issuesWithoutFix} without a fix`,
+  )
 }
 
 section("Baked presets: no drift from the code")
@@ -708,6 +884,11 @@ section("Copy (spec section 3, P3 review)")
   check("AI copy", Copy.aiSuccess(6.2) === "Composed by AI · 6.2 s" && Copy.aiFallback === "AI unavailable · playing Opening")
   check("card lines break only at the separator", Copy.cardLines(Copy.tooDense(0.1, 1.5)).join("|") === "0.1 m apart|min 1.5 m")
   check("numbers: one decimal, no trailing .0", formatNumber(60) === "60" && formatNumber(4.83) === "4.8" && formatNumber(0.96) === "1")
+  check("Fix all button", Copy.fixAll(6) === "Fix all · 6", Copy.fixAll(6))
+  check("Fix all result: time cost", Copy.fixedAll(1.57, 22, 300, 300) === "Closest 1.6 m · show +22 s", Copy.fixedAll(1.57, 22, 300, 300))
+  check("Fix all result: time and lit cost", Copy.fixedAll(1.57, 22, 69, 300) === "Show +22 s · 69 of 300 lit", Copy.fixedAll(1.57, 22, 69, 300))
+  check("Fix all result: lit cost only", Copy.fixedAll(1.57, 0, 69, 300) === "Closest 1.6 m · 69 of 300 lit", Copy.fixedAll(1.57, 0, 69, 300))
+  check("Fix all result: a shorter show", Copy.fixedAll(1.57, -2, 300, 300) === "Closest 1.6 m · show -2 s", Copy.fixedAll(1.57, -2, 300, 300))
 
   // The values the card shows for the presets and Crossfire.
   const cel = hydrateEntry(BAKED_PRESETS.entries[1])

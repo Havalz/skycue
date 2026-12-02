@@ -441,3 +441,45 @@ One entry per session, newest last. Format: date, goal, agents and skills, what 
 **Next step.** Haval pastes the three `choreograph` log lines and decides on the density-in-transition, 1.6 s frame and AI speed-awareness issues. Then P5.
 
 **Learned.** The fallback model, not the primary, delivered every live AI show, so the fallback made G5 pass and not just a backup. The AI shows also have more issues than the presets, which exercises the safety layer.
+
+## 2026-12-03 · P4 review: Fix all, Respace for a move, per-frame compose budget
+
+**Goal.** Apply Haval's three P4 review decisions and update the spec sections they touch: (1) one button "Fix all · N" that fixes every issue, re-checks and repeats, with the total cost on the Fixed card; (2) a fix for density during a transition (scale both end formations by the needed factor + 5 %), so no issue appears without a fix button; (3) no frame may block more than 50 ms while composing, with LAPJV resumable under a per-frame budget. Prove 1 and 2 on the two live test 2 AI specs, saved as fixtures, without calling Gemini.
+
+**Agents and skills.** No agents. LEAF MCP tools (new `fix-all` scenario plus the 8 regression scenarios), Lens Studio MCP (recompile, scene-graphql, camera, screenshots, editor save), Node `npx tsx` for the core and edge tests.
+
+**What changed.**
+- Fixtures: `tools/fixtures/ai-live2-prompt1.json` and `ai-live2-prompt3.json`, rebuilt from the live test 2 `ai-live` log lines (notes were not logged). They reproduce the logged verdicts exactly. `Assets/_DevTests/Leaf/AiFixtures.ts` mirrors them for the Lens; a core test keeps the two equal.
+- `Core/Assignment.ts`: LAPJV is resumable (generators yield between chunks of 12 cost rows, the column and row reductions, and 64 scanned columns of an augmenting path). It returns exactly the one-go result.
+- `Core/Safety.ts`: a density issue in a move whose ends are well spaced gets the new fix `respaceMove`. The staged check yields after every sample. The separation grid now uses cells of 2 × min separation with 27 neighbours instead of 1 × with 125: the same pairs, about 20× less check time in the Lens. The grid is zero-initialised (no fill) and is allocated once, 1 s after start.
+- `Core/Fixes.ts`: `respaceMoveSteps` (an exact scaled copy of both ends: size and outline spacing scale together, capped at 80 m and the envelope); `fixAllSteps` (Respace first, then Slow down, a full re-check per round, at most 4 rounds, keeps the best result, logs anything left); `fixButtonFor`; Fix all copy for the Fixed card.
+- `Core/Compiler.ts`: `recompileScenesSteps` (several scenes at once); formation building yields between sampling attempts; internal `spacingM` on `SceneSpec`, which cannot be set from input.
+- `Core/Tokens.ts`: `Copy.fixAll` ("Fix all · N") and `Copy.fixedAll` ("Closest 1.6 m · show +22 s", "Show +22 s · 69 of 300 lit", ...).
+- `Lens/ShowPlayer.ts`: 20 ms per-frame budget. Each frame stops before a chunk that would not fit, predicted from the slowest chunk of its stage. The compile log now lists per-stage chunk times, with a progress line every 2 s. Pressing a fix that is still computing now applies it once ready (it used to finish it in one blocking frame). `Lens/SafetyView.ts`: the button label is "Fix all · N" when there is more than one issue group.
+- LEAF: `FixAllScenario.ts` registered as `fix-all` (prompt 1 or 3, phase before or after).
+- Spec: status line, section 3 copy, section 5 (resumable solver, frame budget), section 6 (grid, Respace for a move, Fix all, every issue has a fix), section 9 (fixtures), section 10 (P5 LEAF list).
+- Re-baked presets: the baked data is identical, only the inputs hash changed.
+- Screenshots: `docs/prototype/p4r-fixall-prompt3-before.png`, `-after.png`, `p4r-fixall-prompt1-before.png`, `-after.png` (taken at pitch −20° so the card is in frame).
+
+**How it was verified.**
+- Core tests 421 passed, 0 failed; edge tests 91 passed, 0 failed. Both fixtures reach 0 issues with one Fix all: prompt 1 "Fix all · 2", 75 → 79 s, "Fixed / Closest 1.5 m / show +4 s"; prompt 3 "Fix all · 6", 1 round, 80 → 102 s, closest 1.57 m, "Fixed / Closest 1.6 m / show +22 s".
+- LEAF `fix-all` in Preview 1: prompt 3 before and after PASSED, prompt 1 before and after PASSED. The Lens printed the same change lines and cards as Node.
+- Prompt 3 longest compose frame (Lens Studio in front): **30.1 ms** (assignment 2 cost), longest chunk 22.1 ms, 373 frames, compute 2.44 s, wall 9.6 s. A second, partly throttled run: 37.7 ms. Before this work it was 1,614.6 ms.
+- Prompt 1 longest frame: 19.8 ms (compute 0.5 s, wall 0.9 s).
+- Regression LEAF, all PASSED: opening-plays, scrub-pauses, console-buttons, console-reach-ik, system-events, celebration-conflict-respace (still one "Respace", "69 of 300 lit"), crossfire-slowdown, ai-fallback (forced 404, no Gemini call).
+- Logger after the final recompile: 0 errors. Warnings only from the engine or packages: depth-format fallback, SceneMaterialBatcher, UIKit `capitilizationOverride`. The LEAF FAILED lines earlier in the log came from measurement runs, described under open issues.
+- Saved: 0 AiPreviewAgent objects, every `_DevTest` and `LEAF Plugin Bridge` disabled, Preview 1 camera reset and set to pitch −12°. `Scene.scene` is unchanged on disk.
+
+**Open issues.**
+- macOS throttles Lens Studio when it is not the front app (every thread at priority 4). Throttled runs were 7–20× slower, with 100–140 ms OS pauses inside chunks that average 1–3 ms. They failed the 50 ms check (one throttled prompt 3 run took 274 s wall). With Haval's OK, Lens Studio was brought to the front for the passing runs. Every Lens timing in this project, G5 included, depends on this.
+- G5 time: the prompt 3 compose (now including Fix all) takes 9.6 s of wall time in the foreground, against about 6 s for the old one-frame compile. With the 8.9 s network call of live test 2 that is about 18.5 s press to playing, close to the 20 s limit. Not measured live (no Gemini call this session).
+- Fix all can leave issues: in 80 random AI-like specs, 10 of 79 were left with 1–2 issues (formations near the 80 m cap, or a round that makes no progress). The card then still says "Fixed", and there is no partial state. Haval to decide the copy.
+- Crossfire-naive (dev, deliberately reversed assignment) cannot be fixed by scaling. Fix all stops and logs what is left (a known limit, in the tests).
+- N counts issue groups, not raw issues (prompt 3: 6 groups = 6 issues; Celebration: 3 issues = 1 group, so it stays "Respace").
+- Respace for a move scales a formation through an internal `spacingM`; it is not part of the authored ShowSpec.
+- Feel unproven on SPECS hardware: frame times and Fix all response come only from the preview.
+- Prompt 1 "after" screenshot shows LEAF's "PASSED" overlay in the top corner.
+
+**Next step.** Haval reviews the screenshots and decides on the partial Fix all card and on the G5 time margin, then P5.
+
+**Learned.** The Lens preview runs this JS 20–140× slower than Node, and the spread comes from macOS throttling a background Lens Studio as much as from the code. Measure with Lens Studio in front, and keep every chunk small enough that even a slow frame stays under the limit.

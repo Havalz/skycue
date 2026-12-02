@@ -1,0 +1,12 @@
+{
+  "version": "skycue.show.v1",
+  "title": "New Year 2027",
+  "droneCount": 300,
+  "scenes": [
+    {"shape": "text", "text": "3", "color": "gold", "sizeM": 30, "holdS": 3, "transitionS": 4},
+    {"shape": "text", "text": "2", "color": "gold", "sizeM": 30, "holdS": 3, "transitionS": 4},
+    {"shape": "text", "text": "1", "color": "gold", "sizeM": 30, "holdS": 3, "transitionS": 4},
+    {"shape": "starburst", "color": "white", "sizeM": 60, "holdS": 4, "transitionS": 3},
+    {"shape": "text", "text": "2027", "color": "sky", "sizeM": 50, "holdS": 6, "transitionS": 5}
+  ]
+}

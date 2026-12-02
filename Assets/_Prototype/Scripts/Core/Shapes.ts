@@ -76,8 +76,24 @@ const CURVE_SEGMENTS = 256
 
 /** Points for one formation. Deterministic for a given request. */
 export function buildFormation(req: ShapeRequest): Formation {
+  const steps = buildFormationSteps(req, "formation")
+  for (;;) {
+    const r = steps.next()
+    if (r.done) {
+      return r.value
+    }
+  }
+}
+
+/**
+ * buildFormation, resumable: it yields `label` after the geometry and after
+ * every sampling attempt (one attempt took up to about 40 ms in the Lens
+ * preview, P4 review). Draining it gives exactly buildFormation.
+ */
+export function* buildFormationSteps(req: ShapeRequest, label: string): Generator<string, Formation, void> {
   const maxPoints = Math.max(1, Math.floor(req.maxPoints))
   const geometry = buildGeometry(req.shape, req.sizeM, req.text, req.seed)
+  yield label
 
   if (req.forcedCount !== undefined) {
     const n = Math.max(1, Math.min(maxPoints, Math.floor(req.forcedCount)))
@@ -99,6 +115,9 @@ export function buildFormation(req: ShapeRequest): Formation {
 
   let spacing = Math.max(req.spacingM, req.minSeparationM)
   for (let attempt = 0; attempt < 40; attempt++) {
+    if (attempt > 0) {
+      yield label
+    }
     const points = sampleDefault(geometry, spacing, req.minSeparationM)
     if (points.length <= maxPoints) {
       return {points, spacingM: spacing, forced: false}

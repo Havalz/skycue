@@ -13,18 +13,21 @@
 // Presets are baked (P3 review): start() only hydrates Core/PresetsBaked.ts,
 // which holds each preset's compiled show, safety report and prepared fixes.
 // AI shows (P4) and the dev shows compile at runtime through the staged
-// Core (compileShowSteps, checkShowSteps, prepareFixesSteps), one stage per
-// frame, so no single frame does the whole compile; the longest stage is
-// logged.
+// Core (compileShowSteps, checkShowSteps, prepareFixesSteps). Every stage is
+// resumable down to bounded chunks (the LAPJV assignment included), and each
+// frame runs chunks until COMPOSE_FRAME_BUDGET_MS is spent, so no frame
+// blocks for long while composing (P4 review: at most 50 ms). The longest
+// frame, the longest single chunk and the longest real frame are logged.
 //
 // Safety (P3): when playback reaches an issue, the player pauses there and
 // raises it (the SafetyView shows the ring, leader line and card). Issues
 // with the same cause (Safety.groupIssues) form one group: the card shows
 // the worst of them, and none of them stops playback again until the clock
-// goes back. The fix for a group is prepared ahead of time (baked, or during
-// the staged compile), so the press only swaps the show; a fix that was not
-// prepared (a second issue in an already fixed show) is computed one stage
-// per frame while the card is up. After a fix the show plays on once the
+// goes back. A show with more than one group gets one Fix all button instead
+// of the group's own fix (Fixes.fixAllSteps). The fix is prepared ahead of
+// time (baked, or during the staged compile), so the press only swaps the
+// show; a fix that was not prepared (an issue left in an already fixed show)
+// is computed under the same per-frame budget while the card is up. After a fix the show plays on once the
 // resolve ripple has finished. Loading a show restores the original, unfixed
 // version so the demo can be repeated.
 //
@@ -32,18 +35,77 @@
 // first use, staged) and never appears in the console.
 
 import {hydrateEntry} from "../Core/Bake"
-import {type CompiledShow, type CompileOptions, type Steps, compileShowSteps, drain} from "../Core/Compiler"
+import {type CompiledShow, type CompileOptions, type Steps, compileShowSteps} from "../Core/Compiler"
 import {type ShowFrame, clampTime, createShowFrame, evaluate, formatClockPair, sceneLabelAt, segmentIndexAt} from "../Core/Evaluate"
-import {type FixResult, applyFixSteps, prepareFixesSteps} from "../Core/Fixes"
+import {FIX_ALL_KEY, type FixResult, applyFixSteps, fixAllSteps, prepareFixesSteps} from "../Core/Fixes"
 import {CROSSFIRE, CROSSFIRE_NAIVE_OPTIONS, CROSSFIRE_OPTIONS, PRESET_IDS, type PresetId} from "../Core/Presets"
 import {BAKED_PRESETS} from "../Core/PresetsBaked"
-import {type SafetyIssue, type SafetyReport, checkShowSteps, groupIssues, issueGroupKey} from "../Core/Safety"
+import {type SafetyIssue, type SafetyReport, checkShowSteps, groupIssues, issueGroupKey, warmSafetyGrid} from "../Core/Safety"
 import type {ShowSpec} from "../Core/ShowSpec"
 import * as Theme from "./SkycueTheme"
 import {PowerMode, SwarmRenderer} from "./SwarmRenderer"
 import {SystemEvents, type ThrottleLevel} from "./SystemEvents"
 
 const TAG = "[ShowPlayer]"
+
+/**
+ * Compute per frame for a staged compile or fix, ms. A frame stops starting
+ * new chunks once this is spent, so it blocks for at most the budget plus one
+ * chunk (a few ms), well under the 50 ms limit (P4 review).
+ */
+export const COMPOSE_FRAME_BUDGET_MS = 20
+
+/** A long compose prints where it is every few seconds (dev log only). */
+const PROGRESS_EVERY_S = 2
+
+/** Stage class of a chunk label: "assignment 4 augment" and "assignment 5 augment" are one class. */
+function stageClass(label: string): string {
+  return label.replace(/\d+/g, "#")
+}
+
+/**
+ * Chunk times per stage class. The frame loop stops before a chunk that would
+ * not fit the budget, predicting it from the slowest chunk seen of the class
+ * just run (the next chunk is almost always the same class).
+ */
+class ChunkStats {
+  private readonly byClass = new Map<string, {n: number; totalMs: number; maxMs: number}>()
+
+  note(label: string, ms: number): void {
+    const key = stageClass(label)
+    const e = this.byClass.get(key) ?? {n: 0, totalMs: 0, maxMs: 0}
+    e.n++
+    e.totalMs += ms
+    e.maxMs = Math.max(e.maxMs, ms)
+    this.byClass.set(key, e)
+  }
+
+  /** Predicted time of a chunk following one labelled `label`, ms. */
+  predict(label: string): number {
+    return this.byClass.get(stageClass(label))?.maxMs ?? 0
+  }
+
+  /** The `k` classes with the slowest chunks, for the log. */
+  slowest(k: number): string {
+    return [...this.byClass.entries()]
+      .sort((a, b) => b[1].maxMs - a[1].maxMs)
+      .slice(0, k)
+      .map(([c, e]) => `${c} max ${e.maxMs.toFixed(1)} (${e.n} chunks, ${e.totalMs.toFixed(0)} ms)`)
+      .join(", ")
+  }
+
+  /** The `k` classes with the most compute in total, for the log. */
+  heaviest(k: number): string {
+    return [...this.byClass.entries()]
+      .sort((a, b) => b[1].totalMs - a[1].totalMs)
+      .slice(0, k)
+      .map(([c, e]) => `${c} ${e.totalMs.toFixed(0)} ms`)
+      .join(", ")
+  }
+}
+
+/** Seconds after start when the safety grid is allocated, in a frame of its own while the drones sit on the pad. */
+const WARM_GRID_AFTER_S = 1
 
 /** Dev shows (DEV flag only): Crossfire, and Crossfire with the optimal assignment turned off. */
 export type DevShowId = "crossfire" | "crossfireNaive"
@@ -71,13 +133,24 @@ export interface StagedResult {
   ok: boolean
   /** Why it failed, when it did. */
   error: string
-  /** Frames the stages took, the longest single stage and the summed compute, ms. */
+  /** Frames the work took, and the summed compute, ms. */
   frames: number
-  longestStageMs: number
-  longestStage: string
   computeMs: number
+  /** Most compute in one frame, ms, and the chunk that ended that frame. */
+  longestFrameMs: number
+  longestFrameStage: string
+  /** Longest single chunk, ms. */
+  longestStepMs: number
+  longestStep: string
+  /** Chunks run in total. */
+  chunks: number
+  /** Longest real frame (getDeltaTime) while the job ran, ms: compute plus everything else the frame did. */
+  longestDeltaMs: number
   /** Wall time from the request to the loaded show, ms. */
   wallMs: number
+  /** Slowest chunk per stage class, and where the compute went (dev log). */
+  slowestStages: string
+  heaviestStages: string
   show: CompiledShow | null
   report: SafetyReport | null
 }
@@ -88,10 +161,17 @@ interface StagedJob {
   autoplay: boolean
   done: (result: StagedResult) => void
   frames: number
-  longestStageMs: number
-  longestStage: string
   computeMs: number
+  longestFrameMs: number
+  longestFrameStage: string
+  longestStepMs: number
+  longestStep: string
+  chunks: number
+  longestDeltaMs: number
   startedAt: number
+  /** Wall seconds when the next progress line prints. */
+  nextProgressS: number
+  stats: ChunkStats
 }
 
 /** A raised issue: the one that stopped playback and the worst of its group (shown on the card). */
@@ -102,6 +182,8 @@ export interface RaisedIssue {
   trigger: SafetyIssue
   /** Every issue with the same cause. */
   group: SafetyIssue[]
+  /** Issue groups in the show's report: above 1, the card's button is Fix all. */
+  groups: number
 }
 
 @component
@@ -131,6 +213,9 @@ export class ShowPlayer extends BaseScriptComponent {
   private pendingFix: FixResult | null = null
   private pendingFixSteps: Steps<FixResult | null> | null = null
   private pendingFixMs = 0
+  private pendingFixStats = new ChunkStats()
+  /** Fix pressed while its staged computation still runs: it applies as soon as it is ready. */
+  private applyWhenReady = false
   private lastFixResult: FixResult | null = null
   private resumeAt = -1
   private job: StagedJob | null = null
@@ -295,7 +380,23 @@ export class ShowPlayer extends BaseScriptComponent {
       const prepared = yield* prepareFixesSteps(show, report)
       return {show, report, fixes: new Map(prepared.map((p) => [p.key, p.fix]))}
     })()
-    this.job = {id, steps, autoplay, done, frames: 0, longestStageMs: 0, longestStage: "", computeMs: 0, startedAt: getRealTimeNanos()}
+    this.job = {
+      id,
+      steps,
+      autoplay,
+      done,
+      frames: 0,
+      computeMs: 0,
+      longestFrameMs: 0,
+      longestFrameStage: "",
+      longestStepMs: 0,
+      longestStep: "",
+      chunks: 0,
+      longestDeltaMs: 0,
+      startedAt: getRealTimeNanos(),
+      nextProgressS: PROGRESS_EVERY_S,
+      stats: new ChunkStats(),
+    }
   }
 
   play(): void {
@@ -355,23 +456,29 @@ export class ShowPlayer extends BaseScriptComponent {
     this.changed()
   }
 
+  /** True while the raised issue's fix is still being computed (it was not prepared). */
+  get isFixComputing(): boolean {
+    return this.pendingFixSteps !== null
+  }
+
   /**
    * Applies the fix for the raised issue: the show and report are replaced
    * (only the affected parts were recompiled and checked again), the clock
    * keeps the same progress through the current segment, and the show plays
-   * on after the resolve ripple. Returns null when the issue has no fix.
+   * on after the resolve ripple. Returns null when the issue has no fix, or when the fix is still
+   * computing (it then applies as soon as it is ready).
    */
   applyActiveFix(): FixResult | null {
     const raised = this.raised
     if (!raised || !this.show || !this.report || raised.shown.fix === null) {
       return null
     }
-    let fix = this.pendingFix
+    const fix = this.pendingFix
     if (!fix && this.pendingFixSteps) {
-      // Pressed before the staged fix finished: finish it now.
-      const t0 = getRealTimeNanos()
-      fix = drain(this.pendingFixSteps)
-      this.pendingFixMs += (getRealTimeNanos() - t0) / 1e6
+      // Pressed before the staged fix finished: it applies when ready, still under the frame budget.
+      this.applyWhenReady = true
+      print(`${TAG} fix pressed while it is still computing (${this.pendingFixMs.toFixed(0)} ms so far): applies when ready`)
+      return null
     }
     if (!fix) {
       return null
@@ -420,6 +527,13 @@ export class ShowPlayer extends BaseScriptComponent {
     this.load("opening", false)
     this.startupMs = (getRealTimeNanos() - t0) / 1e6
     print(`${TAG} startup: start() blocked ${this.startupMs.toFixed(1)} ms (baked presets, no compile)`)
+    const warm = this.createEvent("DelayedCallbackEvent")
+    warm.bind(() => {
+      const w0 = getRealTimeNanos()
+      warmSafetyGrid()
+      print(`${TAG} safety grid allocated in ${((getRealTimeNanos() - w0) / 1e6).toFixed(1)} ms (idle, before any compose)`)
+    })
+    warm.reset(WARM_GRID_AFTER_S)
   }
 
   /** Loads a baked preset into the library: parsing only, no assignment or safety work. */
@@ -440,30 +554,63 @@ export class ShowPlayer extends BaseScriptComponent {
     )
   }
 
-  /** One stage of the staged compile per frame. */
+  /** Runs chunks of the staged compile until this frame's budget is spent. */
   private stepJob(): void {
     const job = this.job
     if (!job) {
       return
     }
-    const t0 = getRealTimeNanos()
-    let result: IteratorResult<string, {show: CompiledShow; report: SafetyReport; fixes: Map<string, FixResult>}>
-    try {
-      result = job.steps.next()
-    } catch (e) {
-      this.finishJob(job, null, `${e}`)
-      return
+    if (job.frames > 0) {
+      // The real length of the previous frame, while the job ran (compute, rendering and everything else).
+      job.longestDeltaMs = Math.max(job.longestDeltaMs, getDeltaTime() * 1000)
     }
-    const ms = (getRealTimeNanos() - t0) / 1e6
-    job.frames++
-    job.computeMs += ms
-    if (ms > job.longestStageMs) {
-      job.longestStageMs = ms
+    const frameStart = getRealTimeNanos()
+    let frameMs = 0
+    let label = ""
+    for (;;) {
+      const t0 = getRealTimeNanos()
+      let result: IteratorResult<string, {show: CompiledShow; report: SafetyReport; fixes: Map<string, FixResult>}>
+      try {
+        result = job.steps.next()
+      } catch (e) {
+        this.finishJob(job, null, `${e}`)
+        return
+      }
+      const now = getRealTimeNanos()
+      const ms = (now - t0) / 1e6
+      frameMs = (now - frameStart) / 1e6
+      job.chunks++
       // Not narrowed by `done` in this tsconfig: a stage label is a string while not done.
-      job.longestStage = result.done ? "fixes" : (result.value as string)
+      label = result.done ? "done" : (result.value as string)
+      if (ms > job.longestStepMs) {
+        job.longestStepMs = ms
+        job.longestStep = label
+      }
+      if (result.done) {
+        this.noteJobFrame(job, frameMs, label)
+        this.finishJob(job, result.value, "")
+        return
+      }
+      job.stats.note(label, ms)
+      // Stop before a chunk that would not fit: the frame stays near the budget, never far past it.
+      if (frameMs + job.stats.predict(label) >= COMPOSE_FRAME_BUDGET_MS) {
+        break
+      }
     }
-    if (result.done) {
-      this.finishJob(job, result.value, "")
+    this.noteJobFrame(job, frameMs, label)
+    const wallS = (getRealTimeNanos() - job.startedAt) / 1e9
+    if (wallS >= job.nextProgressS) {
+      job.nextProgressS = wallS + PROGRESS_EVERY_S
+      print(`${TAG} composing ${job.id}: ${wallS.toFixed(1)} s, ${job.frames} frames, ${job.chunks} chunks, at "${label}"`)
+    }
+  }
+
+  private noteJobFrame(job: StagedJob, frameMs: number, label: string): void {
+    job.frames++
+    job.computeMs += frameMs
+    if (frameMs > job.longestFrameMs) {
+      job.longestFrameMs = frameMs
+      job.longestFrameStage = label
     }
   }
 
@@ -476,18 +623,27 @@ export class ShowPlayer extends BaseScriptComponent {
       ok: value !== null,
       error,
       frames: job.frames,
-      longestStageMs: job.longestStageMs,
-      longestStage: job.longestStage,
       computeMs: job.computeMs,
+      longestFrameMs: job.longestFrameMs,
+      longestFrameStage: job.longestFrameStage,
+      longestStepMs: job.longestStepMs,
+      longestStep: job.longestStep,
+      chunks: job.chunks,
+      longestDeltaMs: job.longestDeltaMs,
       wallMs,
+      slowestStages: job.stats.slowest(5),
+      heaviestStages: job.stats.heaviest(5),
       show: value ? value.show : null,
       report: value ? value.report : null,
     }
     if (value) {
       this.library.set(job.id, {show: value.show, report: value.report, fixes: value.fixes, source: "compiled", prepareMs: job.computeMs})
       print(
-        `${TAG} compiled ${job.id} (staged): ${job.frames} frames, compute ${job.computeMs.toFixed(1)} ms, longest frame ` +
-          `${job.longestStageMs.toFixed(1)} ms (${job.longestStage}), wall ${wallMs.toFixed(0)} ms | ${value.show.duration} s, active ` +
+        `${TAG} compiled ${job.id} (staged, budget ${COMPOSE_FRAME_BUDGET_MS} ms per frame): ${job.frames} frames, ${job.chunks} chunks, ` +
+          `compute ${job.computeMs.toFixed(1)} ms, longest frame ${job.longestFrameMs.toFixed(1)} ms (${job.longestFrameStage}), ` +
+          `longest chunk ${job.longestStepMs.toFixed(1)} ms (${job.longestStep}), longest real frame ${job.longestDeltaMs.toFixed(1)} ms, ` +
+          `wall ${wallMs.toFixed(0)} ms | slowest chunks: ${job.stats.slowest(5)} | compute by stage: ${job.stats.heaviest(5)} | ` +
+          `${value.show.duration} s, active ` +
           value.show.scenes.map((s) => `${s.label} ${s.activeCount}`).join(", ") +
           ` | ${describe(value.report)} | ${value.fixes.size} prepared fixes` +
           (value.show.log.length ? ` | changes: ${value.show.log.join("; ")}` : ""),
@@ -596,53 +752,76 @@ export class ShowPlayer extends BaseScriptComponent {
   private raise(trigger: SafetyIssue): void {
     const report = this.report as SafetyReport
     const key = issueGroupKey(trigger)
-    const g = groupIssues(report).find((x) => x.key === key)
+    const groups = groupIssues(report)
+    const g = groups.find((x) => x.key === key)
     const group = g ? g.issues : [trigger]
     const shown = g ? g.worst : trigger
     for (const i of group) {
       this.acknowledged.add(i)
     }
-    this.raised = {shown, trigger, group}
+    // More than one cause in the show: the one button is Fix all.
+    const all = groups.length > 1
+    this.raised = {shown, trigger, group, groups: groups.length}
     this.pendingFix = null
     this.pendingFixSteps = null
     this.pendingFixMs = 0
+    this.pendingFixStats = new ChunkStats()
+    this.applyWhenReady = false
     if (shown.fix !== null) {
-      const prepared = this.fixes.get(key)
+      const prepared = this.fixes.get(all ? FIX_ALL_KEY : key)
       if (prepared) {
         this.pendingFix = prepared
       } else if (this.show) {
-        // Not prepared (only after an earlier fix): compute it one stage per frame while the card is up.
-        this.pendingFixSteps = applyFixSteps(this.show, report, shown)
+        // Not prepared (only after an earlier fix): compute it under the frame budget while the card is up.
+        this.pendingFixSteps = all ? fixAllSteps(this.show, report) : applyFixSteps(this.show, report, shown)
       }
     }
     print(
       `${TAG} issue at ${this.clock}: ${shown.type} ${shown.value.toFixed(2)} (limit ${shown.limit}) in ${shown.segmentKind} ` +
         `segment ${shown.segmentIndex}, location (${shown.location.x.toFixed(1)}, ${shown.location.y.toFixed(1)}, ` +
-        `${shown.location.z.toFixed(1)}) m, group of ${group.length}, fix ${shown.fix ?? "none"} -> paused`,
+        `${shown.location.z.toFixed(1)}) m, group of ${group.length}, ${groups.length} groups in the show, ` +
+        `fix ${all ? `all (${this.pendingFix ? "prepared" : "computing"})` : (shown.fix ?? "none")} -> paused`,
     )
     for (const cb of this.issueListeners) {
       cb(this.raised)
     }
   }
 
-  /** Advances a fix that was not prepared by one stage, while the card is up. */
+  /** Advances a fix that was not prepared, under the frame budget, while the card is up. */
   private stepPendingFix(): void {
     if (!this.pendingFixSteps) {
       return
     }
     const t0 = getRealTimeNanos()
-    const r = this.pendingFixSteps.next()
-    this.pendingFixMs += (getRealTimeNanos() - t0) / 1e6
-    if (r.done) {
-      this.pendingFixSteps = null
-      this.pendingFix = r.value
-      print(`${TAG} fix ready in ${this.pendingFixMs.toFixed(1)} ms (staged): ${r.value ? r.value.change : "none"}`)
+    for (;;) {
+      const c0 = getRealTimeNanos()
+      const r = this.pendingFixSteps.next()
+      const now = getRealTimeNanos()
+      const ms = (now - t0) / 1e6
+      if (r.done) {
+        this.pendingFixMs += ms
+        this.pendingFixSteps = null
+        this.pendingFix = r.value
+        print(`${TAG} fix ready in ${this.pendingFixMs.toFixed(1)} ms (staged): ${r.value ? r.value.change : "none"}`)
+        if (this.applyWhenReady) {
+          this.applyWhenReady = false
+          this.applyActiveFix()
+        }
+        return
+      }
+      const label = r.value as string
+      this.pendingFixStats.note(label, (now - c0) / 1e6)
+      if (ms + this.pendingFixStats.predict(label) >= COMPOSE_FRAME_BUDGET_MS) {
+        this.pendingFixMs += ms
+        return
+      }
     }
   }
 
   private clearRaised(): void {
     this.pendingFix = null
     this.pendingFixSteps = null
+    this.applyWhenReady = false
     if (!this.raised) {
       return
     }

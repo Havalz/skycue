@@ -10,14 +10,17 @@
 //     ("Too dense" in `conflict`), the detail ("0.1 m apart · min 1.5 m",
 //     shown on two lines broken at its own separator because the full line
 //     is wider than the card at the label size) and the one fix button, in
-//     UIKit's Primary style.
+//     UIKit's Primary style: "Respace" or "Slow down", or "Fix all · N" when
+//     the show has N > 1 issue groups (P4 review). Every issue the checker
+//     can raise has a fix, so the button is always there.
 // The card fades in over 180 ms with a 0.96 -> 1 scale (theme motion).
 //
 // Pressing the fix button swaps in the prepared fix (ShowPlayer.applyActiveFix),
 // then one green ripple (600 ms, `safe`) and the chime play at the ring, the
 // leader fades with the ripple, and the show plays on. The same card turns to
 // "Fixed" (in `safe`) with the result and its cost ("Closest 1.6 m · 69 of
-// 300 lit", "Peak 4.8 m/s · show +23 s") and no button. It stays until the
+// 300 lit", "Peak 4.8 m/s · show +23 s", after Fix all the total cost
+// "Closest 1.5 m · show +31 s") and no button. It stays until the
 // next scene begins, or until a scrub, restart or preset change.
 //
 // The ring and the leader line are additive vertex-color ribbons drawn with
@@ -317,7 +320,7 @@ export class SafetyView extends BaseScriptComponent {
     this.setLines(copy, "conflict")
     if (this.fixObj && this.fixContent) {
       this.fixObj.enabled = issue.fix !== null
-      this.fixContent.text = issue.fix === "slowDown" ? Copy.slowDown : Copy.respace
+      this.fixContent.text = raised.groups > 1 ? Copy.fixAll(raised.groups) : issue.fix === "slowDown" ? Copy.slowDown : Copy.respace
     }
     this.card.enabled = true
     this.drawLeader()
@@ -372,9 +375,16 @@ export class SafetyView extends BaseScriptComponent {
     if (!this.shown) {
       return
     }
+    const computing = this.player.isFixComputing
     const fix = this.player.applyActiveFix()
+    if (!fix && computing) {
+      // ShowPlayer applies it the moment it is ready; resolved() then runs as usual.
+      return
+    }
     if (!fix) {
-      print(`${TAG} fix pressed, but the issue has no fix`)
+      print(`${TAG} ERROR: fix pressed, but the issue has no fix`)
+    } else if (fix.report.issues.length > 0) {
+      print(`${TAG} ERROR: the fix left ${fix.report.issues.length} issues it could not clear: ${fix.change}`)
     }
   }
 
