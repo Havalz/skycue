@@ -160,9 +160,13 @@ export const Copy = {
   takeoff: "Takeoff",
   landing: "Landing",
   composing: "Composing…",
-  aiSuccess: (seconds: number): string => `Composed by AI · ${seconds.toFixed(1)} s`,
+  aiSuccess: (seconds: number): string => `Composed by AI · ${formatNumber(seconds)} s`,
   aiFallback: "AI unavailable · playing Opening",
-  safe: (closestPassM: number): string => `Safe · closest pass ${closestText(closestPassM)}`,
+  /**
+   * The status row follows the card number rule too (decision after P5): the closest pass rounds down
+   * and shows two decimals within 0.1 of the limit ("Safe · closest pass 1.53 m"). `minM` is the separation limit.
+   */
+  safe: (closestPassM: number, minM: number): string => `Safe · closest pass ${closestCardText(closestPassM, minM)}`,
   // Safety card (spec section 3, P3 review): a headline, then one detail
   // line. The card is narrower than the detail at the label size, so it
   // breaks the detail at its own " · " separator (cardLines); the words never
@@ -180,7 +184,7 @@ export const Copy = {
   },
   /** Not in the spec's copy table: bounds issues cannot occur by construction (dev and test only). */
   outOfBoundsHeadline: "Out of bounds",
-  outOfBounds: (valueM: number): string => `${formatNumber(valueM)} m out · flight envelope`,
+  outOfBounds: (valueM: number): string => `${cardNumbers(valueM, 0, "excess").value} m out · flight envelope`,
   /** The same card after the fix (in `safe`), with the result and its cost. No button. */
   fixedHeadline: "Fixed",
   /** The "lit" part appears only when Respace turned drones off (P4 review). `minM` is the separation limit. */
@@ -219,7 +223,7 @@ export const Copy = {
       ? `${cardNumbers(value, limit, "distance").value} m apart`
       : type === "speed"
         ? `${cardNumbers(value, limit, "speed").value} m/s`
-        : `${formatNumber(value)} m out`,
+        : `${cardNumbers(value, 0, "excess").value} m out`,
   /** Status while playback waits for the safety check of the part it reached (decision after the P4 review). */
   checking: "Checking…",
   /** Splits card copy at its separators into display lines. */
@@ -230,33 +234,36 @@ export const Copy = {
   slowDown: "Slow down",
 } as const
 
-/** One decimal, without a trailing ".0": 60 -> "60", 4.83 -> "4.8", 0.1 -> "0.1". */
+/**
+ * One decimal, without a trailing ".0": 60 -> "60", 4.83 -> "4.8", 0.1 -> "0.1". For numbers with no
+ * safety limit (time added, AI latency); a number with a limit goes through cardNumbers.
+ */
 export function formatNumber(value: number): string {
   const r = Math.round(value * 10) / 10
   return Number.isInteger(r) ? r.toFixed(0) : r.toFixed(1)
 }
 
-/** A closest pass in meters; Infinity means no pair came within 2 x the minimum separation (3 m). */
-function closestText(closestPassM: number): string {
-  return Number.isFinite(closestPassM) ? `${formatNumber(closestPassM)} m` : "over 3 m"
-}
-
-/** A closest pass on a card: rounds down, two decimals near the limit (cardNumbers). */
+/**
+ * A closest pass, on a card or the status row: rounds down, two decimals near the limit (cardNumbers).
+ * Infinity means no pair came within 2 x the minimum separation (3 m).
+ */
 function closestCardText(closestPassM: number, minM: number): string {
   return Number.isFinite(closestPassM) ? `${cardNumbers(closestPassM, minM, "distance").value} m` : "over 3 m"
 }
 
 /**
- * A card number checked against its limit (decision before P5): it never
- * rounds to the limit or past it. Distances round down and speeds round up,
- * so a card never reads safer than the show is. Within 0.1 of the limit the
+ * A number checked against its limit (decision before P5, for cards; after
+ * P5, for every number in the UI, the status row included): it never rounds
+ * to the limit or past it. Distances round down and speeds round up, so the
+ * UI never reads safer than the show is. "excess" (how far out of bounds,
+ * limit 0) rounds up like a speed. Within 0.1 of the limit the
  * value and the limit both show two decimals ("1.45 m apart · min 1.50 m");
  * otherwise one, without a trailing ".0" ("0.1 m apart · min 1.5 m",
  * "60 m/s · max 5 m/s"). A distance below 0.1 m keeps two decimals (at least
  * 0.01), so it never reads "0 m". An issue value (on the wrong side of its
  * limit) always stays at least one shown unit away from the limit.
  */
-export function cardNumbers(value: number, limit: number, kind: "distance" | "speed"): {value: string; limit: string} {
+export function cardNumbers(value: number, limit: number, kind: "distance" | "speed" | "excess"): {value: string; limit: string} {
   const near = Math.abs(value - limit) < 0.1
   const two = near || (kind === "distance" && value < 0.1)
   const unit = two ? 100 : 10

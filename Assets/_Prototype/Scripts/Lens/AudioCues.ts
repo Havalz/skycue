@@ -15,6 +15,10 @@
 // The swell moved to LowLatency after the P4 review decisions: in LowPower,
 // play() blocked the script for 48 to 160 ms in the preview, and an AI show
 // now starts while its safety check still runs under the 50 ms frame limit.
+// After P5 the swell became show_swell_short.wav (1.5 s mono, 132 KB, was
+// 4.2 s stereo, 740 KB): the start step that plays it fell from 38.8-46.0 ms
+// to 8.9-14.6 ms in the preview, so it still plays in the same frame as the
+// playback start (no extra frame of delay).
 // Specs settings (playbackMode, spatial audio) are written in OnStart.
 
 const TAG = "[AudioCues]"
@@ -26,7 +30,7 @@ const TICK_POOL = 2
 export class AudioCues extends BaseScriptComponent {
   /** Soft UI tick (ui_tick.wav). */
   @input tick: AudioTrackAsset
-  /** Show-start swell (show_swell.wav). */
+  /** Show-start swell (show_swell_short.wav, 1.5 s mono). */
   @input swell: AudioTrackAsset
   /** Low two-note conflict tone, mono (conflict_tone.wav). */
   @input conflictTone: AudioTrackAsset

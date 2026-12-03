@@ -686,3 +686,54 @@ One entry per session, newest last. Format: date, goal, agents and skills, what 
 **Next step.** Haval reviews the report, the Evening Room screenshots and the open issues, decides on the swell and the chunk prediction, and commits. Then comes the plan-lens brief for the submission build.
 
 **Learned.** Once the load is split, the last expensive thing in the start frame is not our code but one engine audio call, so the frame budget now depends on the asset (a 740 KB stereo swell), not on the script.
+
+## 2026-12-03 · P5 follow-up decisions (P5r): short swell, moving-average planner, one rounding rule, venue on the table
+
+**Goal.** Apply Haval's four decisions after P5, update the spec and the report, run every LEAF scenario (no Gemini, Lens Studio in front), then stop:
+1. A shorter mono swell made with build-sfx; start the swell one frame later only if the start step still exceeds 30 ms.
+2. A decaying (moving-average) chunk prediction, a core test that reproduces the 764-frame stall, and crossfire-slowdown ×5.
+3. The rounding rule for every number in the UI, including the status row.
+4. The venue on the Evening Room coffee table, with the section 4 fit checks still passing, before and after screenshots.
+
+**Agents and skills.** No agents. Skills: `ls-clad:build-sfx`, `ls-clad:specs-leaf-run-in-preview`, `ls-clad:editor-api` (`save-project-safe`). Tools: Lens Studio MCP (recompile, logs, scene-graphql, preview camera, screenshots, LEAF). Node `npx tsx` for the core and edge tests and the re-bake.
+
+**What changed.**
+- **Swell:** new `Assets/_Prototype/Audio/show_swell_short.wav` (build-sfx: sine open fifth plus a swept noise layer, 1.5 s, mono, 44.1 kHz, 132 KB, peak 0.95). `AudioCues.swell` now points to it (scene-graphql, read back). The old `show_swell.wav` is kept, unused. `AudioCues.ts` comments updated. No one-frame deferral (not needed, see below).
+- **Chunk planner:** new `Core/ChunkPlanner.ts`. It holds `stageClass` and the `ChunkPlanner` class (moving average, weight 0.3 on the newest chunk, plus max, total and count for the log) and `planFrames`, which replays a chunk trace through the stepJob loop for tests. `Lens/ShowPlayer.ts` drops its local `ChunkStats` and uses `ChunkPlanner.shouldStop` for the compose job and for an unprepared fix.
+- **Numbers:** in `Core/Tokens.ts`, `Copy.safe(closestPassM, minM)` uses the card rule (Opening reads "Safe · closest pass 1.52 m", was "1.5 m"). `cardNumbers` gains the kind `excess` (rounds up) for bounds ("2.1 m out"). `aiSuccess` uses `formatNumber`. `closestText` is removed. Callers updated in ConsoleUI (3 places), ComposeFlow and ThemePreview. Presets re-baked (only the hash changed).
+- **Venue on the table:** measured in the preview, the coffee table top is at y ≈ −144 cm, centered at (0, −289) cm, about 112 cm across. Moving only the stage there would be 3.2 m away and 26° down, so the Preview 1 start pose moved instead: eye at (0, −104, −184) cm from the reset pose, pitched −12° (an editor setting). StagePlacement is unchanged and places `StageRoot` at (0, −144, −289).
+- **Tests:** `tools/core-tests.ts` gains a chunk planner section:
+  - It replays crossfireNaive (2060–2061 chunks, 986 check chunks, per-class times from the P5 log).
+  - With a 22.2 ms spike at check chunk 225, the old rule takes 764 frames and the new one 12.
+  - Over all 986 spike positions the new rule takes at most 15 frames.
+  - The prediction decays within 8 chunks, steady heavy chunks still stop the frame, and an unseen class predicts 0.
+  - New copy tests cover the status row, bounds and AI latency, plus a grep that no UI file formats numbers itself.
+- **Docs:** `docs/PROTOTYPE_SPEC.md` (status line, sections 3, 4, 5 and 9) and `docs/prototype/PROTOTYPE_REPORT.md` (P5r decisions table, evidence, LEAF table, screenshots, open issues).
+
+**Verification.**
+- Core tests 490 passed, 0 failed; edge tests 100 passed, 0 failed. Mutation check: reverting `predict` to the slowest chunk fails 3 tests.
+- Swell start step (8 loads, Lens Studio in front): prompt 3 = 14.2, 11.6, 14.6 ms; prompt 2 = 8.9, 11.8, 11.2 ms; prompt 1 = 13.9 ms; Celebration = 12.1 ms (P5: up to 46.0 ms). All under 30 ms and on a later frame than the load.
+- crossfire-slowdown ×5: 5 of 5 pass. crossfireNaive took 11–12 frames and 384–399 ms wall (P5 stall: 764 frames).
+- LEAF, all 12 scenarios pass, with 3 first-run failures that passed on rerun:
+  - `fix-all` prompt 2, run 1: `Expected: "< 50" - Received: "56.815833999999995"` (one 37.4 ms `assignment 1 reduction transfer` chunk).
+  - `fix-all` prompt 3, run 2: `Received: "53.386919"` (one 42.5 ms `assignment 3` chunk).
+  - `console-reach-ik`, run 1: `[IK right] ray failed to converge on "PlayPause"`.
+- AI compose with the new planner: prompt 3 playing in 1.40–1.43 s (P5: 3.6 s), Fix all ready in 4.47–4.48 s (P5: 10.1 s).
+- FitCheck from the new pose: identical to P5 (span 23.7 × 24.2°, window −6.3 / +6.1, the console covers nothing, the console zone at −20° is inside the view).
+- Screenshots: `docs/prototype/p5r-venue-{before,after}-{start,side}.png`, `p5r-fit-table-gaze-12.png`, `p5r-fit-table-console-gaze-20.png`.
+- Logger after the last recompile: 0 errors, 4 distinct warnings (UIKit `capitilizationOverride` ×2, depth-format fallback, SceneMaterialBatcher). The status row reads "Safe · closest pass 1.52 m".
+- Secret scan: 0 hits.
+- Saved with `save-project-safe` (the scene diff is only the swell reference). 0 AiPreviewAgent objects; all six `_DevTest` objects and `LEAF Plugin Bridge` disabled; Preview 1 camera at the new start pose (0, −104, −184), pitch −12°.
+
+**Open issues.** Full list in `PROTOTYPE_REPORT.md` section 4:
+- Single-chunk spikes (37–42 ms) broke the 50 ms rule in 2 of 7 fix-all runs; this needs a decision.
+- The record sleeve under the venue (colored print, including red) and the console drawn over the table edge.
+- The start pose is an editor setting.
+- console-reach-ik flake.
+- The old swell file is unused.
+- G3 motion approval is not recorded.
+- Feel unproven on SPECS hardware.
+
+**Next step.** Haval reviews the P5r screenshots and the report, decides on the single-chunk spikes (trace, lower budget, or accept as engine pauses), and commits.
+
+**Learned.** Predicting from the worst case looked safe, but one outlier made it the slowest choice: a prediction that forgets lets the job recover. A chunk that is ten times its class average is a pause that no prediction can see coming, so it needs a different guard.

@@ -294,7 +294,7 @@ export class ThemePreview extends BaseScriptComponent {
       ["Composing", Copy.composing, "warn"],
       ["AI success", Copy.aiSuccess(6.2), "cue"],
       ["AI fallback", Copy.aiFallback, "warn"],
-      ["Safe", Copy.safe(2.1), "safe"],
+      ["Safe", Copy.safe(2.1, 1.5), "safe"],
       ["Density issue", Copy.tooDense(1.1, 1.5), "conflict", Copy.respace],
       ["Speed issue", Copy.tooFast(9.4, 5), "conflict", Copy.slowDown],
       ["Fixed", `${Copy.fixedHeadline} · ${Copy.respaced(1.6, 69, 300, 1.5)}`, "safe"],

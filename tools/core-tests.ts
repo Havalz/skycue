@@ -21,9 +21,11 @@ import {
   solveAssignmentSteps,
 } from "../Assets/_Prototype/Scripts/Core/Assignment"
 import {hydrateEntry, hydrateReport, hydrateShow, roundShow, serializeReport, serializeShow} from "../Assets/_Prototype/Scripts/Core/Bake"
+import {ChunkPlanner, type FramePlanner, planFrames, stageClass} from "../Assets/_Prototype/Scripts/Core/ChunkPlanner"
 import {
   type CompiledShow,
   DEFAULT_ENVELOPE,
+  type Steps,
   ShowLimits,
   compileShow,
   compileShowSteps,
@@ -1123,8 +1125,34 @@ section("Copy (spec section 3, P3 review)")
   check("safe results round the safe way: closest down, peak up", Copy.respaced(1.5, 300, 300, 1.5) === "Closest 1.50 m" &&
     Copy.slowedDown(4.83, 1, 5) === "Peak 4.9 m/s · show +1 s" && Copy.slowedDown(4.95, 1, 5) === "Peak 4.95 m/s · show +1 s",
     `${Copy.respaced(1.5, 300, 300, 1.5)} | ${Copy.slowedDown(4.83, 1, 5)} | ${Copy.slowedDown(4.95, 1, 5)}`)
-  check("safe status", Copy.safe(2.06) === "Safe · closest pass 2.1 m" && Copy.safe(Infinity) === "Safe · closest pass over 3 m")
-  check("AI copy", Copy.aiSuccess(6.2) === "Composed by AI · 6.2 s" && Copy.aiFallback === "AI unavailable · playing Opening")
+  // The rule covers every number in the UI, the status row included (decision after P5).
+  check("safe status rounds down, two decimals near the limit",
+    Copy.safe(2.06, 1.5) === "Safe · closest pass 2 m" && Copy.safe(2.14, 1.5) === "Safe · closest pass 2.1 m" &&
+      Copy.safe(1.5251, 1.5) === "Safe · closest pass 1.52 m" && Copy.safe(1.5, 1.5) === "Safe · closest pass 1.50 m" &&
+      Copy.safe(1.599, 1.5) === "Safe · closest pass 1.59 m" && Copy.safe(Infinity, 1.5) === "Safe · closest pass over 3 m",
+    `${Copy.safe(2.06, 1.5)} | ${Copy.safe(1.53, 1.5)} | ${Copy.safe(1.599, 1.5)}`)
+  {
+    const op = hydrateEntry(BAKED_PRESETS.entries[0])
+    const st = Copy.safe(op.report.closestPassM, op.report.limits.minSeparationM)
+    console.log(`  Opening status row: "${st}" (closest pass ${op.report.closestPassM.toFixed(4)} m; one decimal used to read "1.5 m")`)
+    check("Opening status row no longer reads the limit", st === "Safe · closest pass 1.52 m", st)
+  }
+  check("AI copy", Copy.aiSuccess(6.2) === "Composed by AI · 6.2 s" && Copy.aiSuccess(6.04) === "Composed by AI · 6 s" &&
+    Copy.aiFallback === "AI unavailable · playing Opening", Copy.aiSuccess(6.04))
+  check("bounds excess rounds up and never reads 0", Copy.issueValue("bounds", 2, 0) === "2 m out" && Copy.issueValue("bounds", 2.01, 0) === "2.1 m out" &&
+    Copy.issueValue("bounds", 0.004, 0) === "0.01 m out" && Copy.outOfBounds(1.21) === "1.3 m out · flight envelope",
+    `${Copy.issueValue("bounds", 2.01, 0)} | ${Copy.issueValue("bounds", 0.004, 0)} | ${Copy.outOfBounds(1.21)}`)
+  {
+    // No number formatting is left in the UI outside Tokens: every number reaches the screen through Copy.
+    const uiFiles = ["ConsoleUI", "SafetyView", "PromptCard", "ComposeFlow"].map((f) => `Assets/_Prototype/Scripts/Lens/${f}.ts`)
+    const bad: string[] = []
+    for (const f of uiFiles) {
+      readFileSync(f, "utf8").split("\n").forEach((line, i) => {
+        if (/(\.text\s*=|setText|flashStatus\(|cardText)/.test(line) && /(toFixed|Math\.round|\$\{[^}]*\d)/.test(line)) bad.push(`${f}:${i + 1}`)
+      })
+    }
+    check("UI text gets its numbers from Copy only (no toFixed or rounding next to a text write)", bad.length === 0, bad.join(", "))
+  }
   check("card lines break only at the separator", Copy.cardLines(Copy.tooDense(0.1, 1.5)).join("|") === "0.1 m apart|min 1.5 m")
   check("numbers: one decimal, no trailing .0", formatNumber(60) === "60" && formatNumber(4.83) === "4.8" && formatNumber(0.96) === "1")
   check("Fix all button", Copy.fixAll(6) === "Fix all · 6", Copy.fixAll(6))
@@ -1152,6 +1180,118 @@ section("Copy (spec section 3, P3 review)")
 }
 
 // ---------------------------------------------------------------- benchmark
+section("Chunk planner: one slow chunk cannot stall later chunks (decision after P5)")
+{
+  // P5 crossfire-slowdown flake: crossfireNaive took 764 frames (17 s) for 208.5 ms of compute, because one
+  // 22.2 ms "check segment 0" chunk pinned the old prediction (slowest chunk of its class) over the 20 ms
+  // budget, so every later frame ran a single 0.16 ms check chunk. This replays the same job in the same
+  // order as ShowPlayer.compileStaged (compile, check, prepare fixes) through the same frame loop.
+  const BUDGET = 20
+  const labels: string[] = []
+  const job = (function* (): Steps<number> {
+    const show = yield* compileShowSteps(CROSSFIRE, CROSSFIRE_NAIVE_OPTIONS)
+    yield "compiled"
+    const report = yield* checkShowSteps(show)
+    yield "checked"
+    yield* prepareFixesSteps(show, report)
+    return 0
+  })()
+  for (let r = job.next(); !r.done; r = job.next()) {
+    labels.push(r.value as string)
+  }
+  const perClass = new Map<string, number>()
+  for (const l of labels) {
+    perClass.set(stageClass(l), (perClass.get(stageClass(l)) ?? 0) + 1)
+  }
+  // Chunk times from the P5 Lens log line of that run: total ms per stage class (the rest share what is left).
+  const lensTotalMs: Record<string, number> = {
+    "check segment #": 154,
+    "formation #": 13,
+    "assignment # cost": 4,
+    "assignment # column reduction": 2,
+    "assignment # augment": 16,
+    "assignment landing augment": 7,
+    checked: 0.8,
+  }
+  let knownMs = 0
+  let knownN = 0
+  for (const [c, n] of perClass) {
+    if (c in lensTotalMs) {
+      knownMs += lensTotalMs[c]
+      knownN += n
+    }
+  }
+  const restMs = (208.5 - knownMs) / (labels.length - knownN)
+  const base = labels.map((l) => (stageClass(l) in lensTotalMs ? lensTotalMs[stageClass(l)] / (perClass.get(stageClass(l)) as number) : restMs))
+  const checkIdx = labels.flatMap((l, i) => (stageClass(l) === "check segment #" ? [i] : []))
+  console.log(`  crossfireNaive job: ${labels.length} chunks (Lens log: 2062 with the load), ${checkIdx.length} check chunks (Lens log: 986)`)
+  // 2061 in a fresh process; 2060 once the safety grid is allocated (its "check grid" chunk is gone, as in the Lens, which warms it at start).
+  check("Replayed job has the logged shape (2060-2061 chunks, 986 check chunks)", labels.length >= 2060 && labels.length <= 2061 && checkIdx.length === 986, `${labels.length}, ${checkIdx.length}`)
+
+  // The rule before this decision, as a reference: predict the slowest chunk of the class so far.
+  class SlowestChunkRule implements FramePlanner {
+    private readonly max = new Map<string, number>()
+    note(label: string, ms: number): void {
+      this.max.set(stageClass(label), Math.max(this.max.get(stageClass(label)) ?? 0, ms))
+    }
+    shouldStop(frameMs: number, label: string, budgetMs: number): boolean {
+      return frameMs + (this.max.get(stageClass(label)) ?? 0) >= budgetMs
+    }
+  }
+  const SPIKE_MS = 22.2
+  const withSpike = (at: number): number[] => {
+    const t = base.slice()
+    t[at] = SPIKE_MS
+    return t
+  }
+  // The log does not say which check chunk was slow. On the 226th (the first chunks of a fix recheck) the old rule
+  // gives the logged 764 frames.
+  const stallAt = checkIdx[225]
+  const oldStall = planFrames(labels, withSpike(stallAt), new SlowestChunkRule(), BUDGET)
+  const newStall = planFrames(labels, withSpike(stallAt), new ChunkPlanner(), BUDGET)
+  console.log(
+    `  22.2 ms chunk at "${labels[stallAt]}" (chunk ${stallAt}): slowest-chunk rule ${oldStall.frames} frames, ` +
+      `moving average ${newStall.frames} frames (longest ${newStall.longestFrameMs.toFixed(1)} ms); no spike ${planFrames(labels, base, new ChunkPlanner(), BUDGET).frames} frames`,
+  )
+  check("Reproduces the stall: the old rule takes 764 frames", oldStall.frames === 764, `${oldStall.frames}`)
+  check("Fixed: the moving average takes at most 15 frames for the same trace", newStall.frames <= 15, `${newStall.frames}`)
+
+  // Wherever the slow chunk lands, the moving average never stalls, and no frame grows past budget + the slow chunk.
+  let worstNew = 0
+  let worstLongest = 0
+  let oldOver100 = 0
+  for (const at of checkIdx) {
+    const t = withSpike(at)
+    const r = planFrames(labels, t, new ChunkPlanner(), BUDGET)
+    worstNew = Math.max(worstNew, r.frames)
+    worstLongest = Math.max(worstLongest, r.longestFrameMs)
+    if (planFrames(labels, t, new SlowestChunkRule(), BUDGET).frames > 100) {
+      oldOver100++
+    }
+  }
+  console.log(`  over all ${checkIdx.length} spike positions: moving average at most ${worstNew} frames, longest frame ${worstLongest.toFixed(1)} ms; old rule over 100 frames at ${oldOver100}`)
+  check("Any spike position: at most 15 frames", worstNew <= 15, `${worstNew}`)
+  check("Any spike position: no frame over budget + the slow chunk", worstLongest <= BUDGET + SPIKE_MS, worstLongest.toFixed(1))
+
+  // The prediction decays: after a 22.2 ms chunk in a class of 0.2 ms chunks it is back under 2 ms within 8 chunks.
+  const p = new ChunkPlanner()
+  for (let i = 0; i < 20; i++) p.note("check segment 3", 0.2)
+  p.note("check segment 0", SPIKE_MS)
+  const afterSpike = p.predict("check segment 4")
+  let k = 0
+  while (p.predict("check segment 4") >= 2 && k < 50) {
+    p.note("check segment 4", 0.2)
+    k++
+  }
+  check("One slow chunk raises the prediction, then it decays under 2 ms within 8 chunks", afterSpike > 2 && k <= 8, `${afterSpike.toFixed(2)} ms, ${k} chunks`)
+
+  // A class whose chunks are steadily heavy still predicts heavy: one chunk per frame, as before.
+  const h = new ChunkPlanner()
+  for (let i = 0; i < 10; i++) h.note("assignment 2 cost", 24)
+  check("Steady 24 ms chunks still stop the frame after one chunk", h.shouldStop(0.1, "assignment 3 cost", BUDGET), h.predict("assignment 3 cost").toFixed(1))
+  check("A class not seen yet predicts 0 (the first chunk always runs)", new ChunkPlanner().predict("formation 1") === 0)
+}
+
 section("Compile benchmark (Node)")
 {
   const runs = 7

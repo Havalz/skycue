@@ -161,7 +161,7 @@ export class ComposeFlow {
     this.hooks.flashStatus(Copy.aiSuccess(seconds), "cue", false)
     if (staged.report && staged.report.issues.length === 0) {
       // A show whose check ended before it loaded: its verdict follows (otherwise ConsoleUI queues it on the report).
-      this.hooks.flashStatus(Copy.safe(staged.report.closestPassM), "safe", true)
+      this.hooks.flashStatus(Copy.safe(staged.report.closestPassM, staged.report.limits.minSeparationM), "safe", true)
     }
     this.card.hideAfter(RESULT_HOLD_S)
     print(

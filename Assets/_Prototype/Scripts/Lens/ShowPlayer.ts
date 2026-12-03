@@ -52,6 +52,7 @@
 // first use, staged) and never appears in the console.
 
 import {hydrateEntry} from "../Core/Bake"
+import {ChunkPlanner} from "../Core/ChunkPlanner"
 import {type CompiledShow, type CompileOptions, type Steps, compileShowSteps} from "../Core/Compiler"
 import {type ShowFrame, clampTime, createShowFrame, evaluate, formatClockPair, sceneLabelAt, segmentIndexAt} from "../Core/Evaluate"
 import {FIX_ALL_KEY, type FixResult, applyFixLoopSteps, fixAllSteps, prepareFixesSteps} from "../Core/Fixes"
@@ -90,59 +91,6 @@ const CHECK_RESUME_AHEAD_S = 0.5
 
 /** A long compose prints where it is every few seconds (dev log only). */
 const PROGRESS_EVERY_S = 2
-
-/** Stage class of a chunk label: "assignment 4 augment" and "assignment 5 augment" are one class. */
-const stageClasses = new Map<string, string>()
-function stageClass(label: string): string {
-  // Memoized: the frame loop asks twice per chunk, and a regex replace each time made garbage.
-  let c = stageClasses.get(label)
-  if (c === undefined) {
-    c = label.replace(/\d+/g, "#")
-    stageClasses.set(label, c)
-  }
-  return c
-}
-
-/**
- * Chunk times per stage class. The frame loop stops before a chunk that would
- * not fit the budget, predicting it from the slowest chunk seen of the class
- * just run (the next chunk is almost always the same class).
- */
-class ChunkStats {
-  private readonly byClass = new Map<string, {n: number; totalMs: number; maxMs: number}>()
-
-  note(label: string, ms: number): void {
-    const key = stageClass(label)
-    const e = this.byClass.get(key) ?? {n: 0, totalMs: 0, maxMs: 0}
-    e.n++
-    e.totalMs += ms
-    e.maxMs = Math.max(e.maxMs, ms)
-    this.byClass.set(key, e)
-  }
-
-  /** Predicted time of a chunk following one labelled `label`, ms. */
-  predict(label: string): number {
-    return this.byClass.get(stageClass(label))?.maxMs ?? 0
-  }
-
-  /** The `k` classes with the slowest chunks, for the log. */
-  slowest(k: number): string {
-    return [...this.byClass.entries()]
-      .sort((a, b) => b[1].maxMs - a[1].maxMs)
-      .slice(0, k)
-      .map(([c, e]) => `${c} max ${e.maxMs.toFixed(1)} (${e.n} chunks, ${e.totalMs.toFixed(0)} ms)`)
-      .join(", ")
-  }
-
-  /** The `k` classes with the most compute in total, for the log. */
-  heaviest(k: number): string {
-    return [...this.byClass.entries()]
-      .sort((a, b) => b[1].totalMs - a[1].totalMs)
-      .slice(0, k)
-      .map(([c, e]) => `${c} ${e.totalMs.toFixed(0)} ms`)
-      .join(", ")
-  }
-}
 
 /** Seconds after start when the safety grid is allocated, in a frame of its own while the drones sit on the pad. */
 const WARM_GRID_AFTER_S = 1
@@ -258,7 +206,7 @@ interface StagedJob {
   startedAt: number
   /** Wall seconds when the next progress line prints. */
   nextProgressS: number
-  stats: ChunkStats
+  stats: ChunkPlanner
 }
 
 /** A raised issue: the one that stopped playback and the worst of its group (shown on the card). */
@@ -307,7 +255,7 @@ export class ShowPlayer extends BaseScriptComponent {
   private pendingFix: FixResult | null = null
   private pendingFixSteps: Steps<FixResult | null> | null = null
   private pendingFixMs = 0
-  private pendingFixStats = new ChunkStats()
+  private pendingFixStats = new ChunkPlanner()
   /** The raised issue's fix is being prepared by the staged job of this show: it arrives when the job ends. */
   private awaitingJobFix = false
   /** The prepared-fix key of the raised issue (its group, or Fix all). */
@@ -576,7 +524,7 @@ export class ShowPlayer extends BaseScriptComponent {
       longestDeltaMs: 0,
       startedAt: getRealTimeNanos(),
       nextProgressS: PROGRESS_EVERY_S,
-      stats: new ChunkStats(),
+      stats: new ChunkPlanner(),
     }
     this.job = job
   }
@@ -814,8 +762,8 @@ export class ShowPlayer extends BaseScriptComponent {
         return
       }
       job.stats.note(label, ms)
-      // Stop before a chunk that would not fit: the frame stays near the budget, never far past it.
-      if (frameMs + job.stats.predict(label) >= COMPOSE_FRAME_BUDGET_MS) {
+      // Stop before a chunk that would not fit (moving-average prediction, Core/ChunkPlanner): the frame stays near the budget.
+      if (job.stats.shouldStop(frameMs, label, COMPOSE_FRAME_BUDGET_MS)) {
         break
       }
     }
@@ -1193,7 +1141,7 @@ export class ShowPlayer extends BaseScriptComponent {
     this.pendingFix = null
     this.pendingFixSteps = null
     this.pendingFixMs = 0
-    this.pendingFixStats = new ChunkStats()
+    this.pendingFixStats = new ChunkPlanner()
     this.applyWhenReady = false
     this.awaitingJobFix = false
     this.raisedFixKey = all ? FIX_ALL_KEY : key
@@ -1244,7 +1192,7 @@ export class ShowPlayer extends BaseScriptComponent {
       }
       const label = r.value as string
       this.pendingFixStats.note(label, (now - c0) / 1e6)
-      if (ms + this.pendingFixStats.predict(label) >= COMPOSE_FRAME_BUDGET_MS) {
+      if (this.pendingFixStats.shouldStop(ms, label, COMPOSE_FRAME_BUDGET_MS)) {
         this.pendingFixMs += ms
         return
       }

@@ -422,7 +422,7 @@ export class ConsoleUI extends BaseScriptComponent {
       // A runtime show loads before its check is done: no ticks and no verdict until its report arrives.
       this.setTicks(report)
       if (report && report.issues.length === 0) {
-        this.flashStatus(Copy.safe(report.closestPassM), "safe")
+        this.flashStatus(Copy.safe(report.closestPassM, report.limits.minSeparationM), "safe")
       } else {
         this.clearStatus()
       }
@@ -431,7 +431,7 @@ export class ConsoleUI extends BaseScriptComponent {
     this.player.onReport((report) => {
       this.setTicks(report)
       if (report.issues.length === 0) {
-        this.flashStatus(Copy.safe(report.closestPassM), "safe", true)
+        this.flashStatus(Copy.safe(report.closestPassM, report.limits.minSeparationM), "safe", true)
       }
     })
     // The card says "Fixed" with the result and its cost; the track loses its ticks.
@@ -448,7 +448,7 @@ export class ConsoleUI extends BaseScriptComponent {
     if (first) {
       this.setTicks(first)
       if (first.issues.length === 0) {
-        this.flashStatus(Copy.safe(first.closestPassM), "safe")
+        this.flashStatus(Copy.safe(first.closestPassM, first.limits.minSeparationM), "safe")
       }
     }
     this.lastActivity = getTime()

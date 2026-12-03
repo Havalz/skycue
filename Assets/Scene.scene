@@ -1988,7 +1988,7 @@
   ScriptInputs:
     "":
       tick: !<reference.AudioTrackAsset> 342cc79e-cc8a-477b-9a0e-0e7685d46577
-      swell: !<reference.AudioTrackAsset> dad3f8ea-781d-43d8-beb7-3dae6d84448c
+      swell: !<reference.AudioTrackAsset> aacc02a0-da2d-4195-bf8f-f0a142e7c997
       conflictTone: !<reference.AudioTrackAsset> 7dabbb8a-b5c9-4431-bd7e-244f07a2b227
       chime: !<reference.AudioTrackAsset> 9ed4fb4c-8a71-470f-91a9-562e413b4fe2
       tickVolume: 0.700000
