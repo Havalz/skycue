@@ -61,7 +61,7 @@ export class PartlyFixedScenario extends Scenario {
       expect(r.safety.isPartlyFixedCard).toBe(true)
       expect(r.safety.isFixedCard).toBe(false)
       expect(r.safety.cardText[0]).toBe(Copy.partlyFixedHeadline)
-      expect(r.safety.cardText.slice(1).join(" · ")).toBe(Copy.partlyFixed(after.issues.length, Copy.issueValue(worst!.type, worst!.value)))
+      expect(r.safety.cardText.slice(1).join(" · ")).toBe(Copy.partlyFixed(after.issues.length, Copy.issueValue(worst!.type, worst!.value, worst!.limit)))
       expect(r.safety.fixLabel).toBe("")
       expect(r.safety.isRingOn).toBe(true)
       expect(r.safety.ringIssue).toBe(worst)

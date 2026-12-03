@@ -168,32 +168,43 @@ export const Copy = {
   // breaks the detail at its own " · " separator (cardLines); the words never
   // change.
   tooDenseHeadline: "Too dense",
-  tooDense: (valueM: number, minM: number): string => `${formatNumber(valueM)} m apart · min ${formatNumber(minM)} m`,
+  // Card numbers never round to the limit (decision before P5): see cardNumbers.
+  tooDense: (valueM: number, minM: number): string => {
+    const n = cardNumbers(valueM, minM, "distance")
+    return `${n.value} m apart · min ${n.limit} m`
+  },
   tooFastHeadline: "Too fast",
-  tooFast: (valueMs: number, maxMs: number): string => `${formatNumber(valueMs)} m/s · max ${formatNumber(maxMs)} m/s`,
+  tooFast: (valueMs: number, maxMs: number): string => {
+    const n = cardNumbers(valueMs, maxMs, "speed")
+    return `${n.value} m/s · max ${n.limit} m/s`
+  },
   /** Not in the spec's copy table: bounds issues cannot occur by construction (dev and test only). */
   outOfBoundsHeadline: "Out of bounds",
   outOfBounds: (valueM: number): string => `${formatNumber(valueM)} m out · flight envelope`,
   /** The same card after the fix (in `safe`), with the result and its cost. No button. */
   fixedHeadline: "Fixed",
-  /** The "lit" part appears only when Respace turned drones off (P4 review). */
-  respaced: (closestPassM: number, lit: number, litBefore: number): string =>
+  /** The "lit" part appears only when Respace turned drones off (P4 review). `minM` is the separation limit. */
+  respaced: (closestPassM: number, lit: number, litBefore: number, minM: number): string =>
     lit < litBefore
-      ? `Closest ${closestText(closestPassM)} · ${lit} of ${litBefore} lit`
-      : `Closest ${closestText(closestPassM)}`,
-  slowedDown: (peakMps: number, addedS: number): string => `Peak ${formatNumber(peakMps)} m/s · show +${formatNumber(addedS)} s`,
+      ? `Closest ${closestCardText(closestPassM, minM)} · ${lit} of ${litBefore} lit`
+      : `Closest ${closestCardText(closestPassM, minM)}`,
+  /** `maxMps` is the speed limit: the peak rounds up (cardNumbers). */
+  slowedDown: (peakMps: number, addedS: number, maxMps: number): string =>
+    `Peak ${cardNumbers(peakMps, maxMps, "speed").value} m/s · show +${formatNumber(addedS)} s`,
   /** Fix all's button: one button for every issue group in the show (P4 review). */
   fixAll: (groups: number): string => `Fix all · ${groups}`,
   /**
    * The Fixed card after Fix all: the total cost (time added, and lit drones
    * when Respace turned some off), with the closest pass when there is room.
    */
-  fixedAll: (closestPassM: number, addedS: number, lit: number, litBefore: number): string => {
+  fixedAll: (closestPassM: number, addedS: number, lit: number, litBefore: number, minM: number): string => {
     const time = `show ${addedS < 0 ? "-" : "+"}${formatNumber(Math.abs(addedS))} s`
     if (lit < litBefore) {
-      return addedS !== 0 ? `Show ${time.slice(5)} · ${lit} of ${litBefore} lit` : `Closest ${closestText(closestPassM)} · ${lit} of ${litBefore} lit`
+      return addedS !== 0
+        ? `Show ${time.slice(5)} · ${lit} of ${litBefore} lit`
+        : `Closest ${closestCardText(closestPassM, minM)} · ${lit} of ${litBefore} lit`
     }
-    return `Closest ${closestText(closestPassM)} · ${time}`
+    return `Closest ${closestCardText(closestPassM, minM)} · ${time}`
   },
   /**
    * The card after a fix that could not clear every issue (decision after the
@@ -202,13 +213,12 @@ export const Copy = {
    */
   partlyFixedHeadline: "Partly fixed",
   partlyFixed: (left: number, worstValue: string): string => `${left} issue${left === 1 ? "" : "s"} left · ${worstValue}`,
-  /** The value part of an issue, for the Partly fixed card: "1.4 m apart", "5.9 m/s", "2 m out". */
-  issueValue: (type: "density" | "speed" | "bounds", value: number): string =>
+  /** The value part of an issue, for the Partly fixed card: "1.3 m apart", "1.45 m apart", "5.9 m/s", "2 m out". */
+  issueValue: (type: "density" | "speed" | "bounds", value: number, limit: number): string =>
     type === "density"
-      ? // Below 0.1 m one decimal would read "0 m apart": show two, at least 0.01.
-        `${value < 0.095 ? Math.max(value, 0.01).toFixed(2) : formatNumber(value)} m apart`
+      ? `${cardNumbers(value, limit, "distance").value} m apart`
       : type === "speed"
-        ? `${formatNumber(value)} m/s`
+        ? `${cardNumbers(value, limit, "speed").value} m/s`
         : `${formatNumber(value)} m out`,
   /** Status while playback waits for the safety check of the part it reached (decision after the P4 review). */
   checking: "Checking…",
@@ -229,6 +239,43 @@ export function formatNumber(value: number): string {
 /** A closest pass in meters; Infinity means no pair came within 2 x the minimum separation (3 m). */
 function closestText(closestPassM: number): string {
   return Number.isFinite(closestPassM) ? `${formatNumber(closestPassM)} m` : "over 3 m"
+}
+
+/** A closest pass on a card: rounds down, two decimals near the limit (cardNumbers). */
+function closestCardText(closestPassM: number, minM: number): string {
+  return Number.isFinite(closestPassM) ? `${cardNumbers(closestPassM, minM, "distance").value} m` : "over 3 m"
+}
+
+/**
+ * A card number checked against its limit (decision before P5): it never
+ * rounds to the limit or past it. Distances round down and speeds round up,
+ * so a card never reads safer than the show is. Within 0.1 of the limit the
+ * value and the limit both show two decimals ("1.45 m apart · min 1.50 m");
+ * otherwise one, without a trailing ".0" ("0.1 m apart · min 1.5 m",
+ * "60 m/s · max 5 m/s"). A distance below 0.1 m keeps two decimals (at least
+ * 0.01), so it never reads "0 m". An issue value (on the wrong side of its
+ * limit) always stays at least one shown unit away from the limit.
+ */
+export function cardNumbers(value: number, limit: number, kind: "distance" | "speed"): {value: string; limit: string} {
+  const near = Math.abs(value - limit) < 0.1
+  const two = near || (kind === "distance" && value < 0.1)
+  const unit = two ? 100 : 10
+  // The epsilon (a thousandth of a shown unit) absorbs float32 noise in stored positions:
+  // 1.4499999… stays 1.45, and Crossfire's 60.0000014 m/s stays 60, not 60.1.
+  let n = kind === "distance" ? Math.floor(value * unit + 1e-3) : Math.ceil(value * unit - 1e-3)
+  const lim = Math.round(limit * unit)
+  if (kind === "distance") {
+    if (value < limit && n >= lim) {
+      n = lim - 1
+    }
+    n = Math.max(n, 1)
+  } else if (value > limit && n <= lim) {
+    n = lim + 1
+  }
+  return {
+    value: two ? (n / unit).toFixed(2) : formatNumber(n / unit),
+    limit: near ? (lim / unit).toFixed(2) : formatNumber(limit),
+  }
 }
 
 /** Parses "#RRGGBB" into 0..1 sRGB components. Throws on malformed input. */

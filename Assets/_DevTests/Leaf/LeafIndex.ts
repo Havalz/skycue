@@ -41,8 +41,8 @@ export class LeafIndex extends BaseScriptComponent {
       id: "fix-all",
       typename: FixAllScenario.getTypeName(),
       parameters: {
-        prompt: {default: "3", type: "enum", options: ["1", "3"]},
-        phase: {default: "after", type: "enum", options: ["before", "after"]},
+        prompt: {default: "3", type: "enum", options: ["1", "2", "3"]},
+        phase: {default: "after", type: "enum", options: ["before", "after", "air"]},
       },
     },
     {id: "check-hold", typename: CheckHoldScenario.getTypeName()},

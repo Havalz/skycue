@@ -1,0 +1,10 @@
+{
+  "version": "skycue.show.v1",
+  "title": "Product Launch Show",
+  "droneCount": 300,
+  "scenes": [
+    {"shape": "spiral", "color": "sky", "sizeM": 40, "holdS": 5, "transitionS": 6},
+    {"shape": "starburst", "color": "gold", "sizeM": 60, "holdS": 6, "transitionS": 5},
+    {"shape": "text", "text": "LAUNCH", "color": "white", "sizeM": 50, "holdS": 8, "transitionS": 4}
+  ]
+}

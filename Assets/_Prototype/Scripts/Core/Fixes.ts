@@ -123,19 +123,19 @@ export function fixedCardCopy(before: CompiledShow, issue: SafetyIssue, fix: Fix
   const {lit, litBefore} = litCost(before, fix.show)
   if (fix.all || fix.followUps) {
     // The total cost: time added or saved, and the scene that lost the most lit drones.
-    return Copy.fixedAll(fix.report.closestPassM, fix.show.duration - before.duration, lit, litBefore)
+    return Copy.fixedAll(fix.report.closestPassM, fix.show.duration - before.duration, lit, litBefore, DEFAULT_SAFETY_LIMITS.minSeparationM)
   }
   if (issue.fix === "slowDown") {
     const seg = fix.show.segments[issue.segmentIndex]
-    return Copy.slowedDown(seg.peakSpeedMps, fix.show.duration - before.duration)
+    return Copy.slowedDown(seg.peakSpeedMps, fix.show.duration - before.duration, DEFAULT_SAFETY_LIMITS.maxSpeedMps)
   }
   if (litBefore === 0) {
     // No scene lost drones: report the fixed scene's own count (the "lit" part is then left out).
     const s = issue.fixSceneIndex
-    return Copy.respaced(fix.report.closestPassM, fix.show.scenes[s].activeCount, before.scenes[s].activeCount)
+    return Copy.respaced(fix.report.closestPassM, fix.show.scenes[s].activeCount, before.scenes[s].activeCount, DEFAULT_SAFETY_LIMITS.minSeparationM)
   }
   // Respace (a hold, or both ends of a move): the scene that lost the most lit drones.
-  return Copy.respaced(fix.report.closestPassM, lit, litBefore)
+  return Copy.respaced(fix.report.closestPassM, lit, litBefore, DEFAULT_SAFETY_LIMITS.minSeparationM)
 }
 
 /**
@@ -154,7 +154,7 @@ export function cardAfterFix(
     return {
       partial: true,
       headline: Copy.partlyFixedHeadline,
-      detail: Copy.partlyFixed(fix.report.issues.length, Copy.issueValue(worst.type, worst.value)),
+      detail: Copy.partlyFixed(fix.report.issues.length, Copy.issueValue(worst.type, worst.value, worst.limit)),
       worst,
     }
   }

@@ -62,6 +62,8 @@ export class FitCheck extends BaseScriptComponent {
   @input consoleDropCm: number = 3
   /** Lean back from vertical, degrees. Negative = face the start viewpoint. */
   @input consoleTiltDeg: number = -1
+  /** Sideways shift of the console, cm (ConsoleUI CONSOLE_ZONE.shiftXCm: -2 since P4 part 2). */
+  @input consoleShiftXCm: number = -2
 
   private stage: Transform | null = null
   private cam: Transform | null = null
@@ -139,8 +141,8 @@ export class FitCheck extends BaseScriptComponent {
     ]
     this.show = {name: "show", points: showPts.map(v)}
 
-    // Console zone: top edge centered in front of the near edge, below the plane.
-    const top = new vec3(0, -this.consoleDropCm, hd + this.consoleFrontCm)
+    // Console zone: top edge in front of the near edge (shifted sideways like the console), below the plane.
+    const top = new vec3(this.consoleShiftXCm, -this.consoleDropCm, hd + this.consoleFrontCm)
     const eye = new vec3(START_VIEWPOINT_LOCAL.x, START_VIEWPOINT_LOCAL.y, START_VIEWPOINT_LOCAL.z)
     const toEye = eye.sub(top)
     const tilt = this.consoleTiltDeg >= 0 ? this.consoleTiltDeg * RAD : Math.atan2(toEye.y, toEye.z)
@@ -271,7 +273,7 @@ export class FitCheck extends BaseScriptComponent {
     }
     const lowestFeature = venue.vMin
     print(
-      `${TAG} CONSOLE zone ${this.consoleWidthCm} x ${this.consoleHeightCm} cm, top edge ${this.consoleFrontCm} cm in front of the near edge ` +
+      `${TAG} CONSOLE zone ${this.consoleWidthCm} x ${this.consoleHeightCm} cm, shifted ${this.consoleShiftXCm} cm, top edge ${this.consoleFrontCm} cm in front of the near edge ` +
         `and ${this.consoleDropCm} cm below the plane, tilt ${this.consoleTiltUsed.toFixed(1)} | gaze pitch ${pitch.toFixed(1)} | ` +
         `zone ${fmt(c)} | lowest venue feature v ${lowestFeature.toFixed(1)} | clearance below ${minName} ${minClear.toFixed(1)} deg | ` +
         `covers a venue feature: ${minClear < 0 ? "YES" : "NO"} | fully inside camera fov: ${insideFov(c, hfov, vfov) ? "YES" : "NO"} | ` +

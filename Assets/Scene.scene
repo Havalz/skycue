@@ -938,6 +938,7 @@
     frameDistanceCm: true
     consoleFrontCm: true
     consoleTiltDeg: true
+    consoleShiftXCm: true
   ScriptTypesDefault:
     {}
   ScriptInputs:
@@ -952,6 +953,7 @@
       consoleFrontCm: !<float> 4.000000
       consoleDropCm: !<float> 3.000000
       consoleTiltDeg: !<float> -1.000000
+      consoleShiftXCm: !<float> -2.000000
   ScriptTypes:
     "":
       {}

@@ -18,9 +18,9 @@
 // Pressing the fix button swaps in the prepared fix (ShowPlayer.applyActiveFix),
 // then one green ripple (600 ms, `safe`) and the chime play at the ring, the
 // leader fades with the ripple, and the show plays on. The same card turns to
-// "Fixed" (in `safe`) with the result and its cost ("Closest 1.6 m · 69 of
+// "Fixed" (in `safe`) with the result and its cost ("Closest 1.58 m · 69 of
 // 300 lit", "Peak 4.8 m/s · show +23 s", after Fix all the total cost
-// "Closest 1.5 m · show +31 s") and no button. It stays until the
+// "Closest 1.57 m · show +25 s") and no button. It stays until the
 // next scene begins, or until a scrub, restart or preset change.
 //
 // "Fixed" only when the show has zero issues (decision after the P4 review).
@@ -57,12 +57,15 @@ const TAG = "[SafetyView]"
  * Card docked right of the console with the console's height, so top and
  * bottom edges align, cm. The three label lines get 1.7 cm rows (about 1.1 em
  * leading at the label size) above the 3 cm fix button: 3 x 1.7 + 3 x 0.1 + 3
- * = 8.4 of the 8.5 cm inner height. 12.5 cm wide: the widest line, "Closest
- * 1.6 m", is 10.2 cm at the label size (measured in Rethink Sans 500); the
- * full detail line (up to 20.2 cm) would push the card out of view at -20 deg.
+ * = 8.4 of the 8.5 cm inner height. 13.5 cm wide (12.5 before P5): card
+ * numbers near the limit keep two decimals (decision before P5), so the
+ * widest line is now "Closest 1.58 m", 11.2 cm at the label size (Rethink
+ * Sans advance widths, scaled from the 10.2 cm measured for "Closest 1.6 m"),
+ * in an 11.5 cm inner width; the text never shrinks below the label size.
+ * The full detail line (up to 20.2 cm) would push the card out of view at -20 deg.
  */
 export const CARD = {
-  widthCm: 12.5,
+  widthCm: 13.5,
   heightCm: Layout.consoleHeightCm,
   gapCm: 0.5,
   marginCm: Layout.paddingCm,

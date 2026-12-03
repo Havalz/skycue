@@ -68,10 +68,10 @@ import {
 } from "../Assets/_Prototype/Scripts/Core/Safety"
 import {buildFormation, extentOf} from "../Assets/_Prototype/Scripts/Core/Shapes"
 import {SHAPE_KINDS, SHOW_SPEC_VERSION, type ShapeKind, ShowSpecLimits, TEXT_CHARSET, validateShowSpec} from "../Assets/_Prototype/Scripts/Core/ShowSpec"
-import {Copy, SHOW_COLOR_NAMES, ShowPalette, formatNumber} from "../Assets/_Prototype/Scripts/Core/Tokens"
+import {Copy, SHOW_COLOR_NAMES, ShowPalette, cardNumbers, formatNumber} from "../Assets/_Prototype/Scripts/Core/Tokens"
 import {Venue, type Vec3M} from "../Assets/_Prototype/Scripts/Core/Venue"
 import {BAKED_FILE, BAKED_SIZE_LIMIT_BYTES, bakeAll, bakeInputsHash} from "./bake-common"
-import {AI_LIVE2_PROMPT1, AI_LIVE2_PROMPT3} from "../Assets/_DevTests/Leaf/AiFixtures"
+import {AI_LIVE2_PROMPT1, AI_LIVE2_PROMPT3, AI_LIVE3_PROMPT2} from "../Assets/_DevTests/Leaf/AiFixtures"
 import {readFileSync} from "node:fs"
 
 let passed = 0
@@ -669,16 +669,20 @@ section("Resumable assignment (P4 review: no frame over 50 ms while composing)")
   check("n = 1 needs no chunks", one.next().done === true)
 }
 
-section("Fix all and the move Respace on the live test 2 AI shows (P4 review)")
+section("Fix all and the move Respace on the live test AI shows (P4 review; live test 3 prompt 2 added before P5)")
 {
   const load = (name: string): unknown => JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), "utf8"))
   const f1 = load("ai-live2-prompt1")
   const f3 = load("ai-live2-prompt3")
+  const f2 = load("ai-live3-prompt2")
   check("Lens fixture copy = tools/fixtures (prompt 1)", JSON.stringify(AI_LIVE2_PROMPT1) === JSON.stringify(f1))
   check("Lens fixture copy = tools/fixtures (prompt 3)", JSON.stringify(AI_LIVE2_PROMPT3) === JSON.stringify(f3))
+  check("Lens fixture copy = tools/fixtures (live 3 prompt 2)", JSON.stringify(AI_LIVE3_PROMPT2) === JSON.stringify(f2))
 
   const cases: Array<{name: string; spec: unknown; duration: number; issues: string}> = [
     {name: "prompt 1", spec: f1, duration: 75, issues: "speed 6.58 @32.00, speed 5.17 @43.50"},
+    // Live test 3 logged: 74 s, density 1.45 @32.40, speed 10.29 @32.50, speed 13.46 @43.00; Fix all · 3 -> 89 s, closest 1.58 m.
+    {name: "live 3 prompt 2", spec: f2, duration: 74, issues: "density 1.45 @32.40, speed 10.29 @32.50, speed 13.46 @43.00"},
     {
       name: "prompt 3",
       spec: f3,
@@ -709,7 +713,7 @@ section("Fix all and the move Respace on the live test 2 AI shows (P4 review)")
     check(`${c.name}: no scene loses lit drones`, fx.show.scenes.every((sc, s) => sc.activeCount === show.scenes[s].activeCount))
     check(`${c.name}: the change is logged once`, fx.show.log.filter((l) => l.startsWith("Fix all:")).length === 1)
     const card = fixedCardCopy(show, report.issues[0], fx)
-    check(`${c.name}: the Fixed card states the total cost`, card === Copy.fixedAll(fx.report.closestPassM, fx.show.duration - show.duration, 300, 300), card)
+    check(`${c.name}: the Fixed card states the total cost`, card === Copy.fixedAll(fx.report.closestPassM, fx.show.duration - show.duration, 300, 300, 1.5), card)
     console.log(`  ${c.name}: ${report.issues.length} issues in ${button.groups} groups -> ${fx.report.issues.length}; ${show.duration} -> ${fx.show.duration} s; card "${Copy.fixAll(button.groups)}" -> "Fixed / ${Copy.cardLines(card).join(" / ")}"`)
     console.log(`    ${fx.change}`)
   }
@@ -777,7 +781,7 @@ section("Partly fixed, and the move Respace turning drones off (decision after t
     i.type === "density" ? (i.limit - i.value) / i.limit : i.type === "speed" ? (i.value - i.limit) / i.value : 1
   check("issues left: the card says Partly fixed, never Fixed", fx.report.issues.length > 0 && card.partial && card.headline === "Partly fixed")
   check("Partly fixed detail: N issues left · the worst value",
-    worst !== null && card.detail === `${fx.report.issues.length} issues left · ${Copy.issueValue(worst.type, worst.value)}`, card.detail)
+    worst !== null && card.detail === `${fx.report.issues.length} issues left · ${Copy.issueValue(worst.type, worst.value, worst.limit)}`, card.detail)
   check("the ring goes to the worst remaining issue (furthest over its limit)",
     card.worst === worst && fx.report.issues.every((i) => over(i) <= over(worst!)))
   console.log(`  Crossfire, assignment off: card "${[card.headline, ...Copy.cardLines(card.detail)].join(" / ")}"`)
@@ -785,10 +789,13 @@ section("Partly fixed, and the move Respace turning drones off (decision after t
   const celCard = cardAfterFix(cel.show, groupIssues(cel.report)[0].worst, cel.fixes[0].fix)
   check("a fix that clears every issue still says Fixed", !celCard.partial && celCard.headline === Copy.fixedHeadline && celCard.worst === null)
   check("Partly fixed copy", Copy.partlyFixed(2, "1.4 m apart") === "2 issues left · 1.4 m apart" && Copy.partlyFixed(1, "5.9 m/s") === "1 issue left · 5.9 m/s")
-  check("Partly fixed card lines", Copy.cardLines(Copy.partlyFixed(2, Copy.issueValue("density", 1.38))).join("|") === "2 issues left|1.4 m apart")
-  check("issue values", Copy.issueValue("speed", 5.89) === "5.9 m/s" && Copy.issueValue("bounds", 2) === "2 m out")
-  check("density below 0.1 m keeps two decimals", Copy.issueValue("density", 0.03) === "0.03 m apart" &&
-    Copy.issueValue("density", 0.001) === "0.01 m apart" && Copy.issueValue("density", 1.38) === "1.4 m apart", Copy.issueValue("density", 0.03))
+  check("Partly fixed card lines", Copy.cardLines(Copy.partlyFixed(2, Copy.issueValue("density", 1.38, 1.5))).join("|") === "2 issues left|1.3 m apart",
+    Copy.issueValue("density", 1.38, 1.5))
+  check("issue values", Copy.issueValue("speed", 5.89, 5) === "5.9 m/s" && Copy.issueValue("bounds", 2, 0) === "2 m out")
+  check("density below 0.1 m keeps two decimals", Copy.issueValue("density", 0.03, 1.5) === "0.03 m apart" &&
+    Copy.issueValue("density", 0.001, 1.5) === "0.01 m apart" && Copy.issueValue("density", 0.2, 1.5) === "0.2 m apart", Copy.issueValue("density", 0.03, 1.5))
+  check("issue values near the limit keep two decimals", Copy.issueValue("density", 1.45, 1.5) === "1.45 m apart" &&
+    Copy.issueValue("speed", 5.04, 5) === "5.04 m/s", Copy.issueValue("density", 1.45, 1.5))
   check("turning drones off that does not clear the move is undone (no lit cost for nothing)",
     fx.show.scenes.every((sc, s) => sc.activeCount === naive.scenes[s].activeCount) && fx.change.includes("all drones kept"), fx.change)
   check("checking status", Copy.checking === "Checking…")
@@ -908,7 +915,7 @@ section("A single fix keeps fixing what it causes (Fix all loop, decision after 
         loopCards++
         if (fix.change.includes("then Fix all on what it caused") && fix.show.log[fix.show.log.length - 1] === fix.change &&
           (card.partial || card.detail === Copy.fixedAll(fix.report.closestPassM, fix.show.duration - show.duration,
-            ...litPair(show, fix.show)))) {
+            ...litPair(show, fix.show), 1.5))) {
           loopCardsOk++
         }
       }
@@ -1077,25 +1084,62 @@ section("Copy (spec section 3, P3 review)")
 {
   check("density detail", Copy.tooDense(0.1, 1.5) === "0.1 m apart · min 1.5 m", Copy.tooDense(0.1, 1.5))
   check("speed detail", Copy.tooFast(60, 5) === "60 m/s · max 5 m/s", Copy.tooFast(60, 5))
-  check("Respace result", Copy.respaced(1.59, 69, 300) === "Closest 1.6 m · 69 of 300 lit", Copy.respaced(1.59, 69, 300))
-  check("Respace result, no drones off", Copy.respaced(1.62, 300, 300) === "Closest 1.6 m", Copy.respaced(1.62, 300, 300))
-  check("Slow down result", Copy.slowedDown(4.8, 23) === "Peak 4.8 m/s · show +23 s", Copy.slowedDown(4.8, 23))
+  check("Respace result", Copy.respaced(1.59, 69, 300, 1.5) === "Closest 1.59 m · 69 of 300 lit", Copy.respaced(1.59, 69, 300, 1.5))
+  check("Respace result, no drones off", Copy.respaced(1.62, 300, 300, 1.5) === "Closest 1.6 m", Copy.respaced(1.62, 300, 300, 1.5))
+  check("Slow down result", Copy.slowedDown(4.8, 23, 5) === "Peak 4.8 m/s · show +23 s", Copy.slowedDown(4.8, 23, 5))
+
+  // Card numbers never round to the limit (decision before P5): distances round down, speeds round up,
+  // two decimals (value and limit) within 0.1 of the limit.
+  check("near the limit: the spec example", Copy.tooDense(1.45, 1.5) === "1.45 m apart · min 1.50 m", Copy.tooDense(1.45, 1.5))
+  check("near the limit: speed", Copy.tooFast(5.04, 5) === "5.04 m/s · max 5.00 m/s", Copy.tooFast(5.04, 5))
+  check("a distance just under the limit never shows the limit", Copy.tooDense(1.4999, 1.5) === "1.49 m apart · min 1.50 m" &&
+    Copy.tooDense(1.49999999, 1.5) === "1.49 m apart · min 1.50 m", Copy.tooDense(1.49999999, 1.5))
+  check("a speed just over the limit never shows the limit", Copy.tooFast(5.0001, 5) === "5.01 m/s · max 5.00 m/s" &&
+    Copy.tooFast(5.00000001, 5) === "5.01 m/s · max 5.00 m/s", Copy.tooFast(5.00000001, 5))
+  check("distances round down, speeds round up (one decimal away from the limit)",
+    Copy.tooDense(1.38, 1.5) === "1.3 m apart · min 1.5 m" && Copy.tooFast(5.37, 5) === "5.4 m/s · max 5 m/s" &&
+      Copy.tooFast(10.21, 5) === "10.3 m/s · max 5 m/s" && Copy.tooFast(6.2, 5) === "6.2 m/s · max 5 m/s", Copy.tooFast(10.21, 5))
+  check("the 0.1 boundary: 1.40 is not near 1.5, 1.41 is", Copy.tooDense(1.4, 1.5) === "1.4 m apart · min 1.5 m" &&
+    Copy.tooDense(1.41, 1.5) === "1.41 m apart · min 1.50 m", `${Copy.tooDense(1.4, 1.5)} | ${Copy.tooDense(1.41, 1.5)}`)
+  check("float noise stays put: 1.45, 4.8, 1.53 and float32 60.0000014", cardNumbers(1.45, 1.5, "distance").value === "1.45" &&
+    cardNumbers(4.8, 5, "speed").value === "4.8" && cardNumbers(1.53, 1.5, "distance").value === "1.53" &&
+    cardNumbers(60.000001430511475, 5, "speed").value === "60" && cardNumbers(4.800000114440918, 5, "speed").value === "4.8")
+  // Property: over random values on the wrong side of the limit, the shown number is never at or past the limit,
+  // and it never shows the value safer than it is.
+  {
+    const rand = rng(77)
+    let bad = 0
+    for (let i = 0; i < 20000; i++) {
+      const d = 1.5 * rand() * 0.9999999
+      const v = 5 + 1e-9 + rand() * 30 * rand()
+      const nd = Number(cardNumbers(d, 1.5, "distance").value)
+      const nv = Number(cardNumbers(v, 5, "speed").value)
+      // Never safer than measured, within the float32 noise allowance (a thousandth of a shown unit, at most 1e-4).
+      if (!(nd < 1.5 && (nd <= d + 1e-4 || nd === 0.01))) bad++
+      if (!(nv > 5 && nv >= v - 1e-4)) bad++
+    }
+    check("random issue values: never at the limit, never safer than measured beyond 1e-4 (20,000 each)", bad === 0, `${bad}`)
+  }
+  check("safe results round the safe way: closest down, peak up", Copy.respaced(1.5, 300, 300, 1.5) === "Closest 1.50 m" &&
+    Copy.slowedDown(4.83, 1, 5) === "Peak 4.9 m/s · show +1 s" && Copy.slowedDown(4.95, 1, 5) === "Peak 4.95 m/s · show +1 s",
+    `${Copy.respaced(1.5, 300, 300, 1.5)} | ${Copy.slowedDown(4.83, 1, 5)} | ${Copy.slowedDown(4.95, 1, 5)}`)
   check("safe status", Copy.safe(2.06) === "Safe · closest pass 2.1 m" && Copy.safe(Infinity) === "Safe · closest pass over 3 m")
   check("AI copy", Copy.aiSuccess(6.2) === "Composed by AI · 6.2 s" && Copy.aiFallback === "AI unavailable · playing Opening")
   check("card lines break only at the separator", Copy.cardLines(Copy.tooDense(0.1, 1.5)).join("|") === "0.1 m apart|min 1.5 m")
   check("numbers: one decimal, no trailing .0", formatNumber(60) === "60" && formatNumber(4.83) === "4.8" && formatNumber(0.96) === "1")
   check("Fix all button", Copy.fixAll(6) === "Fix all · 6", Copy.fixAll(6))
-  check("Fix all result: time cost", Copy.fixedAll(1.57, 22, 300, 300) === "Closest 1.6 m · show +22 s", Copy.fixedAll(1.57, 22, 300, 300))
-  check("Fix all result: time and lit cost", Copy.fixedAll(1.57, 22, 69, 300) === "Show +22 s · 69 of 300 lit", Copy.fixedAll(1.57, 22, 69, 300))
-  check("Fix all result: lit cost only", Copy.fixedAll(1.57, 0, 69, 300) === "Closest 1.6 m · 69 of 300 lit", Copy.fixedAll(1.57, 0, 69, 300))
-  check("Fix all result: a shorter show", Copy.fixedAll(1.57, -2, 300, 300) === "Closest 1.6 m · show -2 s", Copy.fixedAll(1.57, -2, 300, 300))
+  check("Fix all result: time cost", Copy.fixedAll(1.57, 22, 300, 300, 1.5) === "Closest 1.57 m · show +22 s", Copy.fixedAll(1.57, 22, 300, 300, 1.5))
+  check("Fix all result: time and lit cost", Copy.fixedAll(1.57, 22, 69, 300, 1.5) === "Show +22 s · 69 of 300 lit", Copy.fixedAll(1.57, 22, 69, 300, 1.5))
+  check("Fix all result: lit cost only", Copy.fixedAll(1.57, 0, 69, 300, 1.5) === "Closest 1.57 m · 69 of 300 lit", Copy.fixedAll(1.57, 0, 69, 300, 1.5))
+  check("Fix all result: a shorter show", Copy.fixedAll(1.57, -2, 300, 300, 1.5) === "Closest 1.57 m · show -2 s", Copy.fixedAll(1.57, -2, 300, 300, 1.5))
 
   // The values the card shows for the presets and Crossfire.
   const cel = hydrateEntry(BAKED_PRESETS.entries[1])
   const g = groupIssues(cel.report)[0]
   const card = fixedCardCopy(cel.show, g.worst, cel.fixes[0].fix)
   console.log(`  Celebration card: ${Copy.tooDenseHeadline} / ${Copy.tooDense(g.worst.value, g.worst.limit)} -> ${Copy.fixedHeadline} / ${card}`)
-  check("Celebration card values", Copy.tooDense(g.worst.value, g.worst.limit) === "0.1 m apart · min 1.5 m" && card === "Closest 1.6 m · 69 of 300 lit", card)
+  check("Celebration card values", Copy.tooDense(g.worst.value, g.worst.limit) === "0.1 m apart · min 1.5 m" && card === "Closest 1.58 m · 69 of 300 lit",
+    `${Copy.tooDense(g.worst.value, g.worst.limit)} -> ${card}`)
   const xf = compileShow(CROSSFIRE, CROSSFIRE_OPTIONS)
   const rx = checkShow(xf)
   const fx = applyFix(xf, rx, rx.issues[0])!

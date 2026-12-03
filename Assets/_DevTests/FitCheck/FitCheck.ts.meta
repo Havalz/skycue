@@ -33,6 +33,7 @@
     consoleDropCm: false
     consoleFrontCm: false
     consoleHeightCm: false
+    consoleShiftXCm: false
     consoleTiltDeg: false
     consoleWidthCm: false
     drawOverlay: false
@@ -58,6 +59,7 @@
       consoleFrontCm: !<float> 4.000000
       consoleDropCm: !<float> 2.000000
       consoleTiltDeg: !<float> -1.000000
+      consoleShiftXCm: !<float> -2.000000
   ScriptTypes:
     -
       {}
@@ -72,3 +74,4 @@
     - // @input float consoleFrontCm = 4
     - // @input float consoleDropCm = 3
     - // @input float consoleTiltDeg = -1
+    - // @input float consoleShiftXCm = -2

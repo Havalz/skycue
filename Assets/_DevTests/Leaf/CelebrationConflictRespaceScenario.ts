@@ -4,7 +4,7 @@
 // stops at the issue, the ring, card and conflict tone appear, the card says
 // "Too dense / 0.1 m apart / min 1.5 m" and offers Respace, and the chips and
 // Compose recede to 50 % with input paused. A pinch on Respace clears every
-// issue; the same card turns to "Fixed / Closest 1.6 m / 69 of 300 lit" with
+// issue; the same card turns to "Fixed / Closest 1.58 m / 69 of 300 lit" with
 // no button, the chime plays, the ticks go, the chips and Compose return, and
 // the show plays on. A scrub hides the Fixed card.
 //
@@ -23,6 +23,17 @@ export class CelebrationConflictRespaceScenario extends Scenario {
     const hand = new ConsoleInteractor()
     await hand.press(CONTROL.celebration)
     expect(r.player.presetId).toBe("celebration")
+    // Two-frame load (decision before P5): the chip's load and the start each stay under 50 ms, on different frames.
+    const lt = r.player.lastLoadTiming!
+    print(
+      `[LEAF celebration-conflict-respace] two-frame load: load ${lt.loadMs.toFixed(1)} ms (${lt.loadParts}) | start ` +
+        `${lt.startMs.toFixed(1)} ms (${lt.startParts}), ${lt.framesApart} frame(s) apart`,
+    )
+    expect(lt.id).toBe("celebration")
+    expect(lt.loadMs).toBeLessThan(50)
+    expect(lt.startMs).toBeLessThan(50)
+    expect(lt.startMs).toBeGreaterThan(-1)
+    expect(lt.framesApart).toBeGreaterThan(0)
     const before = r.player.safety!
     expect(before.issues.length).toBeGreaterThan(0)
     expect(before.issues.every((i) => i.type === "density" && i.fix === "respace")).toBe(true)
@@ -68,7 +79,7 @@ export class CelebrationConflictRespaceScenario extends Scenario {
     // The same card turns to Fixed with the result and its cost, and no button.
     expect(r.safety.isFixedCard).toBe(true)
     expect(r.safety.cardText[0]).toBe("Fixed")
-    expect(r.safety.cardText[1]).toBe("Closest 1.6 m")
+    expect(r.safety.cardText[1]).toBe("Closest 1.58 m")
     expect(r.safety.cardText[2]).toBe("69 of 300 lit")
     expect(r.safety.fixLabel).toBe("")
     const fixed = r.safety.cardText.join(" / ")

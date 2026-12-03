@@ -1,7 +1,7 @@
 // LEAF scenario "fix-all" (P4 review: Fix all, the move Respace, the per-frame
 // compose budget). Dev only. No network and no Gemini.
 //
-// Loads one of the two AI shows from live test 2 (AiFixtures.ts, the same
+// Loads one of the three AI fixtures from live tests 2 and 3 (AiFixtures.ts, the same
 // specs as tools/fixtures/) through ShowPlayer.compileStaged, the exact path
 // a live AI show takes after the Edge Function answers, then:
 //
@@ -20,12 +20,16 @@
 //               zero issues, the same card turns to "Fixed" with the total
 //               cost and no button, the chime plays, the ticks go.
 //
-// Parameters: prompt "1" or "3"; phase "before" (leaves the open card on
-// screen for a screenshot) or "after" (leaves the Fixed card, paused).
+// Parameters: prompt "1", "2" (live test 3) or "3"; phase "before" (leaves the open card on
+// screen for a screenshot), "after" (leaves the Fixed card, paused) or "air" (after, then
+// pauses in the middle of the last hold with no card: a clean in-air shot, added for P5).
+// Every phase hides LEAF's result overlay 1 s after the run, for screenshots (it reaches
+// into LEAF's private Logger.overlay, as ai-live does; dev only).
 
 import {Scenario} from "Leaf.lspkg/Scenarios/scenario/Scenario"
 import {ScenarioConfig} from "Leaf.lspkg/Scenarios/scenario/ScenarioConfig"
 import {expect} from "Leaf.lspkg/Utils/common/Expect"
+import {Logger} from "Leaf.lspkg/Utils/common/Logger"
 import {sleep} from "Leaf.lspkg/Utils/common/Utils"
 import {fixedCardCopy} from "../../_Prototype/Scripts/Core/Fixes"
 import {groupIssues} from "../../_Prototype/Scripts/Core/Safety"
@@ -52,6 +56,14 @@ export class FixAllScenario extends Scenario {
 
     const r = await ready()
     const hand = new ConsoleInteractor()
+    // Hide LEAF's result overlay 1 s after the run, from an event the ShowPlayer owns (it outlives the scenario).
+    const hideOverlay = r.player.createEvent("DelayedCallbackEvent")
+    hideOverlay.bind(() => {
+      const overlay = (Logger as unknown as {overlay?: {root: SceneObject}}).overlay
+      if (overlay) {
+        overlay.root.enabled = false
+      }
+    })
 
     // Compose: the same staged compile, check and fix preparation as a live AI show.
     let staged: StagedResult | null = null
@@ -97,6 +109,16 @@ export class FixAllScenario extends Scenario {
         `(${st.longestStep}), longest real frame ${st.longestDeltaMs.toFixed(1)} ms, wall ${st.wallMs.toFixed(0)} ms, ` +
         `budget ${COMPOSE_FRAME_BUDGET_MS} ms per frame | slowest chunks: ${st.slowestStages} | compute by stage: ${st.heaviestStages}`,
     )
+    // Two-frame load (decision before P5): the load and the start each stay under the limit, on different frames.
+    const lt = r.player.lastLoadTiming!
+    print(
+      `${TAG} prompt ${promptNo} two-frame load: load ${lt.loadMs.toFixed(1)} ms (${lt.loadParts}) | start ${lt.startMs.toFixed(1)} ms ` +
+        `(${lt.startParts}), ${lt.framesApart} frame(s) apart`,
+    )
+    expect(lt.id).toBe("ai")
+    expect(lt.loadMs).toBeLessThan(CHUNK_LIMIT_MS)
+    expect(lt.startMs).toBeLessThan(CHUNK_LIMIT_MS)
+    expect(lt.framesApart).toBeGreaterThan(0)
     expect(st.longestChunkSumMs).toBeLessThan(CHUNK_LIMIT_MS)
     expect(st.longestFrameMs).toBeLessThan(PAUSE_LIMIT_MS)
     expect(r.player.presetId).toBe("ai")
@@ -121,6 +143,7 @@ export class FixAllScenario extends Scenario {
     const card = r.safety.cardText.join(" / ")
     print(`${TAG} prompt ${promptNo} before: ${report.issues.length} issues in ${groups} groups [${issues}] | card "${card}", button "${r.safety.fixLabel}"`)
     if (phase === "before") {
+      hideOverlay.reset(1)
       return
     }
 
@@ -143,6 +166,15 @@ export class FixAllScenario extends Scenario {
     // Let the 600 ms ripple play, then hold the Fixed card for the screenshot.
     await sleep(700)
     r.player.pause()
+    if (phase === "air") {
+      // A clean in-air frame: the middle of the last hold, paused (the seek closes the Fixed card).
+      const holds = r.player.compiled!.segments.filter((g) => g.kind === "hold")
+      const last = holds[holds.length - 1]
+      r.player.seek((last.t0 + last.t1) / 2)
+      r.player.pause()
+      print(`${TAG} prompt ${promptNo} air: paused at ${r.player.time.toFixed(2)} s, Fixed card ${r.safety.isFixedCard}`)
+    }
+    hideOverlay.reset(1)
     print(
       `${TAG} prompt ${promptNo} after: ${after.issues.length} issues, closest pass ${after.closestPassM.toFixed(2)} m, ` +
         `${before.duration} -> ${r.player.duration} s | card "${r.safety.cardText.join(" / ")}", no button, 0 ticks | ${fix.change}`,

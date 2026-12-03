@@ -27,6 +27,13 @@
 // the report is ready: it holds there ("Checking…" on the console) and plays
 // on when the check has moved ahead. Ticks and the card appear when ready.
 //
+// Two-frame load (decision before P5): loading a show is split across two
+// frames so no frame of ours exceeds 50 ms. Frame 1 ("load") sets the show
+// up at 0:00 on the pad and runs the load listeners (ticks, status, cards).
+// Frame 2 ("start") turns playback on, plays the swell and runs the change
+// listeners and the compose callback. Both steps are timed by part
+// (`lastLoadTiming`), for presets and runtime shows alike.
+//
 // Safety (P3): when playback reaches an issue, the player pauses there and
 // raises it (the SafetyView shows the ring, leader line and card). Issues
 // with the same cause (Safety.groupIssues) form one group: the card shows
@@ -197,6 +204,29 @@ export interface StagedResult {
   report: SafetyReport | null
 }
 
+/** Timing of the last show load, split across two frames (decision before P5), ms. */
+export interface LoadTiming {
+  id: ShowId
+  /** Frame 1: show state, the load listeners and the change listeners. */
+  loadMs: number
+  loadParts: string
+  /** Frame 2: playback on, the swell (start listeners), the change listeners and the compose callback; -1 before it ran. */
+  startMs: number
+  startParts: string
+  /** Frames from the load step to the start step (at least 1). */
+  framesApart: number
+}
+
+/** A start step waiting for the frame after its load. */
+interface PendingStart {
+  id: ShowId
+  autoplay: boolean
+  /** The staged job whose show this is, or null for a preset or a cached dev show. */
+  job: StagedJob | null
+  /** frameCount when the show loaded: the start runs on a later frame. */
+  frame: number
+}
+
 interface StagedJob {
   id: ShowId
   steps: Steps<{show: CompiledShow; report: SafetyReport; fixes: Map<string, FixResult>}>
@@ -295,6 +325,8 @@ export class ShowPlayer extends BaseScriptComponent {
   private resumeAt = -1
   private job: StagedJob | null = null
   private startupMs = -1
+  private pendingStart: PendingStart | null = null
+  private loadTiming: LoadTiming | null = null
 
   private readonly changeListeners: Array<() => void> = []
   private readonly startListeners: Array<() => void> = []
@@ -350,8 +382,14 @@ export class ShowPlayer extends BaseScriptComponent {
     return this.lastFixResult
   }
 
+  /** True while playing, and from a show's load step to its start step when it loads with autoplay. */
   get isPlaying(): boolean {
-    return this.playing
+    return this.playing || (this.pendingStart !== null && this.pendingStart.autoplay)
+  }
+
+  /** The last show load and start, by part (two-frame load); null before the first load. */
+  get lastLoadTiming(): LoadTiming | null {
+    return this.loadTiming
   }
 
   get time(): number {
@@ -547,6 +585,10 @@ export class ShowPlayer extends BaseScriptComponent {
     if (!this.show || this.playing) {
       return
     }
+    if (this.pendingStart && this.pendingStart.autoplay) {
+      // Already starting on the next frame.
+      return
+    }
     if (this.t >= this.show.duration) {
       this.rewind(0)
     }
@@ -562,6 +604,10 @@ export class ShowPlayer extends BaseScriptComponent {
   pause(): void {
     this.resumeAt = -1
     this.endCheckHold(false)
+    if (this.pendingStart) {
+      // Paused between the load and the start: the show stays at 0:00 (a compose callback still runs).
+      this.pendingStart.autoplay = false
+    }
     if (!this.playing) {
       return
     }
@@ -570,7 +616,7 @@ export class ShowPlayer extends BaseScriptComponent {
   }
 
   togglePlay(): void {
-    if (this.playing) {
+    if (this.isPlaying) {
       this.pause()
     } else {
       this.play()
@@ -584,6 +630,9 @@ export class ShowPlayer extends BaseScriptComponent {
     }
     this.rewind(0)
     this.resumeAt = -1
+    if (this.pendingStart) {
+      this.pendingStart.autoplay = false
+    }
     this.playing = true
     this.pausedBySystem = false
     this.seeked()
@@ -735,7 +784,7 @@ export class ShowPlayer extends BaseScriptComponent {
         }
         label = "load"
         chunkSumMs += ms
-        print(`${TAG} loaded ${job.id} as its own step: ${ms.toFixed(1)} ms (frame so far ${frameMs.toFixed(1)} ms)`)
+        print(`${TAG} loaded ${job.id} as its own step: ${ms.toFixed(1)} ms (frame so far ${frameMs.toFixed(1)} ms); starts next frame`)
         break
       }
       const t0 = getRealTimeNanos()
@@ -852,9 +901,58 @@ export class ShowPlayer extends BaseScriptComponent {
    */
   private loadCompiled(job: StagedJob): void {
     job.loadPending = false
-    job.playingMs = (getRealTimeNanos() - job.startedAt) / 1e6
-    this.loadShow(job.id, job.autoplay)
-    job.playing?.(this.resultOf(job, true, "", job.show as CompiledShow, job.report))
+    this.loadShow(job.id, job.autoplay, job)
+  }
+
+  /**
+   * Frame 2 of a load: playback on (with autoplay), the swell, the change
+   * listeners and a staged job's playing callback. Runs at the top of
+   * update() on a later frame than the load, as that frame's only work of
+   * ours (no compose chunks in it).
+   */
+  private runPendingStart(): void {
+    const p = this.pendingStart as PendingStart
+    this.pendingStart = null
+    const t0 = getRealTimeNanos()
+    let mark = t0
+    const parts: string[] = []
+    const lap = (name: string) => {
+      const now = getRealTimeNanos()
+      parts.push(`${name} ${((now - mark) / 1e6).toFixed(1)}`)
+      mark = now
+    }
+    if (p.id === this.current && p.autoplay && !this.playing) {
+      this.playing = true
+      this.pausedBySystem = false
+      this.started()
+      lap("start listeners (swell)")
+    }
+    this.changed()
+    lap("change listeners")
+    const job = p.job
+    if (job) {
+      job.playingMs = (getRealTimeNanos() - job.startedAt) / 1e6
+      job.playing?.(this.resultOf(job, true, "", job.show as CompiledShow, job.report))
+      lap("compose callback")
+    }
+    const ms = (getRealTimeNanos() - t0) / 1e6
+    if (this.loadTiming && this.loadTiming.id === p.id) {
+      this.loadTiming.startMs = ms
+      this.loadTiming.startParts = parts.join(", ")
+      this.loadTiming.framesApart = this.frameCount - p.frame
+    }
+    if (job && job === this.job) {
+      // The start is this compose frame's only work of ours.
+      if (job.frames > 0) {
+        job.longestDeltaMs = Math.max(job.longestDeltaMs, getDeltaTime() * 1000)
+      }
+      if (ms > job.longestStepMs) {
+        job.longestStepMs = ms
+        job.longestStep = "start"
+      }
+      this.noteJobFrame(job, ms, ms, "start")
+    }
+    print(`${TAG} started ${p.id} as its own step: ${ms.toFixed(1)} ms (${parts.join(", ")}), ${this.frameCount - p.frame} frame(s) after its load`)
   }
 
   /** Check progress of a job's show: how far playback may go before the report is ready. */
@@ -942,11 +1040,24 @@ export class ShowPlayer extends BaseScriptComponent {
     job.done(result)
   }
 
-  private loadShow(id: ShowId, autoplay: boolean): void {
+  /**
+   * Frame 1 of a load: the show at 0:00 on the pad, paused, and the load
+   * listeners. Playback starts on a later frame (runPendingStart), so the
+   * two halves never share a frame.
+   */
+  private loadShow(id: ShowId, autoplay: boolean, job: StagedJob | null = null): void {
     const entry = this.library.get(id)
     if (!entry || !this.swarm) {
       print(`${TAG} ERROR: show ${id} is not compiled`)
       return
+    }
+    const t0 = getRealTimeNanos()
+    let mark = t0
+    const parts: string[] = []
+    const lap = (name: string) => {
+      const now = getRealTimeNanos()
+      parts.push(`${name} ${((now - mark) / 1e6).toFixed(1)}`)
+      mark = now
     }
     this.current = id
     this.show = entry.show
@@ -960,19 +1071,23 @@ export class ShowPlayer extends BaseScriptComponent {
     this.checkHoldTotalS = 0
     this.resumeAt = -1
     this.rewind(0)
-    this.playing = autoplay
+    this.playing = false
     this.pausedBySystem = false
+    this.pendingStart = autoplay || job ? {id, autoplay, job, frame: this.frameCount} : null
+    lap("state")
     print(
-      `${TAG} loaded ${entry.show.title} (${entry.show.duration} s)${autoplay ? ", playing" : ""} | ` +
+      `${TAG} loaded ${entry.show.title} (${entry.show.duration} s)${autoplay ? ", plays from the next frame" : ""} | ` +
         (entry.report ? describe(entry.report) : "safety check running"),
     )
     for (const cb of this.loadListeners) {
       cb(entry.report)
     }
-    if (autoplay) {
-      this.started()
-    }
+    lap("load listeners")
     this.changed()
+    lap("change listeners")
+    const ms = (getRealTimeNanos() - t0) / 1e6
+    this.loadTiming = {id, loadMs: ms, loadParts: parts.join(", "), startMs: -1, startParts: "", framesApart: 0}
+    print(`${TAG} load step ${id}: ${ms.toFixed(1)} ms (${parts.join(", ")})`)
   }
 
   /** Moves the clock without playing through it: clears any raised issue and re-arms the issues. */
@@ -984,7 +1099,12 @@ export class ShowPlayer extends BaseScriptComponent {
   }
 
   private update(): void {
-    this.stepJob()
+    if (this.pendingStart && this.pendingStart.frame !== this.frameCount) {
+      // Frame 2 of a load takes this frame: no compose chunks in it.
+      this.runPendingStart()
+    } else {
+      this.stepJob()
+    }
     if (!this.show || !this.frame) {
       return
     }
@@ -1202,7 +1322,7 @@ export class ShowPlayer extends BaseScriptComponent {
   }
 
   private onSystemPause(): void {
-    if (this.playing || this.checkHold) {
+    if (this.isPlaying || this.checkHold) {
       this.pausedBySystem = true
       this.pause()
     }

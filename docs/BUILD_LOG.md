@@ -610,3 +610,79 @@ One entry per session, newest last. Format: date, goal, agents and skills, what 
 **Next step.** P4 is closed. Before P5, Haval decides on the load step (for example, move the swell start out of it or split the load across two frames) and on the preview scene (switch Preview 1 back to Evening Room before the P5 captures). Then P5.
 
 **Learned.** A LEAF run with its plugin bridge disabled does not fail, it hangs until the MCP timeout, so check the bridge before any run that spends quota.
+
+## 2026-12-03 · P5 decisions applied, P5 verification and report
+
+**Goal.** Apply three decisions, then run P5:
+- Decisions: split the show load across two frames so no frame exceeds 50 ms; switch Preview 1 to Evening Room and re-run the fit check; card numbers never round to the limit.
+- P5: every LEAF scenario, perf traces of Opening and of one AI fixture with Fix all, the final Design QA, the Evening Room screenshots and `docs/prototype/PROTOTYPE_REPORT.md`.
+- No Gemini calls.
+
+**Agents and skills.** No agents. Skills: `ls-clad:specs-capture-perf-trace`, `ls-clad:perfetto-trace-analysis` (Phase 1 plus targeted SQL on track 0), `ls-clad:specs-leaf-run-in-preview`, `ls-clad:editor-api` (`save-project-safe`). Tools: Lens Studio MCP (recompile, logs, scene-graphql, preview camera, screenshots, LEAF). Node `npx tsx` for the core and edge tests and the re-bake.
+
+**What changed.**
+- **Two-frame load** in `Lens/ShowPlayer.ts`:
+  - Frame 1 (`loadShow`) sets the show state and runs the load listeners.
+  - A later frame (`runPendingStart`) sets playing, starts the swell, runs the change listeners and the compose callback.
+  - `LoadTiming` records both steps and `isPlaying` covers a pending autoplay. `play`, `pause`, `restart` and the System Menu pause respect the pending start.
+- **Card numbers** in `Core/Tokens.ts`:
+  - New `cardNumbers()`: distances round down, speeds round up, and values within 0.1 of the limit show two decimals (the limit too).
+  - Used by `tooDense`, `tooFast`, `respaced`, `slowedDown`, `fixedAll`, `issueValue` and the new `closestCardText`. `Core/Fixes.ts` passes the limits.
+  - `PresetsBaked.ts` re-baked (113.3 KB).
+  - The safety card is 13.5 cm wide (was 12.5), so "Closest 1.58 m" fits without shrinking.
+- **Third AI fixture:** `tools/fixtures/ai-live3-prompt2.json` ("Product Launch Show"). `AiFixtures.ts` and `LeafIndex.ts` now take prompts 1, 2 and 3.
+- **LEAF:**
+  - `fix-all` and `celebration-conflict-respace` assert the two-frame load.
+  - `fix-all` has a new `air` phase and hides the LEAF overlay 1 s after the run, for screenshots (it uses LEAF's private `Logger.overlay`, like `ai-live`).
+  - Expectations updated to the new copy (Celebration "Closest 1.58 m").
+- **FitCheck:** `consoleShiftXCm` input (−2 cm).
+- **Spec:** `docs/PROTOTYPE_SPEC.md` sections 3, 4, 5, 9 and 10 and the status line.
+- **Preview:** Preview 1 and the headless preview on Evening Room (an editor setting, not in the repo).
+- **New docs:**
+  - `docs/prototype/PROTOTYPE_REPORT.md`
+  - `docs/prototype/p5-traces.json`
+  - 14 `p5-*.png` screenshots
+- Raw traces stay in the session scratchpad, not in the repo.
+
+**How it was verified.**
+- Core and edge tests:
+  - `tools/core-tests.ts`: 479 passed, 0 failed. This includes a 20,000-case property test that a card value never reaches its limit.
+  - `tools/edge-tests.ts`: 100 passed, 0 failed.
+- LEAF in Preview 1, all 12 scenarios. All passed except `crossfire-slowdown`: 1 timeout, then a pass. `ai-live` ran in mode `fail` only.
+- Two-frame load: 9 loads, load step 0.4–1.6 ms. Start steps on a later frame:
+  - prompt 3: 38.8–46.0 ms
+  - prompt 2: 25.9–27.8 ms
+  - prompt 1: 14.8 ms
+  - Celebration: 9.8 ms
+  - 0 over 50 ms.
+- Compose and frame rule: largest chunk 40.7 ms, longest real frame 78.8 ms.
+- Traces:
+  - Opening: 45.1 fps, Lens CPU p50 / p95 2.84 / 4.91 ms, script 0.55 / 0.92 ms.
+  - Fix all prompt 3: after the Lens reset, 0 frames over 100 ms.
+- Fit check in Evening Room at −12°:
+  - margins −6.3 / +6.1
+  - the console covers nothing and is fully in view at −20°
+  - card edge 13.4°, prompt card 14.8° (limit 16.0°)
+- Secret scan: 0 hits.
+- Design QA: 8 of 8 pass. The 100 ms press timing was not timed in P5.
+- Logger: 0 errors. Warnings come only from packages or the engine (UIKit `capitilizationOverride`, depth-format fallback, SceneMaterialBatcher).
+- The final refresh ran with another app in front (macOS throttling): `start()` blocked 157.5 ms, and the swell warmed in 146.1 ms. Every P5 measurement was taken with Lens Studio in front.
+- Saved with `save-project-safe`:
+  - 0 AiPreviewAgent objects
+  - every `_DevTest` and `LEAF Plugin Bridge` disabled
+  - ShowDriver inputs as committed
+  - Preview 1 camera reset to pitch −12°
+
+**Open issues.** Full list in `PROTOTYPE_REPORT.md` section 4:
+- The swell `play()` sets the start-frame margin (about 4 ms).
+- Single chunks of about 40 ms.
+- The `crossfire-slowdown` flake from the slowest-chunk prediction.
+- The status row keeps one decimal.
+- Prompt 3's Fix all is ready at about 10 s.
+- The venue floats above the coffee table.
+- G3 motion approval is not recorded.
+- Feel unproven on SPECS hardware.
+
+**Next step.** Haval reviews the report, the Evening Room screenshots and the open issues, decides on the swell and the chunk prediction, and commits. Then comes the plan-lens brief for the submission build.
+
+**Learned.** Once the load is split, the last expensive thing in the start frame is not our code but one engine audio call, so the frame budget now depends on the asset (a 740 KB stereo swell), not on the script.
