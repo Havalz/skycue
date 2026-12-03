@@ -20,6 +20,7 @@ export type ShapeKind =
   | "spiral" // helix, 3D
   | "wave" // sine ribbon
   | "text"
+  | "logo" // the SKYCUE mark (P6), from Assets/_Prototype/Logo/skycue-mark.svg
 
 export const SHAPE_KINDS: readonly ShapeKind[] = [
   "ring",
@@ -31,6 +32,7 @@ export const SHAPE_KINDS: readonly ShapeKind[] = [
   "spiral",
   "wave",
   "text",
+  "logo",
 ]
 
 /** One formation in the show. */
@@ -173,6 +175,9 @@ const SHAPE_SYNONYMS: Readonly<Record<string, ShapeKind>> = {
   letters: "text",
   label: "text",
   number: "text",
+  skycue: "logo",
+  "skycue logo": "logo",
+  "skycue mark": "logo",
   countdown: "text",
 }
 

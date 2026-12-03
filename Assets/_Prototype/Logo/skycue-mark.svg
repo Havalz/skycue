@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  SKYCUE mark, single stroke (original design, P6, Dec 3, 2026).
+
+  A sky dome standing on a horizon, and a four-point spark breaking through the
+  gap in the horizon: the light cue that starts the show. Drawn as centerlines
+  only (no fills, no letters, no font outlines), so drones can fly it as dots.
+
+  This file is the only source of the "logo" shape. To swap the design:
+    1. Replace this file. Use only <path d="..."> elements with the commands
+       M L H V C S Q T Z (absolute or relative). No arcs (A), no transforms, no
+       other elements: tools/bake-presets.ts rejects them with a clear message.
+    2. Run  npx tsx tools/bake-presets.ts  (it regenerates Core/LogoMark.ts and
+       re-bakes the presets), then  npx tsx tools/core-tests.ts .
+  The drones keep the mark's proportions; its largest side becomes the scene's
+  sizeM. Keep strokes at least about 1/40 of that side apart so they stay
+  separate drone lines (1.5 m at 60 m).
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="280" viewBox="0 30 200 140" fill="none" stroke="#FFC24D" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M20 128 C20 83.82 55.82 48 100 48 C144.18 48 180 83.82 180 128 M8 128 H74 M126 128 H192 M100 70 Q102.5 107.5 126 110 Q102.5 112.5 100 150 Q97.5 112.5 74 110 Q97.5 107.5 100 70 Z"/>
+</svg>

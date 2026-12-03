@@ -6,6 +6,10 @@
 // editor (Edge Functions > Deploy a new function > Via Editor); see
 // docs/prototype/P4_DEPLOY.md.
 //
+// P6: the vocabulary gains "logo" (the SKYCUE mark; the Lens draws it from
+// Assets/_Prototype/Logo/skycue-mark.svg). Redeploy: P4_DEPLOY.md, "Redeploy for
+// the logo shape (P6)".
+//
 //   POST {prompt: string, droneCount: number}
 //   200  {spec, source: "ai", model, latencyMs}   (model = the model that answered)
 //   4xx/5xx {error}
@@ -57,7 +61,7 @@
 // ---------------------------------------------------------------- vocabulary (mirrors Core)
 
 export const SHOW_SPEC_VERSION = "skycue.show.v1"
-export const SHAPES = ["ring", "sun", "heart", "star", "starburst", "sphere", "spiral", "wave", "text"] as const
+export const SHAPES = ["ring", "sun", "heart", "star", "starburst", "sphere", "spiral", "wave", "text", "logo"] as const
 export const COLORS = ["white", "warm", "gold", "coral", "rose", "violet", "sky", "mint"] as const
 export const TEXT_CHARSET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 !.-"
 export const LIMITS = {
@@ -120,7 +124,7 @@ export interface ShowSpec {
 export const SYSTEM_INSTRUCTION = [
   "You are a drone show designer. You turn a client's short request into a drone light show for a small venue.",
   "Use only this vocabulary:",
-  `- shape: one of ${SHAPES.join(", ")}. "text" draws a short word or number.`,
+  `- shape: one of ${SHAPES.join(", ")}. "text" draws a short word or number. "logo" draws the SKYCUE mark, the studio's own sign (a sky dome over a horizon with a spark); it cannot draw any other brand's logo, so for a client's name use "text".`,
   `- text (only for shape "text"): at most ${LIMITS.textMaxChars} characters, using only A-Z, 0-9, space, "!", "." and "-". Keep it short and readable.`,
   `- color: one of ${COLORS.join(", ")}.`,
   `- sizeM: formation size in meters, ${LIMITS.sizeM.min} to ${LIMITS.sizeM.max}.`,

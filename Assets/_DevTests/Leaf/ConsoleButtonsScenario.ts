@@ -44,7 +44,7 @@ export class ConsoleButtonsScenario extends Scenario {
     presses++
     await sleep(300)
     expect(r.player.presetId).toBe("opening")
-    expect(r.player.duration).toBe(78)
+    expect(r.player.duration).toBe(96) // with the logo scene (P6; was 78)
 
     expect(r.audio.tickCount - ticks0).toBe(presses)
 

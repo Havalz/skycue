@@ -7,14 +7,19 @@
 // scene 1's transitionS is not used (it stays in the spec only because the
 // schema requires it). Transition durations below are chosen so every move
 // stays within 5 m/s, measured with tools/core-tests.ts:
-//   Opening      Sun -> Heart 15.2 m in 5 s (4.6 m/s), Heart -> HELLO 22.3 m in 8 s (4.2 m/s)
+//   Opening      Sun -> Heart 15.2 m in 5 s (4.6 m/s), Heart -> HELLO 22.3 m in 8 s (4.2 m/s),
+//                HELLO -> logo in 8 s (P6; the logo at 77 m keeps the closest pass at 1.51 m: the
+//                65, 66, 71, 72 and 77 m sizes pass, the others in 60 to 80 m cross 1.5 m in that move)
 //   Celebration  Sphere -> Starburst 29.5 m in 10 s (4.4 m/s), Starburst -> 2027 36.1 m in 12 s
 //                (4.5 m/s; 34.1 m and 4.3 m/s after Respace)
 
 import type {CompileOptions} from "./Compiler"
 import {SHOW_SPEC_VERSION, type ShowSpec} from "./ShowSpec"
 
-/** About 78 s: takeoff (computed), sun, heart, "HELLO", landing (computed). Passes every check; also the AI fallback. */
+/**
+ * About 96 s: takeoff (computed), sun, heart, "HELLO", the SKYCUE mark (P6), landing
+ * (computed). Passes every check; also the AI fallback.
+ */
 export const OPENING: ShowSpec = {
   version: SHOW_SPEC_VERSION,
   title: "Opening",
@@ -23,6 +28,7 @@ export const OPENING: ShowSpec = {
     {shape: "sun", color: "gold", sizeM: 50, holdS: 5, transitionS: 8, note: "A warm rise to open the night"},
     {shape: "heart", color: "coral", sizeM: 45, holdS: 5, transitionS: 5, note: "A heart for the people here"},
     {shape: "text", text: "HELLO", color: "warm", sizeM: 70, holdS: 6, transitionS: 8, note: "A clear greeting"},
+    {shape: "logo", color: "gold", sizeM: 77, holdS: 6, transitionS: 8, note: "The SKYCUE mark to close the night"},
   ],
 }
 

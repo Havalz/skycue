@@ -1,6 +1,6 @@
 # SKYCUE prototype spec (v1)
 
-Status: approved by Haval for prototyping, Nov 23, 2026. Last updated after the P4 review decisions, Dec 3, 2026 (sections 3, 5, 6, 10: "Fixed" only with zero issues and the Partly fixed card, Respace for a move turning drones off, play while checking; then sections 5, 6, 8, 10: the frame rule for our chunks and engine pauses, a single fix keeps fixing what it causes, the fallback thinking level; then before P5, Dec 3, 2026, sections 3, 4, 5, 9 and 10: the two-frame show load, Evening Room in Preview 1, card numbers that never round to the limit, the third AI fixture; then after P5, Dec 3, 2026, sections 3, 4, 5 and 9: a shorter mono swell, a moving-average chunk planner, the card number rule for every number in the UI, the venue on the Evening Room coffee table; then after the P5 review, Dec 3, 2026, sections 3, 5, 8, 9, 10 and 12: takeoff and landing play at 4x, and a typed prompt, "Your idea", through the system keyboard; then after P5t, Dec 3, 2026, sections 3, 5, 8 and 10: the frame rule recorded as final, and the typing counter with the "Trimmed to 280 characters" notice).
+Status: approved by Haval for prototyping, Nov 23, 2026. Last updated after the P4 review decisions, Dec 3, 2026 (sections 3, 5, 6, 10: "Fixed" only with zero issues and the Partly fixed card, Respace for a move turning drones off, play while checking; then sections 5, 6, 8, 10: the frame rule for our chunks and engine pauses, a single fix keeps fixing what it causes, the fallback thinking level; then before P5, Dec 3, 2026, sections 3, 4, 5, 9 and 10: the two-frame show load, Evening Room in Preview 1, card numbers that never round to the limit, the third AI fixture; then after P5, Dec 3, 2026, sections 3, 4, 5 and 9: a shorter mono swell, a moving-average chunk planner, the card number rule for every number in the UI, the venue on the Evening Room coffee table; then after the P5 review, Dec 3, 2026, sections 3, 5, 8, 9, 10 and 12: takeoff and landing play at 4x, and a typed prompt, "Your idea", through the system keyboard; then after P5t, Dec 3, 2026, sections 3, 5, 8 and 10: the frame rule recorded as final, and the typing counter with the "Trimmed to 280 characters" notice; then P6, Dec 3, 2026, sections 3, 5, 7, 8, 9 and 10: the `logo` shape from a swappable SVG, Opening ending with the SKYCUE mark, and the console-reach-ik start pose).
 Scope: a feasibility prototype. This spec authorizes work in `Assets/_Prototype/`, `Assets/_DevTests/`, `tools/`, `supabase/functions/` and `docs/`. The product brief comes later from plan-lens (`devpost/design-brief.md`) and this spec does not replace it. All project rules in `docs/PROJECT_RULES.md` apply.
 
 ---
@@ -105,7 +105,7 @@ English, calm and short.
 | Checking | `Checking…` (in `warn`), while playback waits for the safety check of the part it reached (section 5) |
 | AI success | `Composed by AI · 6.2 s` |
 | AI fallback | `AI unavailable · playing Opening` |
-| Safe | `Safe · closest pass 2.1 m`; near the limit `Safe · closest pass 1.52 m` (Opening, 1.5251 m; see Card numbers below) |
+| Safe | `Safe · closest pass 2.1 m`; near the limit `Safe · closest pass 1.51 m` (Opening with the logo, 1.5111 m; 1.52 m before P6; see Card numbers below) |
 | Density issue | Card: `Too dense` (in `conflict`), then `0.1 m apart · min 1.5 m`, with the button **Respace**. Near the limit: `1.45 m apart · min 1.50 m` (see Card numbers below). |
 | Speed issue | Card: `Too fast` (in `conflict`), then `60 m/s · max 5 m/s`, with the button **Slow down** |
 | Several issues | When the show has more than one issue group, the card shows the issue that stopped playback and its single button reads **Fix all · N**, where N counts issue groups (issues with one cause and one fix count once, so Celebration's three density issues stay one **Respace**). Still one button. |
@@ -157,13 +157,19 @@ English, calm and short.
   ]
 }
 ```
-- `shape`: `ring`, `sun` (a ring with 12 rays), `heart`, `star` (5-point outline), `starburst` (radial lines), `sphere` (Fibonacci sphere, 3D), `spiral` (helix, 3D), `wave` (sine ribbon) or `text`.
+- `shape`: `ring`, `sun` (a ring with 12 rays), `heart`, `star` (5-point outline), `starburst` (radial lines), `sphere` (Fibonacci sphere, 3D), `spiral` (helix, 3D), `wave` (sine ribbon), `text` or `logo` (the SKYCUE mark, P6; see SVG shapes below).
 - `text`: at most 8 characters from A to Z, 0 to 9, space, `!`, `.` and `-`.
 - `color`: a show palette name.
 - `sizeM`: 20 to 80. `holdS`: 2 to 10. `transitionS`: 2 to 12. `note`: at most 80 characters.
 - `drones`: optional. It forces the active count. By default the count comes from the spacing.
 - At most 6 scenes. Takeoff from the pad and landing back on it are added automatically. Their durations are computed by the compiler from the speed limit, `ceil(1.5 * maxDistance / maxSpeed + 0.5)`, so they are always safe; they are not part of the spec. Scene transitions keep their authored duration and are checked.
 - Validate and clamp every field. Out-of-vocabulary values map to the closest supported value, and every change is logged.
+
+### SVG shapes (P6)
+- `logo` draws the SKYCUE mark from `Assets/_Prototype/Logo/skycue-mark.svg`, an original single-stroke design (a sky dome over a horizon, with a four-point spark breaking through the horizon gap: the cue). No third-party marks, no font outlines, no copied letters.
+- The file is swappable: Haval can replace the design without code changes. It may hold only `<path d="...">` elements with the commands M, L, H, V, C, S, Q, T and Z, absolute or relative; no arcs, no transforms, no other elements. Then run `npx tsx tools/bake-presets.ts` (it regenerates `Core/LogoMark.ts` from the SVG and re-bakes the presets) and `npx tsx tools/core-tests.ts` (it fails if `LogoMark.ts` is stale). No Edge Function redeploy is needed for a new design.
+- `Core/SvgPath.ts` (pure TS, no Lens APIs) parses the path data. Any other command is rejected with one clear log line (`[SvgPath] rejected: unsupported command "A" at character 5; supported: M L H V C S Q T Z (absolute and relative). Convert arcs to curves.`), and the bake stops on it. Curves are flattened into 32 steps each, then every subpath is sampled evenly by arc length with the same rule as the other shapes: per subpath `max(1, floor(length / spacing))` steps, open subpaths get both ends, closed ones do not repeat the start, and points closer than `minSeparation` are merged. All subpaths share one scale and one center, so the mark keeps its proportions; the width is `sizeM`.
+- Readability (core tests, 300 drones): at 60, 70 and 80 m the mark uses 89, 103 and 118 drones at 2 m spacing, closest pair 1.65 m or more; the dome top and the spark tip sit on the center line, the spark reaches more than 5 m below the horizon, and the horizon has at least 20 dots.
 
 ### Compiler (pure TypeScript, deterministic and seeded)
 1. **Formation points:** in real meters, sampled evenly by arc length along outlines. The spacing is at least `minSeparation`, unless the scene forces a drone count.
@@ -176,7 +182,7 @@ English, calm and short.
 ### Player
 `evaluate(compiled, t) -> positions, colors, ledOn` is a pure function of time. The renderer, the safety sampler, LEAF and the later web viewer all use it, which is why scrubbing is exact.
 
-**Takeoff and landing play at 4x** (decision after the P5 review). Show time `t` stays real show time everywhere: `evaluate()`, the safety check and its report, every number in the UI, the clock (`0:10 / 1:18`) and the scrub track. Only playback advances faster: each frame, `advanceShowTime(show, t, dt)` (Core `Evaluate.ts`) moves `t` by `dt` times the rate of the segment it is in (`Motion.padPlaybackRate` = 4 in takeoff and landing, 1 elsewhere), crossing segment ends exactly within one frame. So a show plays in its scene time plus a quarter of its takeoff and landing time, and the clock runs 4 times as fast while the status row reads `Takeoff · 4×`. No new target. Scrubbing is unchanged. The check-hold gate below is measured in playback time: playback plays on once the check is 0.5 s of playback ahead (2 s of show time during takeoff and landing), so a fast takeoff does not stutter against the check.
+**Takeoff and landing play at 4x** (decision after the P5 review). Show time `t` stays real show time everywhere: `evaluate()`, the safety check and its report, every number in the UI, the clock (`0:10 / 1:36`) and the scrub track. Only playback advances faster: each frame, `advanceShowTime(show, t, dt)` (Core `Evaluate.ts`) moves `t` by `dt` times the rate of the segment it is in (`Motion.padPlaybackRate` = 4 in takeoff and landing, 1 elsewhere), crossing segment ends exactly within one frame. So a show plays in its scene time plus a quarter of its takeoff and landing time, and the clock runs 4 times as fast while the status row reads `Takeoff · 4×`. No new target. Scrubbing is unchanged. The check-hold gate below is measured in playback time: playback plays on once the check is 0.5 s of playback ahead (2 s of show time during takeoff and landing), so a fast takeoff does not stutter against the check.
 
 ### Baked presets (added after P3)
 Presets do not compile at runtime. `tools/bake-presets.ts` runs the same Core code at build time and writes `Scripts/Core/PresetsBaked.ts`: each preset's CompiledShow, its safety report and its prepared fixes, with positions rounded to 1 mm. The file is generated, starts with a do-not-edit header and stores a hash of its inputs (the Core source and the preset specs). A core test recompiles every preset and requires an exact match after the same rounding and the same hash, so the baked data can never drift from the code. Keep the file under about 300 KB.
@@ -221,7 +227,7 @@ After a fix, recompile only the affected parts, check again, then play the green
 
 | Preset | Length | Content | Purpose |
 |---|---|---|---|
-| **Opening** | about 78 s (computed) | Takeoff (computed), sun `gold` 50 m hold 5, heart `coral` 45 m hold 5, "HELLO" `warm` 70 m hold 6, landing (computed). Transition durations are chosen so every move stays within the speed limit. | Must pass every check with zero issues. This is also the AI fallback. |
+| **Opening** | 96 s (computed; 78 s before P6) | Takeoff (computed), sun `gold` 50 m hold 5, heart `coral` 45 m hold 5, "HELLO" `warm` 70 m hold 6, the SKYCUE mark (`logo`) `gold` 77 m hold 6 (P6), landing (computed). Transition durations are chosen so every move stays within the speed limit. The logo is 77 m because HELLO to logo stays above 1.5 m only at some sizes: in 60 to 80 m, 65, 66, 71, 72 and 77 m pass and the others cross the limit early in that move; 77 m passes at 1.511 m, the widest margin, and the status row reads `Safe · closest pass 1.51 m`. | Must pass every check with zero issues. This is also the AI fallback. |
 | **Celebration** | about 84 s (computed) | Takeoff (computed), sphere `white` 40 m hold 4, starburst `gold` 60 m hold 4, "2027" `warm` 24 m with 300 drones forced, hold 6, landing (computed). Transitions safe for speed. | Exactly one kind of issue: density on "2027", fixed by Respace |
 | **Crossfire** | dev only, behind a DEV flag | A ring on the left moves to a ring on the right, 80 m in 2 s. A toggle can also disable the optimal assignment. | Speed issue fixed by Slow down. Exercises the separation sampler. |
 
@@ -247,7 +253,7 @@ Lengths are whatever the compiler computes from the speed limit. Do not shorten 
 - Retry and fallback (added after live test 1, where every call got Gemini 503 "model overloaded"): on Gemini HTTP 503 or 429 only, wait about 1 s (750 to 1250 ms, jittered) and try the same model once more. If that also ends in 503 or 429, try one fallback model once, from env `GEMINI_FALLBACK_MODEL` (default `gemini-3.5-flash-lite`, checked on the Gemini docs on Dec 3, 2026; `off` disables it). The fallback's thinking level comes from the optional env `GEMINI_FALLBACK_THINKING_LEVEL` (fallback only; unset or `off` sends no thinking config, so the model uses its own default). `GEMINI_THINKING_LEVEL` applies to the primary only. Deployed secrets since Dec 3, 2026 (roles swapped after live test 2, where 3.5 Flash-Lite answered every AI show): `GEMINI_MODEL=gemini-3.5-flash-lite`, `GEMINI_THINKING_LEVEL=minimal`, `GEMINI_FALLBACK_MODEL=gemini-3.8-flash`, `GEMINI_FALLBACK_THINKING_LEVEL=low` (3.5 Flash-Lite does not accept `low`; 3.8 Flash does not accept `minimal`). The code defaults are unchanged; `docs/prototype/P4_DEPLOY.md` lists the exact secrets and redeploy steps. An attempt starts only if at least 3 s of the budget is left; if the wait does not fit, the fallback runs at once. Every attempt is aborted at the shared 15 s deadline. Any other failure ends the call without a retry. One Compose can use up to 3 Gemini requests.
 - It validates and clamps on the server, then returns `{ spec, source: "ai", model, latencyMs }`, where `model` is the model that answered, or `{ error }` with the right status code.
 - It writes one log line per call with only these fields: status, latency, prompt length, a fixed reason code (`ok`, `model_http_NNN`, `model_timeout`, `model_unreachable`, `no_answer`, `invalid_json`, `no_usable_show`, `unauthorized`, `method_not_allowed`, `body_not_json`, `empty_prompt`, `not_configured`), Gemini's `finishReason` (only names from Gemini's fixed list, otherwise `UNRECOGNIZED`), the attempt count, the fixed code of each attempt (`trail`) and the model id (only `gemini-*` ids, otherwise `unrecognized`). As a last guard, a line that still contains the key, the prompt or the Authorization header is replaced by `{status, reason: "log_redacted"}`. It never logs prompt text, tokens, keys or any raw Gemini response text.
-- System instruction: the model acts as a drone show designer. It must use only the vocabulary above, with at most 6 scenes and 25 to 90 s in total. Text stays short and readable (8 characters at most). Colors come from the palette names and sizes from 20 to 80 m. Each scene gets a note of 80 characters at most that explains the choice to a client. It must map unsupported ideas to the closest supported shape and never invent new shapes.
+- System instruction: the model acts as a drone show designer. It must use only the vocabulary above, with at most 6 scenes and 25 to 90 s in total. Text stays short and readable (8 characters at most). Colors come from the palette names and sizes from 20 to 80 m. Each scene gets a note of 80 characters at most that explains the choice to a client. It must map unsupported ideas to the closest supported shape and never invent new shapes. `"logo"` draws the SKYCUE mark, the studio's own sign; it cannot draw any other brand's logo, so a client's name goes in `text` (P6). After the P6 vocabulary change the function must be redeployed (`P4_DEPLOY.md`, "Redeploy for the logo shape"); until then it never returns `logo`, which the Lens accepts.
 
 ### Client `ChoreographClient`
 - Reuse the signed-in Supabase client. The sign-in pattern is in `Assets/_DevTests/SnapCloudSignInTest.ts`, and that test stays disabled.
@@ -273,7 +279,9 @@ Assets/_Prototype/
   Scripts/Core/      engine-agnostic TS, no Lens APIs:
                      Tokens.ts, ShowSpec.ts, StrokeFont.ts, Shapes.ts, Assignment.ts,
                      Compiler.ts, Evaluate.ts, Safety.ts, Fixes.ts, Presets.ts, ChunkPlanner.ts,
-                     PresetsBaked.ts (generated by tools/bake-presets.ts)
+                     SvgPath.ts (P6: SVG path parser and arc-length sampler),
+                     LogoMark.ts and PresetsBaked.ts (both generated by tools/bake-presets.ts)
+  Logo/skycue-mark.svg  the swappable SKYCUE mark (P6; Lens Studio imports it as a plain asset)
   Scripts/Lens/      SkycueTheme.ts, StagePlacement.ts, VenueBlueprint.ts, SwarmRenderer.ts,
                      ShowPlayer.ts, ConsoleUI.ts, UiLayout.ts, SafetyView.ts, PromptCard.ts,
                      ComposeFlow.ts, PromptKeyboard.ts (the system keyboard, after the P5 review),
@@ -283,7 +291,8 @@ Assets/_DevTests/ThemePreview      (disabled after Haval approves P0)
 Assets/_DevTests/KeyboardProbe     (disabled; logs every system keyboard callback, the feasibility check
                                     for the typed prompt)
 tools/core-tests.ts                (run with npx tsx; no other dependencies)
-tools/bake-presets.ts              (run with npx tsx; writes PresetsBaked.ts)
+tools/bake-presets.ts              (run with npx tsx; writes LogoMark.ts from the SVG, then PresetsBaked.ts)
+tools/logo-common.ts               (P6: reads and checks the SVG, renders LogoMark.ts; shared with core-tests)
 tools/fixtures/                    (three AI shows as JSON test fixtures: live test 2 prompts 1 and 3, and live test 3
                                     prompt 2, added before P5 and rebuilt from its log line)
 Assets/_DevTests/Leaf/             (LEAF scenarios; AiFixtures.ts mirrors tools/fixtures/ for the Lens,
@@ -369,6 +378,13 @@ No show logic in this phase.
   - "logic proven" and "feel unproven" labels,
   - open issues,
   - a recommendation for the full build: what to promote, and what to redo.
+- **Stop.**
+
+### P6: The logo shape, and G6 reach in LEAF
+- `console-reach-ik` starts from the real start pose: since the venue moved to the coffee table, the editor camera could be left at a −20° gaze by earlier screenshots, and LEAF's IK arm never left rest from that head pitch (the console was the same distance away: shoulder to PlayPause 89.0 cm, eye to PlayPause 96.2 cm, before and after the move). The scenario now checks the eye against StageRoot (105 cm ahead, 40 cm above), pauses the camera's DeviceTracking for the run and sets the head to the −12° start gaze, then logs the ray hits and the closest wrist. Must pass 3 of 3.
+- The `logo` shape (section 5, SVG shapes), in Core, the Edge Function vocabulary and its system instruction, with `tools/edge-tests.ts` in sync and the redeploy step in `P4_DEPLOY.md`.
+- Opening ends with the logo before landing (section 7), zero issues, presets re-baked.
+- LEAF `opening-logo`: four scenes, the logo hold is the last before landing, zero issues, playback flies from HELLO into the mark with `Scene 4 of 4 · Logo` and exactly the mark's drones lit; it then pauses in the logo hold for `docs/prototype/p6-logo.png`. `docs/prototype/p6-logo-svg.png` shows the source SVG for comparison.
 - **Stop.**
 
 ---

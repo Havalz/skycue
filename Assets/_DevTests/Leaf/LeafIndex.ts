@@ -11,6 +11,7 @@ import {ConsoleButtonsScenario} from "./ConsoleButtonsScenario"
 import {CrossfireSlowdownScenario} from "./CrossfireSlowdownScenario"
 import {FixAllScenario} from "./FixAllScenario"
 import {ConsoleReachIKScenario} from "./ConsoleReachIKScenario"
+import {OpeningLogoScenario} from "./OpeningLogoScenario"
 import {OpeningPlaysScenario} from "./OpeningPlaysScenario"
 import {PartlyFixedScenario} from "./PartlyFixedScenario"
 import {ScrubPausesScenario} from "./ScrubPausesScenario"
@@ -22,6 +23,7 @@ export class LeafIndex extends BaseScriptComponent {
   @scenariosIndex
   static scenariosIndex: ScenarioMetadata[] = [
     {id: "opening-plays", typename: OpeningPlaysScenario.getTypeName()},
+    {id: "opening-logo", typename: OpeningLogoScenario.getTypeName()},
     {id: "scrub-pauses", typename: ScrubPausesScenario.getTypeName()},
     {id: "console-buttons", typename: ConsoleButtonsScenario.getTypeName()},
     {id: "console-reach-ik", typename: ConsoleReachIKScenario.getTypeName()},

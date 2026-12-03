@@ -73,6 +73,12 @@ section("Vocabulary and limits match the Lens Core")
 {
   check("version", SHOW_SPEC_VERSION === Core.SHOW_SPEC_VERSION)
   check("shapes", JSON.stringify(SHAPES) === JSON.stringify(Core.SHAPE_KINDS))
+  check("shapes include logo (P6)", (SHAPES as readonly string[]).includes("logo") && Core.SHAPE_KINDS.includes("logo"))
+  {
+    const logo = sanitizeSpec({title: "Mark", scenes: [{shape: "Logo", color: "gold", sizeM: 70, holdS: 6, transitionS: 8, note: "Our mark"}]}, 300)
+    check("a logo scene passes the server and then the Core validator unchanged (P6)",
+      logo.spec.scenes[0].shape === "logo" && Core.validateShowSpec(logo.spec).changes.length === 0, logo.changes.join("; "))
+  }
   check("colors", JSON.stringify(COLORS) === JSON.stringify(SHOW_COLOR_NAMES))
   check("text charset", TEXT_CHARSET === Core.TEXT_CHARSET)
   check("limits", JSON.stringify(LIMITS) === JSON.stringify(Core.ShowSpecLimits))
@@ -122,7 +128,8 @@ section("Request to Gemini")
   check("thinking level", body.generationConfig.thinkingConfig.thinkingLevel === "low")
   check("thinking off sends no thinking config", !("thinkingConfig" in (buildGeminiRequest("A heart", 300, "off").generationConfig as object)))
   check("prompt and drone count in the user turn", body.contents[0].parts[0].text.includes("A heart") && body.contents[0].parts[0].text.includes("300"))
-  for (const rule of ["drone show designer", "at most 8 characters", "1 to 6 scenes", "25 to 90 seconds", "80 characters", "closest supported shape", "20 to 80"]) {
+  for (const rule of ["drone show designer", "at most 8 characters", "1 to 6 scenes", "25 to 90 seconds", "80 characters", "closest supported shape", "20 to 80",
+    '"logo" draws the SKYCUE mark', "cannot draw any other brand's logo"]) {
     check(`system instruction says "${rule}"`, SYSTEM_INSTRUCTION.includes(rule))
   }
   check("prompt: control characters stripped",

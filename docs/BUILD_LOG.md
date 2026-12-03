@@ -842,3 +842,61 @@ One entry per session, newest last. Format: date, goal, agents and skills, what 
 **Next step.** Haval reviews `p5f-typing-counter.png` and `p5f-typing-trimmed.png`, decides on `console-reach-ik`, and commits.
 
 **Learned.** Lens Text truncates whole lines against the first line's full line box, not the line pitch, so a rect that "fits two lines" by pitch shows one; size text rects by line box plus pitch, and check them in a screenshot, not only in the test strings.
+
+## 2026-12-03 · P6: G6 reach proven in LEAF, and the "logo" shape from an SVG
+
+**Goal.** Two tasks, in order, then stop. (1) Time-boxed: find out whether `console-reach-ik` (failed 2 of 2 since the start pose moved to the coffee table) fails because of the harness or the product, fix it, and pass 3 of 3 with the cause and the hand-to-console numbers. (2) A new shape `logo`: a pure-TS SVG path parser in Core, an original single-stroke SKYCUE mark in one swappable SVG file, `logo` in the ShowSpec vocabulary, the Edge Function and its system instruction (edge tests in sync, redeploy step in P4_DEPLOY.md), and Opening ending with the mark before landing with zero issues and re-baked presets. No Gemini.
+
+**Agents and skills.** No agents. Skills: `ls-clad:editor-api` (`save-project-safe`). Tools: Lens Studio MCP (recompile, logs, scene-graphql, MovePreviewCamera, panel screenshot, LEAF). Node `npx tsx` for the core and edge tests and the bake, `tsc --strict` for the function and Core, `qlmanage` for the SVG and dot-preview renders.
+
+**What changed.**
+- **Task 1, cause: the harness, not the product.**
+  - The failing runs had the right eye (0, −104, −184) and StageRoot (0, −144, −289). They came after `MovePreviewCamera` screenshots that left the editor camera at a −20° gaze. StagePlacement ignores pitch, so the stage was right, but LEAF's IK arm never left rest from a −20° head. Reproduced 2 of 2 at −20°: ray hits none ×289, closest wrist 116.9 cm.
+  - The console distance did not change with the move. Old pose (stage at (0, −40, −105)): shoulder to PlayPause 89.0 cm, eye to PlayPause 96.2 cm. Coffee-table pose: 89.0 cm and 96.2 cm. Both are over the 67.5 cm wrist reach, so LEAF uses the far-field ray in both, and the console stays where it is.
+  - `ConsoleReachIKScenario.ts` now:
+    - checks the eye against StageRoot (105 cm ahead, 40 cm above, within 0.5 cm);
+    - pauses the camera's DeviceTracking for the run (LEAF's reset restores it) and sets the −12° start gaze;
+    - logs ray hits and the closest wrist, and logs before rethrowing a failure.
+    A rotation-only first attempt failed 3 of 3, because DeviceTracking rewrites the camera every frame.
+- **Task 2:**
+  - `Core/SvgPath.ts` (new, no Lens APIs):
+    - Parses M L H V C S Q T Z, absolute and relative, with implicit L after M and S/T reflection.
+    - Any other command is rejected with one log line naming it, its position and the supported set.
+    - Flattens curves at 32 steps and samples all subpaths by arc length with the shapes' rule (`max(1, floor(L / spacing))` steps per subpath, merge under `minSeparation`).
+    - `Shapes.ts` now uses it for every outline. The baked entries are byte-identical apart from the hash.
+  - `Assets/_Prototype/Logo/skycue-mark.svg` (new, swappable): an original mark, a sky dome over a horizon with a four-point spark breaking through the horizon gap. One path, 4 subpaths, no letters, no fonts, no third-party marks. Two earlier drafts read like the Wi-Fi icon and were dropped. Lens Studio imports it as a plain asset (`.meta` only, unused at runtime).
+  - `tools/logo-common.ts` (new) checks the SVG: only `<path d>`, no transforms, data must parse. `tools/bake-presets.ts` now writes `Core/LogoMark.ts` (generated, with the SVG's sha256) before baking. A core test fails if LogoMark.ts is stale.
+  - `ShowSpec.ts`: `logo` in `SHAPE_KINDS`, synonyms `skycue`, `skycue logo` and `skycue mark`. `Presets.ts`: Opening gains `logo` `gold` 77 m, hold 6, transition 8, "The SKYCUE mark to close the night". Re-baked: hash `e97fc490…`, 121.5 KB.
+  - Logo size: from HELLO, only 65, 66, 71, 72 and 77 m keep the move over 1.5 m (scan of 60 to 80 m, transitions of 6 to 12 s change nothing). 77 m has the widest margin, 1.511 m.
+  - Edge Function: `logo` in `SHAPES` (schema enum), and the system instruction says "logo" draws the SKYCUE mark and cannot draw any other brand's logo (use `text` for a client's name). The header points to the redeploy step. `P4_DEPLOY.md`: "Redeploy for the logo shape (P6)". Not deployed.
+  - LEAF: new `opening-logo`. `opening-plays` (clock `/ 1:36`) and `console-buttons` (duration 96) updated.
+- **Docs:**
+  - `docs/PROTOTYPE_SPEC.md`: status line; sections 3, 5 (shape list and new "SVG shapes"), 7 (Opening 96 s), 8, 9, 10 (P6).
+  - `docs/prototype/PROTOTYPE_REPORT.md`: open issue 6 resolved.
+  - Screenshots: `docs/prototype/p6-logo.png`, `docs/prototype/p6-logo-svg.png`.
+
+**How it was verified.**
+- Core tests: 593 passed, 0 failed (was 523). New sections cover:
+  - every command, relative equal to absolute, 3 subpaths, 5 rejections and even spacing (chords within 1 %);
+  - the mark's drift, bake rejections and vocabulary;
+  - readability at 60, 70 and 80 m: 89, 103 and 118 drones, 2 m spacing, closest pair 1.65 m or more, dome top and spark tip on the center line, spark tip more than 5 m below the horizon, at least 20 horizon dots;
+  - a seed-606 random study with logo (single fix: 75 shows with issues, 0 left after one press).
+  The historic seeds 99 and 777 stay pinned to the pre-P6 shapes.
+- Edge tests: 108 passed, 0 failed (was 104). `tsc --strict` is clean on the function and the Core files.
+- Opening: 96 s; active drones Sun 91, Heart 69, HELLO 85, Logo 112; 0 issues; closest pass 1.5111 m; status row "Safe · closest pass 1.51 m".
+- LEAF in Preview 1, Lens Studio in front, start pose, serial runs: 18 of 18 runs passed.
+  - All 14 scenarios, with `fix-all` prompts 1, 2 and 3 and `ai-live` in mode `fail` (404, no Gemini).
+  - `console-reach-ik` 3 of 3: PlayPause hit 13 times, closest wrist 19.3 cm, head to −29.5°. While fixing it, it also passed 6 of 6, 3 of them with the editor camera left at −20° ("head pitch −20.0 -> −12.0").
+  - `opening-logo`: 4 scenes; logo hold 64–70 s before landing (70–96 s); "Scene 4 of 4 · Logo"; 112 of 112 lit.
+- Logger: 0 errors and 0 warnings from project code. Engine and editor lines only: SGTexture, SceneMaterialBatcher, UIKit text-metrics `capitilizationOverride`, and the editor's analytics transmitter (network). `start()` blocked 7.8 ms.
+- Saved with `save-project-safe`. 0 AiPreviewAgent objects. All seven `_DevTest` objects and `LEAF Plugin Bridge` are disabled. The Preview 1 camera is at (0, −104, −184), pitch −12°. `Scene.scene` is unchanged on disk.
+
+**Open issues.**
+- The Edge Function with `logo` is not deployed (Haval, `P4_DEPLOY.md`). Until then the AI cannot choose the mark; nothing breaks.
+- The logo's size is constrained by the HELLO-to-logo move: most sizes in 60 to 80 m cross 1.5 m there. A different mark design may need a new size; the core tests and the Opening check will catch it at bake time.
+- Opening is now 96 s (was 78 s). The video can scrub.
+- Readability of the mark at 60 to 80 m is logic proven by the dot checks and the screenshot; feel unproven on SPECS.
+
+**Next step.** Haval reviews `p6-logo.png` against `p6-logo-svg.png`, redeploys `choreograph` if the AI should be able to choose the mark, and commits.
+
+**Learned.** A LEAF IK failure can come from the editor camera's leftover pitch, not the scene: DeviceTracking rewrites the camera every frame, so a scenario that needs a start gaze has to pause tracking and set the gaze itself.

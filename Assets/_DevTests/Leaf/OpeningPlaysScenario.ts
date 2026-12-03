@@ -34,7 +34,7 @@ export class OpeningPlaysScenario extends Scenario {
     expect(rate).toBeLessThan(Motion.padPlaybackRate * 1.15)
     // The clock shows real show time: it ran about 4 s while 1 s passed.
     expect(r.timeLabel.text).toBe(r.player.clock)
-    expect(r.timeLabel.text.endsWith(" / 1:18")).toBe(true)
+    expect(r.timeLabel.text.endsWith(" / 1:36")).toBe(true) // 96 s with the logo scene (P6; was 1:18)
     const t1 = r.player.time
     expect(t1 - t0).toBeGreaterThan(3)
     // Loading Opening shows "Safe · closest pass …" for 3 s first; then the label reads "Takeoff · 4×".

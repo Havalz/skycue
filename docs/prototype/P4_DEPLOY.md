@@ -45,6 +45,22 @@ Type the names and values exactly as shown: names in capitals, values in lower c
 5. Click **Deploy** and wait until the function shows as active.
 6. Open the function's **Details** (or Settings) and check that **JWT verification** ("Enforce JWT verification" / "Verify JWT") is **on**. Spec section 8 requires it: only signed-in Snap users may call the function. The function also rejects any token whose role is not `authenticated`, as a second layer.
 
+### Redeploy for the logo shape (P6, 2026-12-03)
+
+The function code changed: the shape vocabulary gains `"logo"` (the SKYCUE mark), in the response schema and in the system instruction. No secret changes: the five secrets in the step 2 table stay exactly as they are.
+
+Until you redeploy, the deployed function never returns `"logo"` (it does not know the word), and the Lens accepts that, so nothing breaks; the AI just cannot choose the mark.
+
+1. Dashboard: project `skycue` → **Edge Functions** → open `choreograph`.
+2. Open its code editor (the **Code** tab, or **Edit**).
+3. Select all the code in the editor and delete it.
+4. Open `supabase/functions/choreograph/index.ts` in the repo, copy **the whole file**, paste it, and click **Deploy**. Wait until it shows as active.
+5. Check that JWT verification is still **on** ("Verify JWT with legacy secret").
+6. Run the step 4 check below again (expect `401`, no key used, Gemini not reached).
+7. Tell Claude it is redeployed. Do not run Compose yourself first. No live test is planned for this change; `tools/edge-tests.ts` checks the new word in the schema and the instruction.
+
+Swapping the mark's design later does **not** need a redeploy: the function only names the shape, and the Lens draws it from `Assets/_Prototype/Logo/skycue-mark.svg` (replace the file, then `npx tsx tools/bake-presets.ts`).
+
 ### Redeploy for the fallback thinking level (2026-12-03, after live test 2)
 
 The code changed again: it now reads `GEMINI_FALLBACK_THINKING_LEVEL`. The new secrets only take effect with the new code, so do both.

@@ -86,6 +86,8 @@ import {
   minSeparation,
 } from "../Assets/_Prototype/Scripts/Core/Safety"
 import {buildFormation, extentOf} from "../Assets/_Prototype/Scripts/Core/Shapes"
+import {CURVE_STEPS, cumulativeLength, parseSvgPath, sampleByArcLength} from "../Assets/_Prototype/Scripts/Core/SvgPath"
+import {LOGO_MARK} from "../Assets/_Prototype/Scripts/Core/LogoMark"
 import {
   PROMPT_MAX_CHARS,
   SHAPE_KINDS,
@@ -100,6 +102,7 @@ import {
 import {Copy, Motion, SHOW_COLOR_NAMES, ShowPalette, cardNumbers, formatNumber} from "../Assets/_Prototype/Scripts/Core/Tokens"
 import {Venue, type Vec3M} from "../Assets/_Prototype/Scripts/Core/Venue"
 import {BAKED_FILE, BAKED_SIZE_LIMIT_BYTES, bakeAll, bakeInputsHash} from "./bake-common"
+import {LOGO_TS_FILE, extractLogoPaths, readLogoMark, renderLogoMarkFile} from "./logo-common"
 import {AI_LIVE2_PROMPT1, AI_LIVE2_PROMPT3, AI_LIVE3_PROMPT2} from "../Assets/_DevTests/Leaf/AiFixtures"
 import {readFileSync} from "node:fs"
 
@@ -260,6 +263,143 @@ section("Shapes: counts, extents, separation")
   console.log(`  "2027" 24 m forced 300: min separation ${minPairDistance(forced.points).toFixed(2)} m (too dense on purpose)`)
 }
 
+// ---------------------------------------------------------------- SVG path and the logo (P6)
+section("SVG path data: commands, relative = absolute, subpaths, rejection, even spacing (P6)")
+{
+  const logs: string[] = []
+  const parse = (d: string) => parseSvgPath(d, (line) => logs.push(line))
+  const near = (a: {x: number; y: number}, x: number, y: number) => Math.abs(a.x - x) < 1e-9 && Math.abs(a.y - y) < 1e-9
+  const last = <T,>(a: readonly T[]): T => a[a.length - 1]
+
+  // Each command, absolute.
+  const m = parse("M3 4")
+  check("M alone draws nothing and is rejected", m === null && last(logs).includes("draws nothing"), last(logs))
+  const l = parse("M0 0 L10 0")!
+  check("M, L: one open polyline (0,0) -> (10,0)", l.length === 1 && !l[0].closed && l[0].pts.length === 2 && near(l[0].pts[1], 10, 0))
+  const hv = parse("M0 0 H10 V5")!
+  check("H, V: horizontal then vertical", hv[0].pts.length === 3 && near(hv[0].pts[1], 10, 0) && near(hv[0].pts[2], 10, 5))
+  const c = parse("M0 0 C0 10 10 10 10 0")!
+  check(`C: flattened into ${CURVE_STEPS} segments, exact ends, midpoint (5, 7.5)`,
+    c[0].pts.length === CURVE_STEPS + 1 && near(c[0].pts[CURVE_STEPS], 10, 0) && near(c[0].pts[CURVE_STEPS / 2], 5, 7.5))
+  const s = parse("M0 0 C0 10 10 10 10 0 S20 -10 20 0")!
+  check("S: first control reflects the previous C (midpoint (15, -7.5))", near(s[0].pts[CURVE_STEPS + CURVE_STEPS / 2], 15, -7.5) && near(last(s[0].pts), 20, 0))
+  const s0 = parse("M0 0 S10 10 10 0")!
+  check("S with no previous C: first control is the current point (midpoint (5, 3.75))", near(s0[0].pts[CURVE_STEPS / 2], 5, 3.75), JSON.stringify(s0[0].pts[CURVE_STEPS / 2]))
+  const q = parse("M0 0 Q5 10 10 0")!
+  check("Q: midpoint (5, 5)", q[0].pts.length === CURVE_STEPS + 1 && near(q[0].pts[CURVE_STEPS / 2], 5, 5))
+  const t = parse("M0 0 Q5 10 10 0 T20 0")!
+  check("T: control reflects the previous Q (midpoint (15, -5))", near(t[0].pts[CURVE_STEPS + CURVE_STEPS / 2], 15, -5))
+  const z = parse("M0 0 L10 0 L10 10 Z")!
+  check("Z: closes the subpath (3 points, closed)", z.length === 1 && z[0].closed && z[0].pts.length === 3)
+  const zl = parse("M0 0 L10 0 L10 10 Z L0 10")!
+  check("a drawing command after Z starts a new subpath at the subpath start",
+    zl.length === 2 && zl[0].closed && near(zl[1].pts[0], 0, 0) && near(zl[1].pts[1], 0, 10))
+  const implicit = parse("M0 0 10 0 10 10")!
+  check("extra pairs after M are lines", implicit.length === 1 && implicit[0].pts.length === 3 && near(implicit[0].pts[2], 10, 10))
+  const nums = parse("M0,0L1e1-0.5.5.5")!
+  check("compact numbers: exponents, signs and '.5.5'", nums[0].pts.length === 3 && near(nums[0].pts[1], 10, -0.5) && near(nums[0].pts[2], 0.5, 0.5))
+
+  // Relative = absolute, every command.
+  const abs = parse("M10 10 L20 10 H30 V20 C30 30 40 30 40 20 S50 10 50 20 Q55 30 60 20 T70 20 Z M80 0 L90 0")!
+  const rel = parse("m10 10 l10 0 h10 v10 c0 10 10 10 10 0 s10 -10 10 0 q5 10 10 0 t10 0 z m70 -10 l10 0")!
+  let same = abs.length === rel.length
+  for (let i = 0; same && i < abs.length; i++) {
+    same = abs[i].closed === rel[i].closed && abs[i].pts.length === rel[i].pts.length &&
+      abs[i].pts.every((p, k) => Math.abs(p.x - rel[i].pts[k].x) < 1e-9 && Math.abs(p.y - rel[i].pts[k].y) < 1e-9)
+  }
+  check("relative commands (m l h v c s q t z) give exactly the absolute geometry", same)
+  check("relative m after z is measured from the closed subpath's start", rel.length === 2 && near(rel[1].pts[0], 80, 0))
+
+  // Multiple subpaths.
+  const multi = parse("M0 0 H10 M0 5 H10 M0 10 H10")!
+  check("three subpaths stay three open polylines", multi.length === 3 && multi.every((p) => !p.closed && p.pts.length === 2))
+  const mdots = sampleByArcLength(multi, 2, 1.5)
+  check("sampling covers every subpath (6 points on each 10 m line at 2 m)", mdots.length === 18 &&
+    [0, 5, 10].every((y) => mdots.filter((p) => Math.abs(p.y - y) < 1e-9).length === 6))
+
+  // Rejection: one clear log line, no geometry.
+  const before = logs.length
+  const arc = parse("M0 0 A5 5 0 0 1 10 0")
+  check("A (arc) is rejected with a clear log line", arc === null && logs.length === before + 1 &&
+    logs[before].includes('unsupported command "A"') && logs[before].includes("M L H V C S Q T Z"), logs[before])
+  check("any other letter is rejected too (x)", parse("M0 0 x 4") === null && last(logs).includes('"x"'))
+  check("a missing number is rejected", parse("M0 0 L10") === null && last(logs).includes('"L" needs 2 numbers'), last(logs))
+  check("data that does not start with M is rejected", parse("L10 10") === null && last(logs).includes("must start with M"), last(logs))
+  check("garbage is rejected", parse("M0 0 L10 # 4") === null && last(logs).includes('unexpected "#"'), last(logs))
+  console.log(`  rejection line: ${logs[before]}`)
+
+  // Even spacing by arc length, the rule every outline shape uses.
+  const line = sampleByArcLength(parse("M0 0 H100")!, 2, 1.5)
+  const gaps = line.slice(1).map((p, i) => p.x - line[i].x)
+  check("open line, 100 m at 2 m: 51 points, every gap 2 m", line.length === 51 && gaps.every((g) => Math.abs(g - 2) < 1e-9))
+  const r = 20
+  const k4 = (4 / 3) * Math.tan(Math.PI / 8) * r
+  const circleD = `M${r} 0 C${r} ${k4} ${k4} ${r} 0 ${r} C${-k4} ${r} ${-r} ${k4} ${-r} 0 C${-r} ${-k4} ${-k4} ${-r} 0 ${-r} C${k4} ${-r} ${r} ${-k4} ${r} 0 Z`
+  const circ = parse(circleD)!
+  const L = cumulativeLength(circ[0])[circ[0].pts.length]
+  const dots = sampleByArcLength(circ, 3, 1.5)
+  const chords = dots.map((p, i) => Math.hypot(dots[(i + 1) % dots.length].x - p.x, dots[(i + 1) % dots.length].y - p.y))
+  check("closed curve: floor(L / spacing) points, the start not repeated", dots.length === Math.floor(L / 3), `${dots.length} vs ${Math.floor(L / 3)}`)
+  check("closed curve: chords between neighbours equal within 1 %", Math.max(...chords) / Math.min(...chords) < 1.01,
+    `${Math.min(...chords).toFixed(3)}..${Math.max(...chords).toFixed(3)}`)
+  check("closed curve: every chord at least the minimum separation", Math.min(...chords) >= 1.5)
+  const crossing = sampleByArcLength(parse("M-10 0 H10 M0 -10 V10")!, 2, 1.5)
+  check("a point closer than the minimum separation to another subpath's point is merged", crossing.length === 21 && minPairDistance(crossing) >= 1.5 - EPS,
+    `${crossing.length} points, min ${minPairDistance(crossing).toFixed(2)} m`)
+}
+
+section("The SKYCUE mark: swappable SVG, generated LogoMark.ts, readable as drones (P6)")
+{
+  const fresh = readLogoMark()
+  check("LogoMark.ts matches the SVG (run npx tsx tools/bake-presets.ts after a swap)",
+    JSON.stringify(fresh) === JSON.stringify(LOGO_MARK), `svg ${fresh.svgSha256.slice(0, 12)} vs baked ${LOGO_MARK.svgSha256.slice(0, 12)}`)
+  check("LogoMark.ts is exactly the rendered file", readFileSync(LOGO_TS_FILE, "utf8") === renderLogoMarkFile(fresh))
+  const throws = (svg: string, part: string): boolean => {
+    try {
+      extractLogoPaths(svg)
+      return false
+    } catch (e) {
+      return String(e).includes(part)
+    }
+  }
+  check("an arc in the SVG stops the bake", throws('<svg><path d="M0 0 A5 5 0 0 1 10 0"/></svg>', 'unsupported command "A"'))
+  check("a <circle> in the SVG stops the bake", throws('<svg><circle cx="5" cy="5" r="4"/></svg>', "unsupported element <circle>"))
+  check("a transform stops the bake", throws('<svg><path transform="scale(2)" d="M0 0 L1 1"/></svg>', "transform"))
+  check("an SVG with no path stops the bake", throws("<svg></svg>", "no <path>"))
+  check("comments and the XML declaration are ignored", extractLogoPaths('<?xml version="1.0"?><!-- <circle/> --><svg><path d="M0 0 L1 1"/></svg>').length === 1)
+
+  const v = validateShowSpec({version: SHOW_SPEC_VERSION, title: "Mark", droneCount: 300,
+    scenes: [{shape: "logo", color: "gold", sizeM: 70, holdS: 6, transitionS: 8}]})
+  check("\"logo\" is in the vocabulary and validates unchanged", SHAPE_KINDS.includes("logo") && v.changes.length === 0, v.changes.join("; "))
+  check("\"SKYCUE\" maps to logo", validateShowSpec({scenes: [{shape: "SKYCUE"}]}).spec.scenes[0].shape === "logo")
+
+  // Readable as drone dots at 60 to 80 m with the default 300 drones: the spacing stays at the
+  // default 2 m, every stroke keeps its dots (only shared joints merge), nothing closer than 1.5 m.
+  for (const sizeM of [60, 70, 80]) {
+    const f = buildFormation({shape: "logo", sizeM, spacingM: 2, minSeparationM: 1.5, maxPoints: 300, seed: 1})
+    const e = extentOf(f.points)
+    const w = e.maxX - e.minX
+    const h = e.maxY - e.minY
+    check(`logo ${sizeM} m: default spacing kept (2 m), not widened`, f.spacingM === 2 && !f.sparse, `${f.spacingM}`)
+    check(`logo ${sizeM} m: ${f.points.length} drones, fewer than 300`, f.points.length > 60 && f.points.length < 300)
+    check(`logo ${sizeM} m: min separation >= 1.5 m`, minPairDistance(f.points) >= 1.5 - EPS)
+    check(`logo ${sizeM} m: width is sizeM, flat in the image plane, upright (dome above the spark)`,
+      Math.abs(w - sizeM) < 0.05 && e.minZ === 0 && e.maxZ === 0 && h < w)
+    console.log(`  logo ${sizeM} m: ${f.points.length} drones at ${f.spacingM} m, ${w.toFixed(1)} x ${h.toFixed(1)} m, ` +
+      `min separation ${minPairDistance(f.points).toFixed(2)} m`)
+  }
+  const at70 = buildFormation({shape: "logo", sizeM: 70, spacingM: 2, minSeparationM: 1.5, maxPoints: 300, seed: 1})
+  const top = at70.points.reduce((a, p) => (p.y > a.y ? p : a))
+  const bottom = at70.points.reduce((a, p) => (p.y < a.y ? p : a))
+  // The horizon (SVG y 128) in show meters: the mark spans SVG y 48..150 and x 8..192 (184 units = 70 m).
+  const horizonY = -((128 - (48 + 150) / 2) * 70) / 184
+  const horizonDots = at70.points.filter((p) => Math.abs(p.y - horizonY) < 1e-6).length
+  check("logo: dome top and spark tip on the center line (within one 2 m spacing)", Math.abs(top.x) < 2 && Math.abs(bottom.x) < 2,
+    `top x ${top.x.toFixed(2)}, tip x ${bottom.x.toFixed(2)}`)
+  check("logo: the spark breaks through the horizon by more than 5 m", bottom.y < horizonY - 5, `tip ${bottom.y.toFixed(1)} m, horizon ${horizonY.toFixed(1)} m`)
+  check("logo: the horizon is a clear drone line (at least 20 dots)", horizonDots >= 20, `${horizonDots}`)
+}
+
 // ---------------------------------------------------------------- assignment
 section("Assignment: optimal against brute force")
 {
@@ -383,7 +523,7 @@ section("Compiler: determinism, counts, bounds")
     )
   }
   const opening = compileShow(OPENING)
-  check("Opening is 78 s (about 70 in the spec)", opening.duration === 78, `${opening.duration}`)
+  check("Opening is 96 s with the logo scene (P6; was 78 s)", opening.duration === 96, `${opening.duration}`)
   check("Celebration is 84 s (about 60 in the spec)", compileShow(CELEBRATION).duration === 84, `${compileShow(CELEBRATION).duration}`)
 }
 
@@ -461,8 +601,11 @@ section("Evaluate: pure function of time")
   const landing = show.segments[show.segments.length - 1]
   const sunHold = show.segments.find((s) => s.kind === "hold" && s.sceneIndex === 0)!
   check("label during takeoff is Takeoff · 4×", sceneLabelAt(show, 1) === "Takeoff · 4×", sceneLabelAt(show, 1))
-  check("label during the Sun hold", sceneLabelAt(show, sunHold.t0 + 1) === "Scene 1 of 3 · Sun", sceneLabelAt(show, sunHold.t0 + 1))
-  check("label during HELLO hold", sceneLabelAt(show, helloHold.t0 + 1) === "Scene 3 of 3 · HELLO", sceneLabelAt(show, helloHold.t0 + 1))
+  check("label during the Sun hold", sceneLabelAt(show, sunHold.t0 + 1) === "Scene 1 of 4 · Sun", sceneLabelAt(show, sunHold.t0 + 1))
+  check("label during HELLO hold", sceneLabelAt(show, helloHold.t0 + 1) === "Scene 3 of 4 · HELLO", sceneLabelAt(show, helloHold.t0 + 1))
+  const logoHold = show.segments.find((s) => s.kind === "hold" && s.sceneIndex === 3)!
+  check("label during the logo hold, the last scene before landing (P6)", sceneLabelAt(show, logoHold.t0 + 1) === "Scene 4 of 4 · Logo" &&
+    show.segments[show.segments.length - 2] === logoHold, sceneLabelAt(show, logoHold.t0 + 1))
   check("label during landing is Landing · 4×", sceneLabelAt(show, landing.t0 + 1) === "Landing · 4×", sceneLabelAt(show, landing.t0 + 1))
   check("clock format", formatClock(0) === "0:00" && formatClock(44) === "0:44" && formatClock(61.9) === "1:01")
   check("elapsed / total", formatClockPair(31.4, 72) === "0:31 / 1:12", formatClockPair(31.4, 72))
@@ -502,7 +645,7 @@ section("Playback rate: takeoff and landing at 4x, show time real (decision afte
   const expectedReal = scenesS + padS / 4
   check("whole show at 60 fps takes scenes + (takeoff + landing) / 4 of playback", Math.abs(frames / 60 - expectedReal) <= 1 / 60 + 1e-9,
     `${(frames / 60).toFixed(3)} s vs ${expectedReal.toFixed(3)} s`)
-  check("show time, duration and evaluate are unchanged by the rate", show.duration === 78 &&
+  check("show time, duration and evaluate are unchanged by the rate", show.duration === 96 &&
     eq(evaluate(show, takeoff.t1 / 2).positions, evaluate(compileShow(OPENING), takeoff.t1 / 2).positions))
   console.log(`  Opening: takeoff ${(takeoff.t1 - takeoff.t0).toFixed(0)} s and landing ${(landing.t1 - landing.t0).toFixed(0)} s of show time play in ` +
     `${(padS / 4).toFixed(2)} s; whole show ${show.duration} s plays in ${expectedReal.toFixed(2)} s (60 fps steps: ${(frames / 60).toFixed(2)} s)`)
@@ -982,14 +1125,17 @@ section("A single fix keeps fixing what it causes (Fix all loop, decision after 
   // Before this rule, seed 99 left 1 show and the wider generator (seed 777: 20 to 500 drones,
   // some forced counts) left 2 shows with issues: in each, a single group's fix created a new
   // issue (a larger formation made a move too fast, or a respaced move crowded takeoff).
-  const randomShows = (seed: number, wide: boolean) => {
+  // These seeds reproduce documented cases, so they draw from the shape list they were found
+  // with (before "logo", P6); a third run below draws from every shape, "logo" included.
+  const PRE_P6_SHAPES = SHAPE_KINDS.filter((k) => k !== "logo")
+  const randomShows = (seed: number, wide: boolean, shapes: readonly ShapeKind[] = PRE_P6_SHAPES) => {
     const rand = rng(seed)
     const pick = <T,>(a: readonly T[]): T => a[Math.floor(rand() * a.length)]
     const out: CompiledShow[] = []
     for (let k = 0; k < 80; k++) {
       const droneCount = wide ? 20 + Math.floor(rand() * 481) : 300
       const scenes = Array.from({length: 2 + Math.floor(rand() * 5)}, () => {
-        const shape = pick(SHAPE_KINDS)
+        const shape = pick(shapes)
         const sc: Record<string, unknown> = {shape, color: pick(SHOW_COLOR_NAMES), sizeM: 20 + rand() * 60, holdS: 2 + rand() * 8, transitionS: 2 + rand() * 10}
         if (shape === "text") sc.text = Array.from({length: 1 + Math.floor(rand() * 8)}, () => pick(TEXT_CHARSET.split(""))).join("").trim() || "A"
         if (wide && rand() < 0.2) sc.drones = 20 + Math.floor(rand() * droneCount)
@@ -1012,7 +1158,12 @@ section("A single fix keeps fixing what it causes (Fix all loop, decision after 
     })
     return [lit, litBefore]
   }
-  for (const [name, seed, wide] of [["seed 99", 99, false], ["wider generator (seed 777)", 777, true]] as const) {
+  const runs: Array<[string, number, boolean, readonly ShapeKind[]]> = [
+    ["seed 99", 99, false, PRE_P6_SHAPES],
+    ["wider generator (seed 777)", 777, true, PRE_P6_SHAPES],
+    ["every shape with logo (seed 606)", 606, false, SHAPE_KINDS],
+  ]
+  for (const [name, seed, wide, shapes] of runs) {
     let withIssues = 0
     let left = 0
     let disagree = 0
@@ -1021,7 +1172,9 @@ section("A single fix keeps fixing what it causes (Fix all loop, decision after 
     let loopCards = 0
     let loopCardsOk = 0
     const stuck: string[] = []
-    for (const show of randomShows(seed, wide)) {
+    let logoShows = 0
+    for (const show of randomShows(seed, wide, shapes)) {
+      if (show.scenes.some((sc) => sc.label === "Logo")) logoShows++
       const report = checkShow(show)
       if (report.issues.length === 0) continue
       withIssues++
@@ -1047,7 +1200,11 @@ section("A single fix keeps fixing what it causes (Fix all loop, decision after 
     }
     check(`${name}: every fix button ends safe (zero issues left)`, left === 0, stuck.join("; "))
     check(`${name}: a full check of every fixed show agrees`, disagree === 0, `${disagree}`)
-    check(`${name}: at least one single fix needed the loop`, looped > 0, `${looped} of ${single}`)
+    if (shapes === PRE_P6_SHAPES) {
+      check(`${name}: at least one single fix needed the loop`, looped > 0, `${looped} of ${single}`)
+    } else {
+      check(`${name}: logo scenes are in the sample`, logoShows >= 10, `${logoShows} shows with a logo`)
+    }
     check(`${name}: a looped single fix logs the follow-ups and its card states the total cost`, loopCards === loopCardsOk, `${loopCardsOk}/${loopCards}`)
     console.log(`  ${name}: ${withIssues} with issues, ${left} left after one press; ${single} single-fix buttons, ${looped} of them fixed what they caused`)
   }
@@ -1258,7 +1415,7 @@ section("Copy (spec section 3, P3 review)")
     const op = hydrateEntry(BAKED_PRESETS.entries[0])
     const st = Copy.safe(op.report.closestPassM, op.report.limits.minSeparationM)
     console.log(`  Opening status row: "${st}" (closest pass ${op.report.closestPassM.toFixed(4)} m; one decimal used to read "1.5 m")`)
-    check("Opening status row no longer reads the limit", st === "Safe · closest pass 1.52 m", st)
+    check("Opening status row no longer reads the limit (1.51 m with the logo, P6; 1.52 m before)", st === "Safe · closest pass 1.51 m", st)
   }
   check("AI copy", Copy.aiSuccess(6.2) === "Composed by AI · 6.2 s" && Copy.aiSuccess(6.04) === "Composed by AI · 6 s" &&
     Copy.aiFallback === "AI unavailable · playing Opening", Copy.aiSuccess(6.04))

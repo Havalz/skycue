@@ -15,9 +15,16 @@
 // spacing grows until it fits. A scene that forces a drone count is sampled
 // with exactly that many points and no merging: density is then the safety
 // checker's job (P3).
+//
+// P6: the outline sampler lives in SvgPath.ts (sampleByArcLength), so every
+// outline shape and the SVG "logo" share one spacing rule. The logo is the
+// SKYCUE mark from Assets/_Prototype/Logo/skycue-mark.svg, baked into
+// LogoMark.ts by tools/bake-presets.ts.
 
+import {LOGO_MARK} from "./LogoMark"
 import {GLYPH_HEIGHT, type Stroke, layoutText, sampleStrokes} from "./StrokeFont"
 import type {ShapeKind} from "./ShowSpec"
+import {PointHash, type Polyline, cumulativeLength, parseSvgPath, pointAtLength, sampleByArcLength} from "./SvgPath"
 import type {Vec3M} from "./Venue"
 
 export interface ShapeRequest {
@@ -57,10 +64,7 @@ export interface Extent {
 }
 
 /** A polyline in meters. Closed loops join the last point back to the first. */
-interface Path {
-  pts: Vec3M[]
-  closed: boolean
-}
+type Path = Polyline
 
 /** Geometry for one shape at one size: outline paths, or a sphere. */
 interface Geometry {
@@ -199,6 +203,8 @@ function buildGeometry(shape: ShapeKind, sizeM: number, text: string | undefined
       return {paths: waveRibbon(sizeM)}
     case "text":
       return textGeometry(text ?? "", sizeM)
+    case "logo":
+      return {paths: fitPaths(logoPaths(), sizeM)}
     default:
       throw new Error(`[Shapes] unknown shape ${shape as string}`)
   }
@@ -299,11 +305,41 @@ function textGeometry(text: string, sizeM: number): Geometry {
 
 /** Scales a 2D path uniformly so its bounding box's largest side is sizeM, centered. */
 function fitPath(path: Path, sizeM: number): Path {
-  const e = extentOf(path.pts)
+  return fitPaths([path], sizeM)[0]
+}
+
+/** fitPath for several paths together: one scale and one center for all of them. */
+function fitPaths(paths: readonly Path[], sizeM: number): Path[] {
+  const e = extentOf(paths.reduce<Vec3M[]>((all, p) => all.concat(p.pts), []))
   const k = sizeM / Math.max(e.maxX - e.minX, e.maxY - e.minY)
   const cx = (e.minX + e.maxX) / 2
   const cy = (e.minY + e.maxY) / 2
-  return {pts: path.pts.map((p) => ({x: (p.x - cx) * k, y: (p.y - cy) * k, z: 0})), closed: path.closed}
+  return paths.map((path) => ({pts: path.pts.map((p) => ({x: (p.x - cx) * k, y: (p.y - cy) * k, z: 0})), closed: path.closed}))
+}
+
+let logoCache: Path[] | null = null
+
+/**
+ * The SKYCUE mark's subpaths in SVG units, y flipped to point up (SVG y points
+ * down). Parsed once. The bake validates the mark, so a parse failure here
+ * means LogoMark.ts was edited by hand.
+ */
+function logoPaths(): Path[] {
+  if (logoCache) {
+    return logoCache
+  }
+  const out: Path[] = []
+  for (const d of LOGO_MARK.paths) {
+    const parsed = parseSvgPath(d)
+    if (!parsed) {
+      throw new Error(`[Shapes] the SKYCUE mark (${LOGO_MARK.source}) does not parse; re-run tools/bake-presets.ts`)
+    }
+    for (const p of parsed) {
+      out.push({pts: p.pts.map((q) => ({x: q.x, y: -q.y, z: 0})), closed: p.closed})
+    }
+  }
+  logoCache = out
+  return out
 }
 
 /** Fibonacci sphere of n points, rotated about the vertical axis by a seeded angle. */
@@ -330,22 +366,7 @@ function sampleDefault(g: Geometry, spacing: number, minSep: number): Vec3M[] {
     const dots = sampleStrokes(t.strokes, spacing / t.unitM, Math.min(1, minSep / spacing))
     return dots.map((d) => ({x: (d.x + t.offsetX) * t.unitM, y: (d.y + t.offsetY) * t.unitM, z: 0}))
   }
-  const out: Vec3M[] = []
-  const hash = new PointHash(minSep)
-  for (const path of g.paths) {
-    const cum = cumulative(path)
-    const L = cum[cum.length - 1]
-    const steps = Math.max(1, Math.floor(L / spacing + 1e-9))
-    const count = path.closed ? steps : steps + 1
-    for (let k = 0; k < count; k++) {
-      const p = pointAt(path, cum, (k * L) / steps)
-      if (!hash.hasNeighbor(p, minSep)) {
-        hash.add(p)
-        out.push(p)
-      }
-    }
-  }
-  return out
+  return sampleByArcLength(g.paths, spacing, minSep)
 }
 
 /** Forced count: exactly n points spread by arc length, no merging. */
@@ -354,7 +375,7 @@ function sampleForced(g: Geometry, n: number, seed: number): Vec3M[] {
     return fibonacciSphere(g.sphereR, n, seed)
   }
   const lengths = g.paths.map((p) => {
-    const c = cumulative(p)
+    const c = cumulativeLength(p)
     return c[c.length - 1]
   })
   const total = lengths.reduce((a, b) => a + b, 0)
@@ -372,47 +393,14 @@ function sampleForced(g: Geometry, n: number, seed: number): Vec3M[] {
     if (m === 0) {
       return
     }
-    const cum = cumulative(path)
+    const cum = cumulativeLength(path)
     const L = cum[cum.length - 1]
     for (let k = 0; k < m; k++) {
       // Half-step offsets: no point sits on a shared stroke joint twice.
-      out.push(pointAt(path, cum, ((k + 0.5) * L) / m))
+      out.push(pointAtLength(path, cum, ((k + 0.5) * L) / m))
     }
   })
   return out
-}
-
-function cumulative(path: Path): number[] {
-  const pts = path.pts
-  const cum = [0]
-  const n = path.closed ? pts.length + 1 : pts.length
-  for (let i = 1; i < n; i++) {
-    const a = pts[i - 1]
-    const b = pts[i % pts.length]
-    cum.push(cum[i - 1] + Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z))
-  }
-  return cum
-}
-
-function pointAt(path: Path, cum: number[], d: number): Vec3M {
-  const pts = path.pts
-  const L = cum[cum.length - 1]
-  const dist = Math.min(Math.max(d, 0), L)
-  let lo = 0
-  let hi = cum.length - 1
-  while (hi - lo > 1) {
-    const mid = (lo + hi) >> 1
-    if (cum[mid] <= dist) {
-      lo = mid
-    } else {
-      hi = mid
-    }
-  }
-  const a = pts[lo % pts.length]
-  const b = pts[hi % pts.length]
-  const seg = cum[hi] - cum[lo]
-  const t = seg > 0 ? (dist - cum[lo]) / seg : 0
-  return {x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t}
 }
 
 function mergeClose(points: Vec3M[], minSep: number): Vec3M[] {
@@ -425,52 +413,6 @@ function mergeClose(points: Vec3M[], minSep: number): Vec3M[] {
     }
   }
   return out
-}
-
-/** Uniform grid hash with cell size = radius: neighbors live in the 27 surrounding cells. */
-export class PointHash {
-  private readonly cells = new Map<string, Vec3M[]>()
-  constructor(private readonly cell: number) {}
-
-  add(p: Vec3M): void {
-    const key = this.key(Math.floor(p.x / this.cell), Math.floor(p.y / this.cell), Math.floor(p.z / this.cell))
-    const list = this.cells.get(key)
-    if (list) {
-      list.push(p)
-    } else {
-      this.cells.set(key, [p])
-    }
-  }
-
-  hasNeighbor(p: Vec3M, radius: number): boolean {
-    const r2 = radius * radius
-    const cx = Math.floor(p.x / this.cell)
-    const cy = Math.floor(p.y / this.cell)
-    const cz = Math.floor(p.z / this.cell)
-    for (let dx = -1; dx <= 1; dx++) {
-      for (let dy = -1; dy <= 1; dy++) {
-        for (let dz = -1; dz <= 1; dz++) {
-          const list = this.cells.get(this.key(cx + dx, cy + dy, cz + dz))
-          if (!list) {
-            continue
-          }
-          for (const q of list) {
-            const ex = q.x - p.x
-            const ey = q.y - p.y
-            const ez = q.z - p.z
-            if (ex * ex + ey * ey + ez * ez < r2) {
-              return true
-            }
-          }
-        }
-      }
-    }
-    return false
-  }
-
-  private key(x: number, y: number, z: number): string {
-    return x + "," + y + "," + z
-  }
 }
 
 function emptyExtent(): Extent {
