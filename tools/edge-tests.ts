@@ -78,7 +78,7 @@ section("Vocabulary and limits match the Lens Core")
   check("limits", JSON.stringify(LIMITS) === JSON.stringify(Core.ShowSpecLimits))
   check("default model is not a 2.5 model", !DEFAULT_MODEL.includes("2.5"), DEFAULT_MODEL)
   check("fallback model is not a 2.5 model and differs from the default", !FALLBACK_MODEL.includes("2.5") && FALLBACK_MODEL !== DEFAULT_MODEL, FALLBACK_MODEL)
-  console.log(`  model ${DEFAULT_MODEL}, thinking ${DEFAULT_THINKING_LEVEL}; fallback ${FALLBACK_MODEL}, no thinking config`)
+  console.log(`  model ${DEFAULT_MODEL}, thinking ${DEFAULT_THINKING_LEVEL}; fallback ${FALLBACK_MODEL}, thinking from GEMINI_FALLBACK_THINKING_LEVEL (unset: none)`)
 }
 
 section("Request to Gemini")
@@ -321,6 +321,38 @@ async function handlerTests(): Promise<void> {
   {
     const r = await run({env: {GEMINI_API_KEY: KEY, GEMINI_FALLBACK_MODEL: "gemini-y-lite"}, reply: [async () => httpReply(503), async () => httpReply(503), async () => okReply()]})
     check("GEMINI_FALLBACK_MODEL overrides the fallback", models(r.calls)[2] === "gemini-y-lite" && r.json.model === "gemini-y-lite", `${models(r.calls)}`)
+  }
+  {
+    // GEMINI_FALLBACK_THINKING_LEVEL: fallback only; unset or "off" sends no thinking config.
+    const fb = [async () => httpReply(503), async () => httpReply(503), async () => okReply()]
+    const set = await run({env: {GEMINI_API_KEY: KEY, GEMINI_FALLBACK_THINKING_LEVEL: "low"}, reply: [...fb]})
+    check("GEMINI_FALLBACK_THINKING_LEVEL=low: the fallback sends low",
+      set.res.status === 200 && thinking(set.calls[2]) === "low", `${set.calls.map(thinking)}`)
+    check("GEMINI_FALLBACK_THINKING_LEVEL does not change the primary",
+      thinking(set.calls[0]) === DEFAULT_THINKING_LEVEL && thinking(set.calls[1]) === DEFAULT_THINKING_LEVEL, `${set.calls.map(thinking)}`)
+    const off = await run({env: {GEMINI_API_KEY: KEY, GEMINI_FALLBACK_THINKING_LEVEL: "off"}, reply: [...fb]})
+    check("GEMINI_FALLBACK_THINKING_LEVEL=off: no thinking config on the fallback", thinking(off.calls[2]) === "none", `${off.calls.map(thinking)}`)
+    const empty = await run({env: {GEMINI_API_KEY: KEY, GEMINI_FALLBACK_THINKING_LEVEL: ""}, reply: [...fb]})
+    check("GEMINI_FALLBACK_THINKING_LEVEL empty: same as unset", thinking(empty.calls[2]) === "none", `${empty.calls.map(thinking)}`)
+    const primaryOnly = await run({env: {GEMINI_API_KEY: KEY, GEMINI_THINKING_LEVEL: "medium"}, reply: [...fb]})
+    check("GEMINI_THINKING_LEVEL never reaches the fallback", thinking(primaryOnly.calls[1]) === "medium" && thinking(primaryOnly.calls[2]) === "none",
+      `${primaryOnly.calls.map(thinking)}`)
+    const okFirst = await run({env: {GEMINI_API_KEY: KEY, GEMINI_FALLBACK_THINKING_LEVEL: "low"}})
+    check("GEMINI_FALLBACK_THINKING_LEVEL unused when the primary answers", okFirst.calls.length === 1 && thinking(okFirst.calls[0]) === DEFAULT_THINKING_LEVEL)
+    const leak = await run({env: {GEMINI_API_KEY: KEY, GEMINI_FALLBACK_THINKING_LEVEL: KEY}, reply: [...fb]})
+    check("GEMINI_FALLBACK_THINKING_LEVEL is never logged", leak.logs.length === 1 && !leak.logs[0].includes(KEY), leak.logs[0])
+    // The exact secrets in docs/prototype/P4_DEPLOY.md.
+    const prod = {
+      GEMINI_API_KEY: KEY, GEMINI_MODEL: "gemini-3.5-flash-lite", GEMINI_THINKING_LEVEL: "minimal",
+      GEMINI_FALLBACK_MODEL: "gemini-3.8-flash", GEMINI_FALLBACK_THINKING_LEVEL: "low",
+    }
+    const p = await run({env: prod, reply: [...fb]})
+    check("deploy secrets: 3.5 Flash-Lite minimal twice, then 3.8 Flash low",
+      JSON.stringify(models(p.calls)) === '["gemini-3.5-flash-lite","gemini-3.5-flash-lite","gemini-3.8-flash"]' &&
+      JSON.stringify(p.calls.map(thinking)) === '["minimal","minimal","low"]' && p.json.model === "gemini-3.8-flash" && p.log.model === "gemini-3.8-flash",
+      `${models(p.calls)} ${p.calls.map(thinking)}`)
+    const p1 = await run({env: prod})
+    check("deploy secrets: primary answers in one call with minimal", p1.calls.length === 1 && thinking(p1.calls[0]) === "minimal" && p1.json.model === "gemini-3.5-flash-lite")
   }
   {
     const r = await run({env: {GEMINI_API_KEY: KEY, GEMINI_FALLBACK_MODEL: "off"}, reply: async () => httpReply(503)})

@@ -13,27 +13,42 @@
 //   prompt  "1", "2" or "3": the sample prompt to send (spec section 8)
 //   mode    "live" (expects an AI show) or "fail" (DEV flag on: a missing
 //           function name, expects Opening and the fallback card)
+//   fix     "1" (default): when the AI show has issues, play into the first
+//           one and pinch its card button (Fix all · N or the single fix)
+//           with a LEAF interactor, then report the card it ends on (Fixed
+//           or Partly fixed). "0" leaves the issue card open, as before.
 //
 // The scenario leaves the result on screen for a screenshot: a safe AI show
 // paused in the middle of its last hold; an AI show with an issue paused at
-// that issue with its card open; the fallback card held for 60 s (the real
-// message, only kept on screen longer). Each run is one real network call.
+// that issue with its card open (fix "0") or on its Fixed / Partly fixed card
+// (fix "1"); the fallback card held for 60 s (the real message, only kept on
+// screen longer). Each run is one real network call.
+//
+// Screenshots without a second call or a Lens reset: after a live run the
+// scenario leaves two delayed steps on the ShowPlayer (which outlives the
+// scenario): at +1 s it hides LEAF's result overlay, and at +SHOT_DELAY_S it
+// scrubs to the middle of the last hold and pauses, which closes a Fixed card,
+// for a clean shot of the AI show in the air.
 
 import {Scenario} from "Leaf.lspkg/Scenarios/scenario/Scenario"
 import {ScenarioConfig} from "Leaf.lspkg/Scenarios/scenario/ScenarioConfig"
 import {expect} from "Leaf.lspkg/Utils/common/Expect"
+import {Logger} from "Leaf.lspkg/Utils/common/Logger"
 import {sleep} from "Leaf.lspkg/Utils/common/Utils"
 import {Copy} from "../../_Prototype/Scripts/Core/Tokens"
 import {SAMPLE_PROMPTS} from "../../_Prototype/Scripts/Lens/ComposeFlow"
 import {CONTROL, ConsoleInteractor, ready} from "./ConsoleRig"
 
 const TAG = "[LEAF ai-live]"
+/** Seconds after the scenario ends before the clean in-air frame (time for a Fixed-card screenshot first). */
+const SHOT_DELAY_S = 25
 
 @component
 export class AiLiveScenario extends Scenario {
   async run(config?: ScenarioConfig): Promise<void> {
     const promptNo = parseInt(config?.get("prompt") ?? "1", 10)
     const mode = config?.get("mode") ?? "live"
+    const fixFlag = (config?.get("fix") ?? "1") === "1"
     expect(promptNo >= 1 && promptNo <= SAMPLE_PROMPTS.length).toBe(true)
 
     const r = await ready()
@@ -113,6 +128,7 @@ export class AiLiveScenario extends Scenario {
       expect(playingAfterCheck).toBe(true)
 
       // Leave a frame worth a screenshot.
+      let fixOk = true
       if (report.issues.length > 0) {
         const first = report.issues[0]
         r.player.seek(Math.max(0, first.time - 0.6))
@@ -120,7 +136,35 @@ export class AiLiveScenario extends Scenario {
         for (let waited = 0; waited < 5000 && !r.player.activeIssue; waited += 50) {
           await sleep(50)
         }
-        print(`${TAG} paused at the issue: ${r.player.activeIssue ? "card open" : "NOT RAISED"} at ${r.player.time.toFixed(2)} s`)
+        const raised = r.player.activeIssue !== null
+        const openCard = r.safety.cardText.join(" / ")
+        const button = r.safety.fixLabel
+        print(
+          `${TAG} paused at the issue: ${raised ? "card open" : "NOT RAISED"} at ${r.player.time.toFixed(2)} s, ` +
+            `card "${openCard}", button "${button}"`,
+        )
+        if (fixFlag && raised) {
+          const before = r.player.compiled!
+          await hand.press(CONTROL.fix)
+          // A fix still being prepared applies once ready (spec section 5).
+          for (let waited = 0; waited < 120000 && r.player.lastFix === null; waited += 50) {
+            await sleep(50)
+          }
+          const fix = r.player.lastFix
+          await sleep(700) // the 600 ms ripple
+          r.player.pause()
+          const after = r.player.safety
+          const left = after ? after.issues.length : -1
+          const cardKind = r.safety.isFixedCard ? "Fixed" : r.safety.isPartlyFixedCard ? "Partly fixed" : "no fix card"
+          print(
+            `${TAG} fix: pressed "${button}" | ${fix ? fix.change : "NOT APPLIED"} | ${left} issues left` +
+              `${after ? `, closest pass ${after.closestPassM.toFixed(2)} m` : ""}, show ${before.duration.toFixed(1)} -> ` +
+              `${r.player.duration.toFixed(1)} s | card ${cardKind}: "${r.safety.cardText.join(" / ")}", ` +
+              `button "${r.safety.fixLabel}", ticks ${r.ui.issueTickTimes.length}`,
+          )
+          fixOk = fix !== null && left === 0 && r.safety.isFixedCard
+        }
+        fixOk = fixOk && raised
       } else {
         const holds = show.segments.filter((s) => s.kind === "hold")
         const last = holds[holds.length - 1]
@@ -129,6 +173,31 @@ export class AiLiveScenario extends Scenario {
         await sleep(300)
         print(`${TAG} paused for the screenshot at ${r.player.time.toFixed(2)} s: "${r.ui.statusText}"`)
       }
+
+      // Delayed screenshot steps, owned by the ShowPlayer so they outlive the scenario.
+      const hideOverlay = r.player.createEvent("DelayedCallbackEvent")
+      hideOverlay.bind(() => {
+        const overlay = (Logger as unknown as {overlay?: {root: SceneObject}}).overlay
+        if (overlay) {
+          overlay.root.enabled = false
+        }
+      })
+      hideOverlay.reset(1)
+      const cleanShot = r.player.createEvent("DelayedCallbackEvent")
+      cleanShot.bind(() => {
+        const segs = r.player.compiled!.segments.filter((s) => s.kind === "hold")
+        const last = segs[segs.length - 1]
+        r.player.seek((last.t0 + last.t1) / 2)
+        r.player.pause()
+        print(
+          `${TAG} clean shot: paused at ${r.player.time.toFixed(2)} s, card showing ${r.safety.isShowing}, ` +
+            `status "${r.ui.statusText}"`,
+        )
+      })
+      cleanShot.reset(SHOT_DELAY_S)
+      print(`${TAG} screenshot steps: LEAF overlay hidden at +1 s, clean in-air frame at +${SHOT_DELAY_S} s`)
+
+      expect(fixOk).toBe(true)
     } finally {
       r.ui.devForceAiFailure = false
     }

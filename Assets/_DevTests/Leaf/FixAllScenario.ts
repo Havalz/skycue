@@ -9,9 +9,11 @@
 //               plays as soon as the compile is done, and the check and Fix
 //               all go on during takeoff. Reports compose to playing, to the
 //               report and to the end of the job, any "Checking…" holds,
-//               frames, chunks, compute, the longest frame (compute in one
-//               frame, must stay under 50 ms), the longest single chunk and
-//               the longest real frame.
+//               frames, chunks, compute, the most chunk time in one frame
+//               (our own work: must stay under 50 ms), the longest frame
+//               including any engine pause between chunks (an occasional
+//               pause is accepted under 100 ms, spec section 5), the longest
+//               single chunk and the longest real frame.
 //   before      plays into the first issue: playback stops, the card shows
 //               the issue and one button, "Fix all · N" (N issue groups).
 //   after       (phase "after" only) pinches Fix all with a LEAF interactor:
@@ -33,8 +35,10 @@ import {AI_FIXTURES} from "./AiFixtures"
 import {CONTROL, ConsoleInteractor, issueRaised, ready} from "./ConsoleRig"
 
 const TAG = "[LEAF fix-all]"
-/** The 50 ms frame limit while composing (P4 review). */
-const FRAME_LIMIT_MS = 50
+/** Our own chunks in one frame while composing stay under this (spec section 5). */
+const CHUNK_LIMIT_MS = 50
+/** An occasional engine or preview pause between chunks is accepted under this, and reported (spec section 5). */
+const PAUSE_LIMIT_MS = 100
 /** How long to wait for the compose. The Lens preview runs this JS 20 to 140 times slower than Node, and varies run to run. */
 const COMPOSE_WAIT_MS = 300000
 
@@ -88,11 +92,13 @@ export class FixAllScenario extends Scenario {
     )
     print(
       `${TAG} prompt ${promptNo} compose: ${st.frames} frames, ${st.chunks} chunks, compute ${st.computeMs.toFixed(0)} ms, ` +
-        `longest frame ${st.longestFrameMs.toFixed(1)} ms (${st.longestFrameStage}), longest chunk ${st.longestStepMs.toFixed(1)} ms ` +
+        `most chunk time in a frame ${st.longestChunkSumMs.toFixed(1)} ms, longest frame ${st.longestFrameMs.toFixed(1)} ms ` +
+        `(${st.longestFrameStage}; most outside the chunks ${st.longestOutsideMs.toFixed(1)} ms), longest chunk ${st.longestStepMs.toFixed(1)} ms ` +
         `(${st.longestStep}), longest real frame ${st.longestDeltaMs.toFixed(1)} ms, wall ${st.wallMs.toFixed(0)} ms, ` +
         `budget ${COMPOSE_FRAME_BUDGET_MS} ms per frame | slowest chunks: ${st.slowestStages} | compute by stage: ${st.heaviestStages}`,
     )
-    expect(st.longestFrameMs).toBeLessThan(FRAME_LIMIT_MS)
+    expect(st.longestChunkSumMs).toBeLessThan(CHUNK_LIMIT_MS)
+    expect(st.longestFrameMs).toBeLessThan(PAUSE_LIMIT_MS)
     expect(r.player.presetId).toBe("ai")
 
     const report = r.player.safety!

@@ -172,7 +172,7 @@ export function* checkShowSteps(
     samples += r.samples
     segs.push(r.result)
     progress?.done(i, r.result)
-    yield `check segment ${i}`
+    yield checkLabel(i)
   }
 
   // Absolute times from the current timeline.
@@ -180,19 +180,19 @@ export function* checkShowSteps(
   let closestPassM = Infinity
   let closestPassTime = 0
   let closestPassLocation: Vec3M = {x: 0, y: 0, z: 0}
-  segs.forEach((r, i) => {
+  for (let i = 0; i < segs.length; i++) {
+    const r = segs[i]
     const seg = show.segments[i]
-    const at = (u: number) => seg.t0 + u * (seg.t1 - seg.t0)
     for (const issue of r.issues) {
-      issue.time = at(issue.u)
+      issue.time = seg.t0 + issue.u * (seg.t1 - seg.t0)
       issues.push(issue)
     }
     if (r.closestM < closestPassM) {
       closestPassM = r.closestM
-      closestPassTime = at(r.closestU)
+      closestPassTime = seg.t0 + r.closestU * (seg.t1 - seg.t0)
       closestPassLocation = r.closestLocation
     }
-  })
+  }
   issues.sort((a, b) => a.time - b.time || a.segmentIndex - b.segmentIndex)
   return {issues, closestPassM, closestPassTime, closestPassLocation, segments: segs, samples, limits}
 }
@@ -247,7 +247,22 @@ export function warmSafetyGrid(minSeparationM: number = ShowLimits.minSeparation
 
 /** Minimum distance between any two of the first `count` points (xyz), via the same spatial hash. */
 export function minSeparation(positions: Float32Array, count: number, minSeparationM: number = ShowLimits.minSeparationM): number {
-  return gridFor(minSeparationM).closest(positions, count).d
+  return gridFor(minSeparationM).closest(positions, count)
+}
+
+/**
+ * Stage labels of the check, one string per segment index, made once: the
+ * staged check yields after every sample, so building the label each time
+ * would allocate a string per sample (P4 frame pauses decision).
+ */
+const checkLabels: string[] = []
+function checkLabel(index: number): string {
+  let l = checkLabels[index]
+  if (l === undefined) {
+    l = `check segment ${index}`
+    checkLabels[index] = l
+  }
+  return l
 }
 
 // ---------------------------------------------------------------- internals
@@ -267,7 +282,8 @@ function* checkSegmentSteps(
   const isMove = seg.from !== seg.to
   // Takeoff and landing are the only segments allowed below the altitude band.
   const groundAllowed = seg.kind === "takeoff" || seg.kind === "landing"
-  const us = isMove ? Array.from({length: MOVE_SAMPLES}, (_, j) => (j + 0.5) / MOVE_SAMPLES) : [0]
+  // Sample positions: the middle of each of MOVE_SAMPLES equal steps of a move, or u = 0 for a hold.
+  const sampleCount = isMove ? MOVE_SAMPLES : 1
 
   // The speed check needs only the two keyframes, so it runs before the sampling.
   const base = {segmentIndex: index, segmentKind: seg.kind, sceneIndex: seg.sceneIndex, time: 0}
@@ -303,31 +319,43 @@ function* checkSegmentSteps(
       progress?.violation(index, 0.5)
     }
   }
-  let closest = {d: Infinity, i: -1, j: -1, u: 0, mid: {x: 0, y: 0, z: 0}}
-  let worstBounds = {excess: 0, drone: -1, u: 0, at: {x: 0, y: 0, z: 0}}
-  for (let n = 0; n < us.length; n++) {
+  // The closest pair and the worst bounds excess so far, as plain numbers: the sample loop
+  // allocates nothing (no per-sample objects; P4 frame pauses decision).
+  let cD = Infinity
+  let cI = -1
+  let cJ = -1
+  let cU = 0
+  let cX = 0
+  let cY = 0
+  let cZ = 0
+  let wExcess = 0
+  let wDrone = -1
+  let wU = 0
+  let wX = 0
+  let wY = 0
+  let wZ = 0
+  const label = checkLabel(index)
+  for (let n = 0; n < sampleCount; n++) {
     if (n > 0 && n % SAMPLES_PER_STAGE === 0) {
-      yield `check segment ${index}`
+      yield label
     }
-    const u = us[n]
+    const u = isMove ? (n + 0.5) / MOVE_SAMPLES : 0
     const e = isMove ? smoothstep(u) : 0
     for (let k = 0; k < N * 3; k++) {
       scratch[k] = a[k] + (b[k] - a[k]) * e
     }
-    const c = grid.closest(scratch, N)
-    let broken = c.d < limits.minSeparationM
-    if (c.d < closest.d) {
-      closest = {
-        d: c.d,
-        i: c.i,
-        j: c.j,
-        u,
-        mid: {
-          x: (scratch[c.i * 3] + scratch[c.j * 3]) / 2,
-          y: (scratch[c.i * 3 + 1] + scratch[c.j * 3 + 1]) / 2,
-          z: (scratch[c.i * 3 + 2] + scratch[c.j * 3 + 2]) / 2,
-        },
-      }
+    const d = grid.closest(scratch, N)
+    let broken = d < limits.minSeparationM
+    if (d < cD) {
+      const pi = grid.lastI
+      const pj = grid.lastJ
+      cD = d
+      cI = pi
+      cJ = pj
+      cU = u
+      cX = (scratch[pi * 3] + scratch[pj * 3]) / 2
+      cY = (scratch[pi * 3 + 1] + scratch[pj * 3 + 1]) / 2
+      cZ = (scratch[pi * 3 + 2] + scratch[pj * 3 + 2]) / 2
     }
     for (let i = 0; i < N; i++) {
       const x = scratch[i * 3]
@@ -337,8 +365,13 @@ function* checkSegmentSteps(
       if (!groundAllowed) {
         excess = Math.max(excess, limits.altitudeMinM - y)
       }
-      if (excess > worstBounds.excess + 1e-6) {
-        worstBounds = {excess, drone: i, u, at: {x, y, z}}
+      if (excess > wExcess + 1e-6) {
+        wExcess = excess
+        wDrone = i
+        wU = u
+        wX = x
+        wY = y
+        wZ = z
       }
       broken = broken || excess > 1e-6
     }
@@ -348,6 +381,8 @@ function* checkSegmentSteps(
     progress?.checked(index, u)
   }
 
+  const closest = {d: cD, i: cI, j: cJ, u: cU, mid: {x: cX, y: cY, z: cZ}}
+  const worstBounds = {excess: wExcess, drone: wDrone, u: wU, at: {x: wX, y: wY, z: wZ}}
   const issues: SafetyIssue[] = []
   if (closest.d < limits.minSeparationM) {
     const dense = denseScene(show, index, limits)
@@ -383,7 +418,7 @@ function* checkSegmentSteps(
   }
   return {
     result: {closestM: closest.d, closestU: closest.u, closestLocation: closest.mid, issues},
-    samples: us.length,
+    samples: sampleCount,
   }
 }
 
@@ -448,6 +483,9 @@ class SeparationGrid {
   private next: Int32Array
   private touched: Int32Array
   private readonly offsets: Int32Array
+  /** The pair of the last closest() call (-1 when none was within reach): fields, so a call allocates nothing. */
+  lastI = -1
+  lastJ = -1
 
   constructor(cell: number, capacity: number) {
     this.cell = cell
@@ -475,8 +513,11 @@ class SeparationGrid {
     this.offsets = Int32Array.from(offs)
   }
 
-  /** Closest pair among the first `count` points. d = Infinity if none within REACH cells. */
-  closest(p: Float32Array, count: number): {d: number; i: number; j: number} {
+  /**
+   * Distance of the closest pair among the first `count` points (Infinity if
+   * none within REACH cells); the pair is left in lastI and lastJ.
+   */
+  closest(p: Float32Array, count: number): number {
     if (this.next.length < count) {
       this.next = new Int32Array(count)
       this.touched = new Int32Array(count)
@@ -516,7 +557,14 @@ class SeparationGrid {
     }
     // Pairs farther than REACH cells may be missed, so only report what the grid guarantees.
     const d = Math.sqrt(best)
-    return d < r * this.cell ? {d, i: bi, j: bj} : {d: Infinity, i: -1, j: -1}
+    if (d < r * this.cell) {
+      this.lastI = bi
+      this.lastJ = bj
+      return d
+    }
+    this.lastI = -1
+    this.lastJ = -1
+    return Infinity
   }
 }
 

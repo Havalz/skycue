@@ -95,6 +95,13 @@ export class SafetyView extends BaseScriptComponent {
   font: Font
 
   private ring: SceneObject | null = null
+  /** Reused every frame by the fade, pulse and ripple, so they allocate nothing. */
+  private readonly cardScale = new vec3(1, 1, 1)
+  private readonly ringScale = new vec3(1, 1, 1)
+  private readonly rippleScale = new vec3(1, 1, 1)
+  private readonly leaderColor = new vec4(0, 0, 0, 1)
+  private readonly ringColor = new vec4(0, 0, 0, 1)
+  private readonly rippleColor = new vec4(0, 0, 0, 1)
   private ringMat: Material | null = null
   private ripple: SceneObject | null = null
   private rippleMat: Material | null = null
@@ -501,6 +508,14 @@ export class SafetyView extends BaseScriptComponent {
     this.leaderVisual.mesh = mesh.finish()
   }
 
+  /** Writes a uniform x/y scale (z 1) into a reused vector and returns it. */
+  private setScale(v: vec3, s: number): vec3 {
+    v.x = s
+    v.y = s
+    v.z = 1
+    return v
+  }
+
   private update(): void {
     const now = getTime()
     // The Fixed card stays until the next scene begins.
@@ -525,27 +540,27 @@ export class SafetyView extends BaseScriptComponent {
       if (k >= 0) {
         this.cardGroup.opacity = k
         const s = Theme.MotionS.uiScaleFrom + (1 - Theme.MotionS.uiScaleFrom) * k
-        this.card.getTransform().setLocalScale(new vec3(s, s, 1))
+        this.card.getTransform().setLocalScale(this.setScale(this.cardScale, s))
         if (this.leaderMat && this.rippleAt < 0 && this.fixedScene === null) {
-          this.leaderMat.mainPass.baseColor = Theme.light("cue", LEADER.intensity * k)
+          this.leaderMat.mainPass.baseColor = Theme.lightInto(this.leaderColor, "cue", LEADER.intensity * k)
         }
       }
     }
     // Ring pulse: 1.2 Hz in intensity and scale (on a raised issue, or the worst issue a fix left).
     if ((this.shown || this.partialIssue) && this.ring && this.ringMat) {
       const p = 0.5 - 0.5 * Math.cos(2 * Math.PI * Theme.MotionS.conflictPulseHz * (now - this.shownAt))
-      this.ringMat.mainPass.baseColor = Theme.light("conflict", RING.intensityMin + (1 - RING.intensityMin) * p)
+      this.ringMat.mainPass.baseColor = Theme.lightInto(this.ringColor, "conflict", RING.intensityMin + (1 - RING.intensityMin) * p)
       const s = 1 + RING.pulseScale * p
-      this.ring.getTransform().setLocalScale(new vec3(s, s, 1))
+      this.ring.getTransform().setLocalScale(this.setScale(this.ringScale, s))
     }
     // Resolve ripple: one green ring growing and fading out over 600 ms; the leader fades with it.
     if (this.rippleAt >= 0 && this.ripple && this.rippleMat) {
       const k = smoothstep((now - this.rippleAt) / Theme.MotionS.resolveRipple)
       const s = 1 + (RIPPLE_SCALE - 1) * k
-      this.ripple.getTransform().setLocalScale(new vec3(s, s, 1))
-      this.rippleMat.mainPass.baseColor = Theme.light("safe", 1 - k)
+      this.ripple.getTransform().setLocalScale(this.setScale(this.rippleScale, s))
+      this.rippleMat.mainPass.baseColor = Theme.lightInto(this.rippleColor, "safe", 1 - k)
       if (this.leaderMat) {
-        this.leaderMat.mainPass.baseColor = Theme.light("cue", LEADER.intensity * (1 - k))
+        this.leaderMat.mainPass.baseColor = Theme.lightInto(this.leaderColor, "cue", LEADER.intensity * (1 - k))
       }
       if (k >= 1) {
         this.rippleAt = -1

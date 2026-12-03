@@ -58,12 +58,37 @@ export function assignMinSquared(from: ArrayLike<number>, to: ArrayLike<number>,
   return drainSteps(assignMinSquaredSteps(from, to, n))
 }
 
+/** Stage labels for one solver label, made once per label so a chunk never builds a string. */
+interface StageLabels {
+  cost: string
+  column: string
+  transfer: string
+  row: string
+  augment: string
+}
+const stageLabels = new Map<string, StageLabels>()
+function labelsFor(label: string): StageLabels {
+  let l = stageLabels.get(label)
+  if (!l) {
+    l = {
+      cost: `${label} cost`,
+      column: `${label} column reduction`,
+      transfer: `${label} reduction transfer`,
+      row: `${label} row reduction`,
+      augment: `${label} augment`,
+    }
+    stageLabels.set(label, l)
+  }
+  return l
+}
+
 /** assignMinSquared, resumable: the cost matrix in row chunks, then the solver's chunks. */
 export function* assignMinSquaredSteps(from: ArrayLike<number>, to: ArrayLike<number>, n: number, label = "assignment"): AssignSteps<Int32Array> {
   const cost = new Float64Array(n * n)
+  const costLabel = labelsFor(label).cost
   for (let r0 = 0; r0 < n; r0 += CHUNK_ROWS) {
     costRows(cost, from, to, n, r0, Math.min(n, r0 + CHUNK_ROWS))
-    yield `${label} cost`
+    yield costLabel
   }
   return yield* solveAssignmentSteps(cost, n, label)
 }
@@ -88,6 +113,7 @@ export function solveAssignment(cost: Float64Array, n: number): Int32Array {
  * shortest augmenting path per chunk.
  */
 export function* solveAssignmentSteps(cost: Float64Array, n: number, label = "assignment"): AssignSteps<Int32Array> {
+  const L = labelsFor(label)
   const x = new Int32Array(n).fill(-1) // row -> column
   const y = new Int32Array(n).fill(-1) // column -> row
   const v = new Float64Array(n)
@@ -103,7 +129,7 @@ export function* solveAssignmentSteps(cost: Float64Array, n: number, label = "as
   v.fill(Infinity)
   for (let r0 = 0; r0 < n; r0 += CHUNK_ROWS) {
     columnMinima(cost, n, y, v, r0, Math.min(n, r0 + CHUNK_ROWS))
-    yield `${label} column reduction`
+    yield L.column
   }
   const unique = new Uint8Array(n).fill(1)
   for (let j = n - 1; j >= 0; j--) {
@@ -118,24 +144,24 @@ export function* solveAssignmentSteps(cost: Float64Array, n: number, label = "as
   const counter = {numFree: 0}
   for (let r0 = 0; r0 < n; r0 += CHUNK_ROWS) {
     reductionTransfer(cost, n, x, v, free, unique, counter, r0, Math.min(n, r0 + CHUNK_ROWS))
-    yield `${label} reduction transfer`
+    yield L.transfer
   }
   let numFree = counter.numFree
   for (let pass = 0; pass < 2 && numFree > 0; pass++) {
     const arr = startRowReduction(numFree)
     while (!rowReductionChunk(cost, n, x, y, v, free, arr, CHUNK_REDUCTIONS)) {
-      yield `${label} row reduction`
+      yield L.row
     }
     numFree = arr.newFree
-    yield `${label} row reduction`
+    yield L.row
   }
   if (numFree > 0) {
     const d = new Float64Array(n)
     const pred = new Int32Array(n)
     const cols = new Int32Array(n)
     for (let f = 0; f < numFree; f++) {
-      yield* augmentFrom(cost, n, free[f], x, y, v, d, pred, cols, label)
-      yield `${label} augment`
+      yield* augmentFrom(cost, n, free[f], x, y, v, d, pred, cols, L.augment)
+      yield L.augment
     }
   }
   return x
@@ -314,7 +340,7 @@ function* augmentFrom(
   d: Float64Array,
   pred: Int32Array,
   cols: Int32Array,
-  label: string,
+  augmentLabel: string,
 ): AssignSteps<void> {
   const startRow = start * n
   for (let j = 0; j < n; j++) {
@@ -330,7 +356,7 @@ function* augmentFrom(
   let scans = 0
   while (end < 0) {
     if (scans > 0 && scans % CHUNK_SCANS === 0) {
-      yield `${label} augment`
+      yield augmentLabel
     }
     if (lo === hi) {
       // Move every todo column at the new minimum distance into the scan list.

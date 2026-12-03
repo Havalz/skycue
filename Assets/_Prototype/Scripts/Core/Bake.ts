@@ -100,6 +100,7 @@ export interface BakedFix {
   report: BakedReport
   /** Present only on Fix all (a preset with more than one issue group). */
   all?: {groups: number; rounds: number}
+  followUps?: number
 }
 
 export interface BakedEntry {
@@ -146,6 +147,9 @@ export function bakePreset(id: string, spec: ShowSpec, options: CompileOptions =
     const baked: BakedFix = {key: p.key, change: p.fix.change, rechecked: p.fix.rechecked.slice(), show: serializeShow(fixed), report: serializeReport(checkShow(fixed))}
     if (p.fix.all) {
       baked.all = {...p.fix.all}
+    }
+    if (p.fix.followUps) {
+      baked.followUps = p.fix.followUps
     }
     return baked
   })
@@ -242,6 +246,9 @@ export function hydrateEntry(entry: BakedEntry): HydratedEntry {
       const fix: PreparedFix["fix"] = {show: fixed, report: hydrateReport(f.report), change: f.change, rechecked: f.rechecked.slice()}
       if (f.all) {
         fix.all = {...f.all}
+      }
+      if (f.followUps) {
+        fix.followUps = f.followUps
       }
       return {key: f.key, fix}
     }),

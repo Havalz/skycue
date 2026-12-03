@@ -41,9 +41,14 @@
 //                           default model supports); "off" sends no
 //                           thinking config at all. Applies to GEMINI_MODEL.
 //   GEMINI_FALLBACK_MODEL   optional, default FALLBACK_MODEL; "off" disables
-//                           the fallback. It is sent no thinking config, so it
+//                           the fallback.
+//   GEMINI_FALLBACK_THINKING_LEVEL
+//                           optional, applies to the fallback model only. Unset
+//                           (or "off") sends no thinking config, so the fallback
 //                           uses its own default (gemini-3.5-flash-lite:
-//                           "minimal", its lowest; it does not accept "low").
+//                           "minimal"). Set it for a fallback whose default is
+//                           not its lowest level, e.g. "low" for
+//                           gemini-3.8-flash (which rejects "minimal").
 //
 // The vocabulary and limits below mirror the Lens Core (Core/ShowSpec.ts,
 // Core/Tokens.ts). tools/edge-tests.ts checks that they match and that every
@@ -569,6 +574,8 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
   const thinkingLevel = deps.env("GEMINI_THINKING_LEVEL") || DEFAULT_THINKING_LEVEL
   const fallbackSetting = deps.env("GEMINI_FALLBACK_MODEL") || FALLBACK_MODEL
   const fallback = fallbackSetting === "off" || fallbackSetting === primary ? null : fallbackSetting
+  // Fallback only. Unset sends no thinking config (the model's own default).
+  const fallbackThinking = deps.env("GEMINI_FALLBACK_THINKING_LEVEL") || "off"
 
   const deadline = t0 + deps.timeoutMs
   const left = () => deadline - deps.now()
@@ -589,7 +596,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     }
   }
   if (retryable(result) && fallback !== null && left() >= deps.minAttemptMs) {
-    result = await attempt(fallback, "off")
+    result = await attempt(fallback, fallbackThinking)
   }
 
   if (result.code !== "ok" || !result.spec) {

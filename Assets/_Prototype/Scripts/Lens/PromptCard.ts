@@ -44,6 +44,8 @@ const CONTENT_Z_LIFT = 0.6
 export class PromptCard {
   private card: SceneObject | null = null
   private group: VisibilityGroup | null = null
+  /** Reused for the per-frame fade scale. */
+  private readonly scale = new vec3(1, 1, 1)
   private headline: Text | null = null
   private body: Text | null = null
   private headlineToken: TokenColorName = "warn"
@@ -165,7 +167,10 @@ export class PromptCard {
     if (k >= 0 && this.group) {
       this.group.opacity = k
       const s = Theme.MotionS.uiScaleFrom + (1 - Theme.MotionS.uiScaleFrom) * k
-      this.card.getTransform().setLocalScale(new vec3(s, s, 1))
+      // One vector reused every frame: the fade allocates nothing.
+      this.scale.x = s
+      this.scale.y = s
+      this.card.getTransform().setLocalScale(this.scale)
     }
     // Built enabled so UIKit can initialize the Frame; hidden once ready.
     if (this.ready && !this.visible && this.hideAt < 0 && this.shownAt < 0 && this.card.enabled) {

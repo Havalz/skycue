@@ -517,3 +517,96 @@ One entry per session, newest last. Format: date, goal, agents and skills, what 
 **Next step.** Haval decides on the outside-chunk pauses (trace them with a Perfetto capture, or cut allocations during playback) and on the fallback thinking secret, then P5.
 
 **Learned.** A "frame budget" only covers what the loop measures: audio `play()` in LowPower and engine pauses between chunks can each break 50 ms on their own, so log the time outside the chunks as well as the chunks.
+
+## 2026-12-03 — P4 review decisions: frame pauses, a single fix loops, fallback thinking secret
+
+**Goal.** Apply Haval's three decisions: (1) option b, time-boxed: cut per-frame allocations in playback and the check, re-measure 6 AI composes with Lens Studio in front, and add the frame rule to the spec (our chunks under 50 ms per frame; an occasional engine pause under 100 ms accepted and reported); stop and report if one simple pass does not help, no tracing; (2) a single fix keeps fixing what it causes with the Fix all loop, then re-run the second seed and the wider generator; (3) add the optional secret `GEMINI_FALLBACK_THINKING_LEVEL`, extend the edge tests, list the exact secrets and redeploy steps in `P4_DEPLOY.md`. No Gemini call.
+
+**Agents and skills.** No agents. Skill `ls-clad:editor-api` (`save-project-safe`). LEAF MCP tools (fix-all ×7 and the 10 regressions), Lens Studio MCP (recompile, logs, scene-graphql, preview camera, preview list), Node `npx tsx` for the core and edge tests and the random-show study (last session's script, copied to the scratchpad with a seed argument).
+
+**What changed.**
+- `supabase/functions/choreograph/index.ts`: the fallback attempt sends the thinking level from `GEMINI_FALLBACK_THINKING_LEVEL` (unset or `off`: no thinking config, as before). `GEMINI_THINKING_LEVEL` still applies to the primary only. Code defaults unchanged.
+- `tools/edge-tests.ts`: 9 new checks (fallback-only level, `off` and empty, the primary level never reaches the fallback, unused when the primary answers, never logged, and the exact deploy secrets: 3.5 Flash-Lite `minimal` twice, then 3.8 Flash `low`).
+- `docs/prototype/P4_DEPLOY.md`: the five exact secrets (`GEMINI_MODEL=gemini-3.5-flash-lite`, `GEMINI_THINKING_LEVEL=minimal`, `GEMINI_FALLBACK_MODEL=gemini-3.8-flash`, `GEMINI_FALLBACK_THINKING_LEVEL=low`, plus the key), the role swap, the quota per Compose, a "Redeploy for the fallback thinking level" section, and the 400 troubleshooting row.
+- `Core/Fixes.ts`: `applyFixLoopSteps`: a single group's fix is round 1; if issues are left, the Fix all loop (`fixRoundsSteps`, shared with `fixAllSteps`) runs up to 4 rounds in total and keeps the best result; the group's own fix is always kept. `FixResult.followUps` counts the extra fixes; the Fixed card then uses the total-cost copy. `prepareFixesSteps` and `ShowPlayer`'s unprepared-fix path use it. `Core/Bake.ts` carries `followUps`.
+- Allocation pass (playback and the check):
+  - `Core/Safety.ts`: the sample loop keeps the closest pair and the worst bounds excess as plain numbers; `SeparationGrid.closest` returns the distance and leaves the pair in fields; sample positions are computed inline; stage labels are made once per segment; the report loop has no closure.
+  - `Core/Assignment.ts`: LAPJV stage labels are made once per label (no template string per chunk).
+  - `Lens/ShowPlayer.ts`: stage classes are memoized (the regex ran twice per chunk); `label` and `clock` are rebuilt only when the segment or the shown second changes; `lastTime` is a loop. New `longestChunkSumMs` and `longestOutsideMs` per job (and in the compose log line); the load step counts as our chunk time.
+  - `Lens/ConsoleUI.ts`: the chip mirror iterates a list made once; the recede has no array spread. `Lens/SafetyView.ts`, `Lens/PromptCard.ts`: reused vectors for the fade, pulse and ripple; `Theme.lightInto` writes into a reused vec4 and parses each token once.
+- LEAF: `FixAllScenario.ts` asserts our chunk time per frame under 50 ms and any frame under 100 ms, and prints both; `CheckHoldScenario.ts` prints both.
+- Spec: status line, section 5 (frame rule, no per-frame allocations), section 6 (a single fix keeps fixing), section 8 (fallback thinking secret, deployed secrets), section 10 (fix-all criterion), section 8 deploy line.
+- Presets re-baked: data identical to the committed file, only the inputs hash changed (`0fa4baef…`).
+
+**How it was verified.**
+- Core tests 454 passed, 0 failed (new section: seed 99 and the wider generator end safe on every show, a full check agrees, at least one single fix needed the loop, the looped card states the total cost, a fix that is safe at once is unchanged). Edge tests 100 passed, 0 failed. `tsc --strict` on the function: 0 errors.
+- Mutation checks (planted, then restored): fallback sends no thinking config → 2 edge failures; fallback reuses the primary level → 5 failures; loop disabled → 4 core failures (seed 99 R57 density 1.41 at takeoff; wide R16 speed 5.89, R71 speed 5.20).
+- Random AI-like shows, one press (Node): seed 4242 0 of 79 left (unchanged); **seed 99 0 of 78 left (was 1)**; **wider generator 0 of 75 left (was 2)**; extra seeds 7 and 31: 0 of 76, 0 of 78. In these runs 1, 2, 1 and 1 single fixes needed the loop.
+- 7 AI composes with Lens Studio in front (`fix-all`, fixtures, no network), all PASSED:
+
+  | Run | Most chunk time in a frame | Longest frame | Most outside the chunks | Compose to playing | Report | Fix all ready |
+  |---|---|---|---|---|---|---|
+  | Prompt 3 #1 | 44.7 ms (load) | 44.7 ms | 0.2 ms | 3.51 s | 3.85 s | 10.1 s |
+  | Prompt 3 #2 | 45.8 ms (load) | 45.8 ms | 0.3 ms | 3.52 s | 3.81 s | 16.7 s |
+  | Prompt 3 #3 | 45.0 ms (load) | 45.0 ms | 0.2 ms | 3.54 s | 3.83 s | 10.0 s |
+  | Prompt 3 #4 (hidden preview closed) | 45.9 ms (load) | 45.9 ms | 0.2 ms | 3.47 s | 3.74 s | 9.8 s |
+  | Prompt 1 #1–3 | 27.8–28.1 ms | 27.8–28.1 ms | 0.2 ms | 1.62–1.66 s | 1.78–1.83 s | 2.0 s |
+
+  Plus the check-hold compose: 45.7 ms (load), 0.2 ms outside. Last session 2 of 6 composes had a frame over 50 ms (77.1, 55.7 ms, with up to 40.5 ms outside the chunks); now 0 of 8, and the time outside the chunks is at most 0.3 ms. Longest real frames (rendering included): 42–89 ms.
+- LEAF regressions, all PASSED: check-hold (held at 35.000 s with "Checking…", card at 36.00 s, "Fix all · 6", Fixed after), partly-fixed ("Partly fixed / 2 issues left / 0.2 m apart", ring on density 0.20 @53.73 s, played past it), opening-plays, scrub-pauses, console-buttons, console-reach-ik, system-events, celebration-conflict-respace, crossfire-slowdown, ai-fallback (forced 404 after 3.83 s, no Gemini call).
+- Logger since the regressions: 0 error lines; warnings only from the engine or packages (depth-format fallback, SceneMaterialBatcher, UIKit `capitilizationOverride` ×2 per reset). Startup in Preview 1: `start()` blocked 5.1–6.5 ms (19 resets).
+- Saved with `save-project-safe`: 0 AiPreviewAgent objects, every `_DevTest` and `LEAF Plugin Bridge` disabled (the bridge was enabled for the runs), Preview 1 camera reset and set to pitch −12°. `Scene.scene` unchanged on disk.
+
+**Open issues.**
+- Our own chunks pass the 50 ms rule with little margin: the load step takes 44.7–45.9 ms (last session 10–21 ms), and a single LAPJV cost chunk takes 21–29 ms (last session at most 2.9 ms). The same pattern is already in last session's final run (04:22: load 45.8 ms, cost chunk 31.6 ms), before this session's code, so it is not from the allocation pass. The idle swell warm-up also went from 21 ms to 36–76 ms, which fits the load step (it plays the swell), but this is an inference. Closing the hidden Headless Preview changed nothing. Not traced, per the time box.
+- Wall times are slower than last session for the same compute (2.6 s): prompt 3 compose to playing 3.5 s (was 1.4–1.5 s), Fix all ready 9.8–16.7 s (was 4.5–5.0 s), because the slow cost chunks make the budget loop end frames early (375–689 frames instead of about 140). With the 8.9 s network call of live test 2, press to playing would be about 12.5 s, still under 20 s.
+- The secret change needs Haval's redeploy (secrets and code); the function was not called.
+- Feel unproven on SPECS hardware: all timings are from the preview.
+
+**Next step.** Haval sets the secrets and redeploys per `P4_DEPLOY.md`, and decides whether the 45 ms load step and the slow cost chunks need a look before P5 (for example moving the swell start out of the load step, or reusing the cost matrix between assignments). Then the live test and P5.
+
+**Learned.** Removing allocations from the frame loop moved the measured pause out of the gaps between chunks (40 ms → 0.3 ms), but the heaviest frames are now single steps of our own, so the rule has to be measured per chunk, not per frame.
+
+## 2026-12-03 · P4 live test 3, P4 closed (gate G5)
+
+**Goal.** Haval redeployed `choreograph` and set the five secrets from `P4_DEPLOY.md` (primary `gemini-3.5-flash-lite` at `minimal`, fallback `gemini-3.8-flash` at `low`). Run the G5 live test once per sample prompt, never repeating a failed prompt. For each run, report press to playing, the model that answered, whether the spec passed the Lens validator unchanged, the safety verdict, and whether the fix reached "Fixed". Save screenshots, including one clean shot of an AI show in the air with no card open and no LEAF banner. Close P4.
+
+**Agents and skills.** No agents. Skills: `ls-clad:specs-leaf-run-in-preview` and `ls-clad:editor-api` (`save-project-safe`). Tools: LEAF MCP (`ai-live` ×3, `ai-fallback`) and Lens Studio MCP (recompile, logs, scene-graphql, preview camera and config, screenshots). Node `npx tsx` for the core and edge tests.
+
+**What changed.**
+- `_DevTests/Leaf/AiLiveScenario.ts`, `LeafIndex.ts`: new parameter `fix` (default `"1"`). When the AI show has issues, the scenario plays into the first issue and pinches the card button (Fix all · N or the single fix) with a LEAF interactor, then reports the card it ends on (Fixed or Partly fixed) and asserts Fixed. It also leaves two delayed steps on the ShowPlayer so screenshots need no second call or Lens reset: at +1 s it hides LEAF's result overlay (it reaches into LEAF's private `Logger.overlay`), and at +25 s it scrubs to the middle of the last hold and pauses, which closes the card.
+- Screenshots in `docs/prototype/`:
+  - Clean in-air shots from the start pose (−12°), no card, no banner: `p4-live3-ai-show-in-air.png` (prompt 1, LOVE) and `p4-live3-prompt3-in-air.png` (2027).
+  - `p4-live3-prompt1-in-air-gaze-20.png`: LOVE at −20° with the console.
+  - Cards at −20°: `p4-live3-prompt1-safe.png` (Safe status and prompt card), `p4-live3-prompt2-fixed.png`, `p4-live3-prompt3-fixed.png`.
+- `LEAF Plugin Bridge` was enabled for the runs, then disabled again. No Lens product code, function code or secrets changed.
+
+**How it was verified.** `ai-live` in Preview 1 with Lens Studio in front. Each run made one real signed-in call (Snapchat sign-in attempt 1 every time, included in the times), and each scenario PASSED.
+
+| Run | Press to playing | Client round trip / server `latencyMs` | Model that answered | Lens validator changes | Safety verdict | Fix |
+|---|---|---|---|---|---|---|
+| Prompt 1: "Wedding Opening" (ring gold 30 m, heart rose 40 m, "LOVE" warm 50 m), 78 s | 7.19 s | 5,075 / 1,106 ms | `gemini-3.5-flash-lite` | 0 (unchanged) | Safe, closest pass 1.52 m, 0 issues | n/a (nothing to fix) |
+| Prompt 2: "Product Launch Show" (spiral sky 40 m, starburst gold 60 m, "LAUNCH" white 50 m), 74 s | 4.26 s | 3,135 / 1,099 ms | `gemini-3.5-flash-lite` | 0 (unchanged) | 3 issues: density 1.45 m @32.40 s, speed 10.29 m/s @32.50 s, speed 13.46 m/s @43.00 s | **Fix all · 3 → Fixed** in 1 round: 0 issues, closest 1.58 m, 74 → 89 s, card "Fixed / Closest 1.6 m / show +15 s", no button, 0 ticks |
+| Prompt 3: "New Year 2027" ("3", "2", "1" gold 30 m, starburst sky 60 m, "2027" white 40 m), 77 s | 7.71 s | 3,705 / 1,235 ms | `gemini-3.5-flash-lite` | 0 (unchanged) | 6 issues: speed 5.37, 8.24, 17.21, 14.57 m/s; density 1.42 and 1.45 m | **Fix all · 6 → Fixed** in 1 round: 0 issues, closest 1.57 m, 77 → 102 s, card "Fixed / Closest 1.6 m / show +25 s", no button, 0 ticks |
+
+- Compose (after the answer): prompt 1 playing after 2.12 s, report 2.32 s, longest frame 45.1 ms (load). Prompt 2 playing after 1.13 s, report 1.34 s, Fix all ready 2.77 s, longest frame **56.1 ms (load)**. Prompt 3 playing after 4.00 s, report 4.29 s, Fix all ready 10.48 s, 404 frames, longest frame 44.8 ms (load). No compile-log clamps.
+- Forced failure: `ai-fallback` PASSED. Snap Cloud answered 404 after 2.60 s, then Opening played with "AI unavailable / playing Opening". No Gemini call.
+- G5 **passes**: three valid AI shows in 4.3 to 7.7 s (limit 20 s), the forced failure plays Opening, and the repo scan found no Google API key pattern. All three shows came from the primary model; live test 2's came from the fallback.
+- `npx tsx tools/core-tests.ts`: 454 passed, 0 failed. `tools/edge-tests.ts`: 100 passed, 0 failed.
+- Logger since the first live run: 0 error lines. Warnings only from the engine or packages: SceneMaterialBatcher notices, depth-format fallback, UIKit `capitilizationOverride`.
+- Saved with `save-project-safe`: 0 AiPreviewAgent objects, every `_DevTest` and `LEAF Plugin Bridge` disabled, Preview 1 camera reset and set to pitch −12°. `Scene.scene` unchanged on disk.
+
+**Open issues.**
+- Frame rule: prompt 2's load step took 56.1 ms, over the 50 ms limit for our own chunks (spec section 5). The other two loads took 45.1 and 44.8 ms. The 45 ms load step was flagged last session; this is the first measured breach.
+- Preview 1 runs **Evening Outdoor**, not the Evening Room of spec section 4 (P1b set it; it is an editor setting, not stored in the repo). Every live3 screenshot shows the outdoor plaza, including a storefront sign in the top right. Check it for third-party marks before any demo recording.
+- Card copy rounds a density breach to the limit: 1.45 m shows "1.5 m apart / min 1.5 m", which reads as no issue.
+- The first `run_leaf_scenario` call timed out because `LEAF Plugin Bridge` was disabled. The scenario never started (no `RUNS` line, no network call), so no prompt was spent or repeated.
+- The function log lines (`trail`, `attempts`) were not read; they exist only in the dashboard. Server latencies of 1.1 to 1.2 s suggest one attempt per call (at most 3 Gemini requests this session), but this is an inference.
+- `ai-live` relies on LEAF's private `Logger.overlay` to hide the banner, so a LEAF update may break that step. Dev only.
+- No "issue card before the fix" screenshot this session: the scenario ends after the fix. `p4r-fixall-*-before.png` and `p4-live2-*` show that card.
+- The previous session's work (`a9d0425` is HEAD) is still uncommitted together with this session's.
+- Feel unproven on SPECS hardware: every timing comes from the preview.
+
+**Next step.** P4 is closed. Before P5, Haval decides on the load step (for example, move the swell start out of it or split the load across two frames) and on the preview scene (switch Preview 1 back to Evening Room before the P5 captures). Then P5.
+
+**Learned.** A LEAF run with its plugin bridge disabled does not fail, it hangs until the MCP timeout, so check the bridge before any run that spends quota.

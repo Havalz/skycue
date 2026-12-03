@@ -34,6 +34,7 @@ export class LeafIndex extends BaseScriptComponent {
       parameters: {
         prompt: {default: "1", type: "enum", options: ["1", "2", "3"]},
         mode: {default: "live", type: "enum", options: ["live", "fail"]},
+        fix: {default: "1", type: "enum", options: ["0", "1"]},
       },
     },
     {

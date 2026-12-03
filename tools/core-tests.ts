@@ -33,6 +33,7 @@ import {createShowFrame, evaluate, formatClock, formatClockPair, sceneLabelAt} f
 import {
   FIX_ALL_KEY,
   applyFix,
+  applyFixLoopSteps,
   cardAfterFix,
   fixAll,
   fixAllSteps,
@@ -842,6 +843,90 @@ section("Partly fixed, and the move Respace turning drones off (decision after t
   check("a single move Respace turns drones off evenly on both ends", unevenMoves === 0, `${unevenMoves}`)
   console.log(`  80 AI-like shows: ${withIssues} with issues, ${left} left with issues after one press; ` +
     `${thinnedShows} turned drones off, the worst scene keeps ${(worstShare * 100).toFixed(0)} % lit`)
+}
+
+section("A single fix keeps fixing what it causes (Fix all loop, decision after the P4 review)")
+{
+  // Before this rule, seed 99 left 1 show and the wider generator (seed 777: 20 to 500 drones,
+  // some forced counts) left 2 shows with issues: in each, a single group's fix created a new
+  // issue (a larger formation made a move too fast, or a respaced move crowded takeoff).
+  const randomShows = (seed: number, wide: boolean) => {
+    const rand = rng(seed)
+    const pick = <T,>(a: readonly T[]): T => a[Math.floor(rand() * a.length)]
+    const out: CompiledShow[] = []
+    for (let k = 0; k < 80; k++) {
+      const droneCount = wide ? 20 + Math.floor(rand() * 481) : 300
+      const scenes = Array.from({length: 2 + Math.floor(rand() * 5)}, () => {
+        const shape = pick(SHAPE_KINDS)
+        const sc: Record<string, unknown> = {shape, color: pick(SHOW_COLOR_NAMES), sizeM: 20 + rand() * 60, holdS: 2 + rand() * 8, transitionS: 2 + rand() * 10}
+        if (shape === "text") sc.text = Array.from({length: 1 + Math.floor(rand() * 8)}, () => pick(TEXT_CHARSET.split(""))).join("").trim() || "A"
+        if (wide && rand() < 0.2) sc.drones = 20 + Math.floor(rand() * droneCount)
+        return sc
+      })
+      out.push(compileShow({version: SHOW_SPEC_VERSION, title: `R${k}`, droneCount, scenes}))
+    }
+    return out
+  }
+  // The scene that lost the largest share of its lit drones: [after, before], or [0, 0] (as Fixes.litCost).
+  const litPair = (before: CompiledShow, after: CompiledShow): [number, number] => {
+    let lit = 0
+    let litBefore = 0
+    before.scenes.forEach((sc, s) => {
+      const now = after.scenes[s].activeCount
+      if (now < sc.activeCount && (litBefore === 0 || now / sc.activeCount < lit / litBefore)) {
+        lit = now
+        litBefore = sc.activeCount
+      }
+    })
+    return [lit, litBefore]
+  }
+  for (const [name, seed, wide] of [["seed 99", 99, false], ["wider generator (seed 777)", 777, true]] as const) {
+    let withIssues = 0
+    let left = 0
+    let disagree = 0
+    let single = 0
+    let looped = 0
+    let loopCards = 0
+    let loopCardsOk = 0
+    const stuck: string[] = []
+    for (const show of randomShows(seed, wide)) {
+      const report = checkShow(show)
+      if (report.issues.length === 0) continue
+      withIssues++
+      const fix = prepareFixes(show, report)[0].fix
+      if (checkShow(fix.show).issues.length !== fix.report.issues.length) disagree++
+      if (fix.report.issues.length > 0) {
+        left++
+        stuck.push(`${show.title}: ${fmtIssues(fix.report)}`)
+      }
+      if (fix.all) continue
+      single++
+      if (fix.followUps) {
+        looped++
+        // The single fix ran the loop: the log tells the whole story, the card states the total cost.
+        const card = cardAfterFix(show, groupIssues(report)[0].worst, fix)
+        loopCards++
+        if (fix.change.includes("then Fix all on what it caused") && fix.show.log[fix.show.log.length - 1] === fix.change &&
+          (card.partial || card.detail === Copy.fixedAll(fix.report.closestPassM, fix.show.duration - show.duration,
+            ...litPair(show, fix.show)))) {
+          loopCardsOk++
+        }
+      }
+    }
+    check(`${name}: every fix button ends safe (zero issues left)`, left === 0, stuck.join("; "))
+    check(`${name}: a full check of every fixed show agrees`, disagree === 0, `${disagree}`)
+    check(`${name}: at least one single fix needed the loop`, looped > 0, `${looped} of ${single}`)
+    check(`${name}: a looped single fix logs the follow-ups and its card states the total cost`, loopCards === loopCardsOk, `${loopCardsOk}/${loopCards}`)
+    console.log(`  ${name}: ${withIssues} with issues, ${left} left after one press; ${single} single-fix buttons, ${looped} of them fixed what they caused`)
+  }
+  // A single fix that clears everything is unchanged by the rule (Celebration's Respace).
+  const cel = compileShow(CELEBRATION)
+  const rc = checkShow(cel)
+  const g = groupIssues(rc)
+  const plain = applyFix(cel, rc, g[0].worst)!
+  const looped = drainSteps(applyFixLoopSteps(cel, rc, g[0].worst))!
+  check("a fix that is safe at once is not looped", g.length === 1 && plain.report.issues.length === 0 && looped.followUps === undefined &&
+    looped.change === plain.change && sameShow(looped.show, plain.show))
 }
 
 section("Staged check progress: playback may start before the check ends (decision after the P4 review)")

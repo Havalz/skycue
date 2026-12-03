@@ -70,9 +70,27 @@ export function color(token: TokenColorName, opacity: number = 1): vec4 {
  * such as glowing dots. Lowering k makes light recede; it never adds a dark color.
  */
 export function light(token: TokenColorName, intensity: number = 1): vec4 {
-  const {r, g, b} = hexToRgb01(AllColors[token])
+  return lightInto(new vec4(0, 0, 0, 1), token, intensity)
+}
+
+const rgbCache = new Map<TokenColorName, {r: number; g: number; b: number}>()
+
+/**
+ * light() written into `out` (returned): for per-frame animation, so a pulse
+ * or fade allocates nothing. The token's rgb is parsed once.
+ */
+export function lightInto(out: vec4, token: TokenColorName, intensity: number = 1): vec4 {
+  let c = rgbCache.get(token)
+  if (!c) {
+    c = hexToRgb01(AllColors[token])
+    rgbCache.set(token, c)
+  }
   const k = clamp01(intensity)
-  return new vec4(r * k, g * k, b * k, 1)
+  out.x = c.r * k
+  out.y = c.g * k
+  out.z = c.b * k
+  out.w = 1
+  return out
 }
 
 /** Text.size that gives the requested cap height in cm, in world space. */

@@ -47,7 +47,7 @@
 import {hydrateEntry} from "../Core/Bake"
 import {type CompiledShow, type CompileOptions, type Steps, compileShowSteps} from "../Core/Compiler"
 import {type ShowFrame, clampTime, createShowFrame, evaluate, formatClockPair, sceneLabelAt, segmentIndexAt} from "../Core/Evaluate"
-import {FIX_ALL_KEY, type FixResult, applyFixSteps, fixAllSteps, prepareFixesSteps} from "../Core/Fixes"
+import {FIX_ALL_KEY, type FixResult, applyFixLoopSteps, fixAllSteps, prepareFixesSteps} from "../Core/Fixes"
 import {CROSSFIRE, CROSSFIRE_NAIVE_OPTIONS, CROSSFIRE_OPTIONS, PRESET_IDS, type PresetId} from "../Core/Presets"
 import {BAKED_PRESETS} from "../Core/PresetsBaked"
 import {
@@ -85,8 +85,15 @@ const CHECK_RESUME_AHEAD_S = 0.5
 const PROGRESS_EVERY_S = 2
 
 /** Stage class of a chunk label: "assignment 4 augment" and "assignment 5 augment" are one class. */
+const stageClasses = new Map<string, string>()
 function stageClass(label: string): string {
-  return label.replace(/\d+/g, "#")
+  // Memoized: the frame loop asks twice per chunk, and a regex replace each time made garbage.
+  let c = stageClasses.get(label)
+  if (c === undefined) {
+    c = label.replace(/\d+/g, "#")
+    stageClasses.set(label, c)
+  }
+  return c
 }
 
 /**
@@ -163,9 +170,13 @@ export interface StagedResult {
   /** Frames the work took, and the summed compute, ms. */
   frames: number
   computeMs: number
-  /** Most compute in one frame, ms, and the chunk that ended that frame. */
+  /** Most compute in one frame, ms, and the chunk that ended that frame (our chunks plus any pause between them). */
   longestFrameMs: number
   longestFrameStage: string
+  /** Most of our own chunk time (and the load step) in one frame, ms: the 50 ms rule (spec section 5). */
+  longestChunkSumMs: number
+  /** Most time in one compose frame outside our chunks, ms: engine or preview pauses (under 100 ms accepted). */
+  longestOutsideMs: number
   /** Longest single chunk, ms. */
   longestStepMs: number
   longestStep: string
@@ -208,6 +219,8 @@ interface StagedJob {
   computeMs: number
   longestFrameMs: number
   longestFrameStage: string
+  longestChunkSumMs: number
+  longestOutsideMs: number
   longestStepMs: number
   longestStep: string
   chunks: number
@@ -249,6 +262,13 @@ export class ShowPlayer extends BaseScriptComponent {
   private pausedBySystem = false
   private throttle: ThrottleLevel = 0
   private frameCount = 0
+  /** Cached console strings (label, clock): rebuilt only when their inputs change. */
+  private labelShow: CompiledShow | null = null
+  private labelKey = -2
+  private labelText = ""
+  private clockT = -1
+  private clockD = -1
+  private clockText = ""
 
   private raised: RaisedIssue | null = null
   private readonly acknowledged = new Set<SafetyIssue>()
@@ -342,14 +362,35 @@ export class ShowPlayer extends BaseScriptComponent {
     return this.show ? this.show.duration : 0
   }
 
-  /** Scene label for the console (Copy table, spec section 3). */
+  /**
+   * Scene label for the console (Copy table, spec section 3). Read every
+   * frame, so it is rebuilt only when the segment changes or playback leaves
+   * or reaches the pad, not as a new string each frame.
+   */
   get label(): string {
-    return this.show ? sceneLabelAt(this.show, this.t) : ""
+    const show = this.show
+    if (!show) {
+      return ""
+    }
+    const key = !(this.t > 0) || this.t >= show.duration ? -1 : segmentIndexAt(show, this.t)
+    if (show !== this.labelShow || key !== this.labelKey) {
+      this.labelShow = show
+      this.labelKey = key
+      this.labelText = sceneLabelAt(show, this.t)
+    }
+    return this.labelText
   }
 
-  /** Elapsed and total, "0:31 / 1:12". */
+  /** Elapsed and total, "0:31 / 1:12". Rebuilt only when a shown second changes (read every frame). */
   get clock(): string {
-    return formatClockPair(this.t, this.duration)
+    const t = Math.max(0, Math.floor(this.t + 1e-6))
+    const d = Math.max(0, Math.floor(this.duration + 1e-6))
+    if (t !== this.clockT || d !== this.clockD) {
+      this.clockT = t
+      this.clockD = d
+      this.clockText = formatClockPair(this.t, this.duration)
+    }
+    return this.clockText
   }
 
   /** ms to make a show ready: hydration for a baked preset, the staged compute for the others; -1 if not loaded yet. */
@@ -489,6 +530,8 @@ export class ShowPlayer extends BaseScriptComponent {
       computeMs: 0,
       longestFrameMs: 0,
       longestFrameStage: "",
+      longestChunkSumMs: 0,
+      longestOutsideMs: 0,
       longestStepMs: 0,
       longestStep: "",
       chunks: 0,
@@ -691,6 +734,7 @@ export class ShowPlayer extends BaseScriptComponent {
           job.longestStep = "load"
         }
         label = "load"
+        chunkSumMs += ms
         print(`${TAG} loaded ${job.id} as its own step: ${ms.toFixed(1)} ms (frame so far ${frameMs.toFixed(1)} ms)`)
         break
       }
@@ -716,7 +760,7 @@ export class ShowPlayer extends BaseScriptComponent {
         job.longestStep = label
       }
       if (result.done) {
-        this.noteJobFrame(job, frameMs, label)
+        this.noteJobFrame(job, frameMs, chunkSumMs, label)
         this.finishJob(job, result.value, "")
         return
       }
@@ -726,7 +770,7 @@ export class ShowPlayer extends BaseScriptComponent {
         break
       }
     }
-    this.noteJobFrame(job, frameMs, label)
+    this.noteJobFrame(job, frameMs, chunkSumMs, label)
     if (frameMs > SLOW_FRAME_LOG_MS) {
       // Tells compose work apart from a pause between chunks (time the chunks did not spend).
       print(
@@ -741,13 +785,15 @@ export class ShowPlayer extends BaseScriptComponent {
     }
   }
 
-  private noteJobFrame(job: StagedJob, frameMs: number, label: string): void {
+  private noteJobFrame(job: StagedJob, frameMs: number, chunkSumMs: number, label: string): void {
     job.frames++
     job.computeMs += frameMs
     if (frameMs > job.longestFrameMs) {
       job.longestFrameMs = frameMs
       job.longestFrameStage = label
     }
+    job.longestChunkSumMs = Math.max(job.longestChunkSumMs, chunkSumMs)
+    job.longestOutsideMs = Math.max(job.longestOutsideMs, frameMs - chunkSumMs)
   }
 
   /** The job's numbers so far. */
@@ -760,6 +806,8 @@ export class ShowPlayer extends BaseScriptComponent {
       computeMs: job.computeMs,
       longestFrameMs: job.longestFrameMs,
       longestFrameStage: job.longestFrameStage,
+      longestChunkSumMs: job.longestChunkSumMs,
+      longestOutsideMs: job.longestOutsideMs,
       longestStepMs: job.longestStepMs,
       longestStep: job.longestStep,
       chunks: job.chunks,
@@ -861,6 +909,7 @@ export class ShowPlayer extends BaseScriptComponent {
       print(
         `${TAG} compiled ${job.id} (staged, budget ${COMPOSE_FRAME_BUDGET_MS} ms per frame): ${job.frames} frames, ${job.chunks} chunks, ` +
           `compute ${job.computeMs.toFixed(1)} ms, longest frame ${job.longestFrameMs.toFixed(1)} ms (${job.longestFrameStage}), ` +
+          `most chunk time in a frame ${job.longestChunkSumMs.toFixed(1)} ms, most time outside the chunks ${job.longestOutsideMs.toFixed(1)} ms, ` +
           `longest chunk ${job.longestStepMs.toFixed(1)} ms (${job.longestStep}), longest real frame ${job.longestDeltaMs.toFixed(1)} ms, ` +
           `wall ${wallMs.toFixed(0)} ms | slowest chunks: ${job.stats.slowest(5)} | compute by stage: ${job.stats.heaviest(5)} | ` +
           `${value.show.duration} s, active ` +
@@ -1037,7 +1086,7 @@ export class ShowPlayer extends BaseScriptComponent {
         this.awaitingJobFix = true
       } else if (this.show) {
         // Not prepared (only after an earlier fix): compute it under the frame budget while the card is up.
-        this.pendingFixSteps = all ? fixAllSteps(this.show, report) : applyFixSteps(this.show, report, shown)
+        this.pendingFixSteps = all ? fixAllSteps(this.show, report) : applyFixLoopSteps(this.show, report, shown)
       }
     }
     print(
@@ -1179,7 +1228,12 @@ export class ShowPlayer extends BaseScriptComponent {
 }
 
 function lastTime(group: SafetyIssue[]): number {
-  return group.reduce((m, i) => Math.max(m, i.time), -Infinity)
+  // A plain loop: this runs every frame while an issue is raised and playing.
+  let m = -Infinity
+  for (let k = 0; k < group.length; k++) {
+    m = Math.max(m, group[k].time)
+  }
+  return m
 }
 
 function describe(report: SafetyReport): string {

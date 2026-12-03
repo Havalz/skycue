@@ -166,6 +166,8 @@ export class ConsoleUI extends BaseScriptComponent {
   private composeButton: Button | null = null
   private composeObj: SceneObject | null = null
   private readonly chips = new Map<PresetId, Button>()
+  /** The chips as a list, for the per-frame mirror of the player (no Map iterator per frame). */
+  private readonly chipList: Array<{id: PresetId; button: Button}> = []
   private readonly chipObjs: SceneObject[] = []
   private tickRoot: SceneObject | null = null
   private ticks: SceneObject[] = []
@@ -396,6 +398,7 @@ export class ConsoleUI extends BaseScriptComponent {
       group.registerToggleable(chip, id)
       chip.onTriggerUp.add(() => this.press(`preset ${id}`, () => this.player.load(id, true)))
       this.chips.set(id, chip)
+      this.chipList.push({id, button: chip})
       this.chipObjs.push(obj)
       chipItems.push(item(obj, CHIP.w[id], CHIP.h))
     }
@@ -741,10 +744,13 @@ export class ConsoleUI extends BaseScriptComponent {
     // Mirror the player: `isOn` is a silent set. `toggle()` is explicit, and the
     // group (all-off not allowed) would turn the last chip back on while a dev
     // show that has no chip is loaded.
-    for (const [id, chip] of this.chips) {
-      const on = id === p.presetId
-      if (chip.isOn !== on) {
-        chip.isOn = on
+    // Index loop over a list made once: iterating the Map made an iterator and a pair per chip every frame.
+    const preset = p.presetId
+    for (let k = 0; k < this.chipList.length; k++) {
+      const chip = this.chipList[k]
+      const on = chip.id === preset
+      if (chip.button.isOn !== on) {
+        chip.button.isOn = on
       }
     }
     if (this.slider && !this.scrubbing && p.duration > 0) {
@@ -775,10 +781,11 @@ export class ConsoleUI extends BaseScriptComponent {
     const group = this.fadeGroup()
     const k = smoothstep((getTime() - this.recedeStart) / Theme.MotionS.uiFade)
     this.recede = k >= 1 ? this.recedeTo : this.recedeFrom + (this.recedeTo - this.recedeFrom) * k
-    for (const obj of [...this.chipObjs, this.composeObj]) {
-      if (obj) {
-        group.setOpacityScale(obj, this.recede)
-      }
+    for (let k = 0; k < this.chipObjs.length; k++) {
+      group.setOpacityScale(this.chipObjs[k], this.recede)
+    }
+    if (this.composeObj) {
+      group.setOpacityScale(this.composeObj, this.recede)
     }
   }
 

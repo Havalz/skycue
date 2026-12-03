@@ -21,6 +21,9 @@
 //              down, since a larger formation can lengthen a move), checks
 //              the whole show again, and repeats until the show is safe or a
 //              round makes no progress (P4 review).
+//   A single group's fix keeps fixing what it causes with the same loop
+//              (applyFixLoopSteps): its own fix is round 1, then Fix all
+//              rounds while issues are left (decision after the P4 review).
 //
 // After a fix only the affected parts are recompiled (Compiler.recompileScene
 // or Compiler.retimeTransition) and only the affected segments are checked
@@ -66,6 +69,8 @@ export interface FixResult {
   rechecked: number[]
   /** Set by Fix all: the issue groups it started from, the rounds it ran. */
   all?: {groups: number; rounds: number}
+  /** Set by a single group's fix when the Fix all loop then fixed what it caused: the extra fixes applied. */
+  followUps?: number
 }
 
 /** The prepared-fix key of Fix all (a show with more than one issue group). */
@@ -116,7 +121,7 @@ export function fixButtonFor(report: SafetyReport): {all: boolean; groups: numbe
  */
 export function fixedCardCopy(before: CompiledShow, issue: SafetyIssue, fix: FixResult): string {
   const {lit, litBefore} = litCost(before, fix.show)
-  if (fix.all) {
+  if (fix.all || fix.followUps) {
     // The total cost: time added or saved, and the scene that lost the most lit drones.
     return Copy.fixedAll(fix.report.closestPassM, fix.show.duration - before.duration, lit, litBefore)
   }
@@ -192,8 +197,9 @@ export interface PreparedFix {
 
 /**
  * Prepares what the card's one button will do: with one issue group, that
- * group's fix (applied to its worst issue), keyed by the group key; with more
- * than one, Fix all, keyed FIX_ALL_KEY.
+ * group's fix (applied to its worst issue, then the Fix all loop for whatever
+ * it caused: applyFixLoopSteps), keyed by the group key; with more than one,
+ * Fix all, keyed FIX_ALL_KEY. Either way the button ends safe or Partly fixed.
  */
 export function prepareFixes(show: CompiledShow, report: SafetyReport, limits: SafetyLimits = DEFAULT_SAFETY_LIMITS): PreparedFix[] {
   return drain(prepareFixesSteps(show, report, limits))
@@ -214,7 +220,8 @@ export function* prepareFixesSteps(
     if (group.worst.fix === null) {
       continue
     }
-    const fix = yield* applyFixSteps(show, report, group.worst, limits)
+    // The group's fix, then the Fix all loop for anything it caused.
+    const fix = yield* applyFixLoopSteps(show, report, group.worst, limits)
     if (fix) {
       out.push({key: group.key, fix})
     }
@@ -237,10 +244,79 @@ export function fixAll(show: CompiledShow, report: SafetyReport, limits: SafetyL
  */
 export function* fixAllSteps(show: CompiledShow, report: SafetyReport, limits: SafetyLimits = DEFAULT_SAFETY_LIMITS): Steps<FixResult> {
   const startGroups = groupIssues(report).length
-  let cur = {show, report}
+  const loop = yield* fixRoundsSteps({show, report}, 0, limits)
+  const left = loop.best.report.issues.length
+  const change =
+    `Fix all: ${startGroups} issue groups, ${loop.rounds} round${loop.rounds === 1 ? "" : "s"}, ` +
+    `${left === 0 ? "safe" : `${left} issues left (no fix made progress)`}` +
+    (loop.changes.length ? ` | ${loop.changes.join(" | ")}` : "")
+  const finalShow = {...loop.best.show, log: [...show.log, change]}
+  return {
+    show: finalShow,
+    report: loop.best.report,
+    change,
+    rechecked: show.segments.map((_, i) => i),
+    all: {groups: startGroups, rounds: loop.rounds},
+  }
+}
+
+/**
+ * One issue group's fix, then the Fix all loop for whatever it caused
+ * (decision after the P4 review): the group's own fix is round 1, and while
+ * issues are left (a larger formation can make a move too fast, a respaced
+ * move can crowd the next one), further Fix all rounds run, up to
+ * FIX_ALL_MAX_ROUNDS in total, keeping the best result. So every fix button
+ * ends either safe or in "Partly fixed". The group's own fix is always kept,
+ * even when the follow-up rounds make no progress (the press is never a
+ * no-op). `followUps` counts the extra fixes applied after it.
+ */
+export function* applyFixLoopSteps(
+  show: CompiledShow,
+  report: SafetyReport,
+  issue: SafetyIssue,
+  limits: SafetyLimits = DEFAULT_SAFETY_LIMITS,
+): Steps<FixResult | null> {
+  const first = yield* applyFixSteps(show, report, issue, limits)
+  if (!first || first.report.issues.length === 0) {
+    // Safe after the group's own fix (its recheck covers every segment the fix changed).
+    return first
+  }
+  const loop = yield* fixRoundsSteps({show: first.show, report: first.report}, 1, limits)
+  if (loop.changes.length === 0) {
+    // Nothing more helped: the group's own fix stands, with the full check's report.
+    return {...first, report: loop.best.report}
+  }
+  const left = loop.best.report.issues.length
+  const change =
+    `${first.change} | then Fix all on what it caused: ${loop.rounds} round${loop.rounds === 1 ? "" : "s"} in total, ` +
+    `${left === 0 ? "safe" : `${left} issues left (no fix made progress)`} | ${loop.changes.join(" | ")}`
+  // first.show.log already ends with first.change; replace that line with the whole story.
+  const finalShow = {...loop.best.show, log: [...show.log, change]}
+  return {
+    show: finalShow,
+    report: loop.best.report,
+    change,
+    rechecked: show.segments.map((_, i) => i),
+    followUps: loop.changes.length,
+  }
+}
+
+/**
+ * The Fix all loop: each round applies the matching fix to every issue group
+ * of the current report (Respace and the move Respace first, then Slow down),
+ * then checks the whole show again. It repeats until the show is safe, a round
+ * makes no progress, or FIX_ALL_MAX_ROUNDS rounds ran (counting `roundsBefore`),
+ * and returns the best show it reached and the changes that led there.
+ */
+function* fixRoundsSteps(
+  start: {show: CompiledShow; report: SafetyReport},
+  roundsBefore: number,
+  limits: SafetyLimits,
+): Steps<{best: {show: CompiledShow; report: SafetyReport}; changes: string[]; rounds: number}> {
+  let cur = start
   let best = cur
   const changes: string[] = []
-  let rounds = 0
+  let rounds = roundsBefore
   while (cur.report.issues.length > 0 && rounds < FIX_ALL_MAX_ROUNDS) {
     rounds++
     const done = new Set<string>()
@@ -267,19 +343,7 @@ export function* fixAllSteps(show: CompiledShow, report: SafetyReport, limits: S
     best = cur
     changes.push(...roundChanges)
   }
-  const left = best.report.issues.length
-  const change =
-    `Fix all: ${startGroups} issue groups, ${rounds} round${rounds === 1 ? "" : "s"}, ` +
-    `${left === 0 ? "safe" : `${left} issues left (no fix made progress)`}` +
-    (changes.length ? ` | ${changes.join(" | ")}` : "")
-  const finalShow = {...best.show, log: [...show.log, change]}
-  return {
-    show: finalShow,
-    report: best.report,
-    change,
-    rechecked: show.segments.map((_, i) => i),
-    all: {groups: startGroups, rounds},
-  }
+  return {best, changes, rounds}
 }
 
 /** Lower is better: the issue count first, then the total excess over the limits (each below 1). */
