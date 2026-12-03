@@ -4,7 +4,7 @@
 // tools/core-tests.ts bakes again in memory and fails if this file is stale
 // (exact match and the same inputs hash). Format: see Core/Bake.ts.
 //
-// Inputs hash (sha256): 25150ca69b235ae2b9b5705b1cb2165c17f6c1d670a3d346c50fd342e33a6989
+// Inputs hash (sha256): 00f7613b8ebce284dba054d1edc0e3a88677297bf9f9fd168299114a29b7df9b
 // Inputs: Assignment.ts, Bake.ts, Compiler.ts, Fixes.ts, Presets.ts, Safety.ts, Shapes.ts, ShowSpec.ts, StrokeFont.ts, Tokens.ts, Venue.ts
 // Presets: opening (78 s, safe, 0 prepared fixes), celebration (84 s, 3 issues, 1 prepared fixes)
 
@@ -12,7 +12,7 @@ import type {BakedPresets} from "./Bake"
 
 export const BAKED_PRESETS: BakedPresets = {
  "format": "skycue.baked.v1",
- "hash": "25150ca69b235ae2b9b5705b1cb2165c17f6c1d670a3d346c50fd342e33a6989",
+ "hash": "00f7613b8ebce284dba054d1edc0e3a88677297bf9f9fd168299114a29b7df9b",
  "entries": [
   {
    "id": "opening",

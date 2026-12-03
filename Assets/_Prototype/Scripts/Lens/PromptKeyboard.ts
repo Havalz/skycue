@@ -4,7 +4,9 @@
 // opens a Text keyboard with its own preview and a Done key, and hands the
 // owner every text change, the submitted text on Done, and a close without
 // Done. The text it reports is cleaned like the server does (Core cleanPrompt:
-// control characters out, at most 280 characters).
+// control characters out, at most 280 characters); each change also carries the
+// cleaned length before the cut, so the card can show "Trimmed to 280
+// characters" before Done (decision after P5t: nothing is cut silently).
 //
 // Verified in Preview 1 (SPECS 27 simulation, LS 5.25, Dec 3, 2026): the
 // request opens the keyboard (onKeyboardStateChanged true), text typed on the
@@ -14,13 +16,16 @@
 // it, so tests type through devType / devDone, which call the same handlers
 // the system calls.
 
-import {PROMPT_MAX_CHARS, cleanPrompt} from "../Core/ShowSpec"
+import {PROMPT_MAX_CHARS, cleanPrompt, collapsePrompt} from "../Core/ShowSpec"
 
 const TAG = "[Keyboard]"
 
 export interface PromptKeyboardHandlers {
-  /** Every keystroke: the text so far, cleaned. */
-  changed(text: string): void
+  /**
+   * Every keystroke: the text so far, cleaned (at most 280 characters, as it would be sent), and the
+   * length of the cleaned text before the cut, so the card can count it and say when it will be trimmed.
+   */
+  changed(text: string, chars: number): void
   /** Done with the text, cleaned (may be empty). The keyboard is already dismissed. */
   submitted(text: string): void
   /** Closed without Done (the user dismissed it, or another request took it). */
@@ -98,7 +103,7 @@ export class PromptKeyboard {
       return
     }
     this.raw = text
-    this.handlers.changed(cleanPrompt(text))
+    this.handlers.changed(cleanPrompt(text), collapsePrompt(text).length)
   }
 
   private done(): void {

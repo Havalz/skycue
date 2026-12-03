@@ -21,7 +21,16 @@ import {
   solveAssignmentSteps,
 } from "../Assets/_Prototype/Scripts/Core/Assignment"
 import {hydrateEntry, hydrateReport, hydrateShow, roundShow, serializeReport, serializeShow} from "../Assets/_Prototype/Scripts/Core/Bake"
-import {ChunkPlanner, type FramePlanner, planFrames, stageClass} from "../Assets/_Prototype/Scripts/Core/ChunkPlanner"
+import {
+  ChunkPlanner,
+  ENGINE_PAUSE_LIMIT_MS,
+  type FramePlanner,
+  OWN_CHUNK_LIMIT_MS,
+  enginePauseExcessMs,
+  ownChunkMs,
+  planFrames,
+  stageClass,
+} from "../Assets/_Prototype/Scripts/Core/ChunkPlanner"
 import {
   type CompiledShow,
   DEFAULT_ENVELOPE,
@@ -77,7 +86,17 @@ import {
   minSeparation,
 } from "../Assets/_Prototype/Scripts/Core/Safety"
 import {buildFormation, extentOf} from "../Assets/_Prototype/Scripts/Core/Shapes"
-import {SHAPE_KINDS, SHOW_SPEC_VERSION, type ShapeKind, ShowSpecLimits, TEXT_CHARSET, validateShowSpec} from "../Assets/_Prototype/Scripts/Core/ShowSpec"
+import {
+  PROMPT_MAX_CHARS,
+  SHAPE_KINDS,
+  SHOW_SPEC_VERSION,
+  type ShapeKind,
+  ShowSpecLimits,
+  TEXT_CHARSET,
+  cleanPrompt,
+  collapsePrompt,
+  validateShowSpec,
+} from "../Assets/_Prototype/Scripts/Core/ShowSpec"
 import {Copy, Motion, SHOW_COLOR_NAMES, ShowPalette, cardNumbers, formatNumber} from "../Assets/_Prototype/Scripts/Core/Tokens"
 import {Venue, type Vec3M} from "../Assets/_Prototype/Scripts/Core/Venue"
 import {BAKED_FILE, BAKED_SIZE_LIMIT_BYTES, bakeAll, bakeInputsHash} from "./bake-common"
@@ -507,6 +526,42 @@ section("Typed prompt: card text and chooser copy (decision after P5r)")
   const punct = `${"a".repeat(60)} b, c: ${"d".repeat(40)}`
   check("no dangling punctuation before …", !/[,.;:!-]…$/.test(Copy.promptForCard(punct, 72)), Copy.promptForCard(punct, 72))
   console.log(`  280 characters on the card: "${Copy.promptForCard(long, 72)}" | typing: "${tail}"`)
+}
+
+section("Typed prompt: counter and trim notice (decision after P5t: nothing is cut silently)")
+{
+  check("counter copy", Copy.promptCount(214, PROMPT_MAX_CHARS) === "214 / 280" && Copy.promptCount(0, PROMPT_MAX_CHARS) === "0 / 280",
+    Copy.promptCount(214, PROMPT_MAX_CHARS))
+  check("trim notice copy", Copy.promptTrimmed(PROMPT_MAX_CHARS) === "Trimmed to 280 characters", Copy.promptTrimmed(PROMPT_MAX_CHARS))
+  // cleanPrompt is collapsePrompt cut to 280: the counter counts what is cleaned, the cut happens only above 280.
+  const rand2803 = rng(2803)
+  const alphabet = "ab cd\n\t\u0000\u0007é!.,  "
+  let same = 0
+  let over = 0
+  let atMost = 0
+  const cases = 500
+  for (let k = 0; k < cases; k++) {
+    const n = Math.floor(rand2803() * 420)
+    let raw = ""
+    for (let i = 0; i < n; i++) {
+      raw += alphabet.charAt(Math.floor(rand2803() * alphabet.length))
+    }
+    const full = collapsePrompt(raw)
+    const sent = cleanPrompt(raw)
+    if (sent === full.slice(0, PROMPT_MAX_CHARS).trim()) {
+      same++
+    }
+    if (full.length > PROMPT_MAX_CHARS) {
+      over++
+    } else if (sent === full) {
+      atMost++
+    }
+  }
+  check(`cleanPrompt = collapsePrompt cut to 280 on ${cases} random texts`, same === cases, `${same} of ${cases}`)
+  check("at most 280 cleaned characters: sent whole (no notice needed)", atMost === cases - over, `${atMost} of ${cases - over}`)
+  check("the random texts reach both sides of the limit", over > 20 && cases - over > 20, `${over} over`)
+  check("collapse keeps the length the counter shows", collapsePrompt("  Aurora\n\nover   a lake  ").length === 18)
+  check("non-strings collapse to empty", collapsePrompt(42) === "" && collapsePrompt(null) === "")
 }
 
 // ---------------------------------------------------------------- safety
@@ -1358,6 +1413,46 @@ section("Chunk planner: one slow chunk cannot stall later chunks (decision after
   for (let i = 0; i < 10; i++) h.note("assignment 2 cost", 24)
   check("Steady 24 ms chunks still stop the frame after one chunk", h.shouldStop(0.1, "assignment 3 cost", BUDGET), h.predict("assignment 3 cost").toFixed(1))
   check("A class not seen yet predicts 0 (the first chunk always runs)", new ChunkPlanner().predict("formation 1") === 0)
+}
+
+section("Frame rule: a single-chunk engine pause is accepted and reported (spec section 5, final)")
+{
+  const budget = 20
+  check("limits: ours under 50 ms, a pause frame under 100 ms", OWN_CHUNK_LIMIT_MS === 50 && ENGINE_PAUSE_LIMIT_MS === 100)
+  // A frame as ShowPlayer.stepJob sees it: chunks [ms, predicted ms before the chunk ran].
+  const frame = (chunks: Array<[number, number]>): {sum: number; own: number; pauses: number} => {
+    let sum = 0
+    let pauses = 0
+    let excess = 0
+    for (const [ms, predicted] of chunks) {
+      sum += ms
+      const e = enginePauseExcessMs(ms, predicted, budget)
+      if (e > 0) {
+        pauses++
+        excess = e
+      }
+    }
+    return {sum, own: ownChunkMs(sum, pauses, excess), pauses}
+  }
+  const accepted = (f: {sum: number; own: number}): boolean => f.own < OWN_CHUNK_LIMIT_MS && f.sum < ENGINE_PAUSE_LIMIT_MS
+  // The two P5r fix-all failures, with their logged class averages: one chunk 37.4 ms (average 0.0) in a 56.8 ms
+  // frame, and one 42.5 ms (average 3.2) in a 53.4 ms frame. The rest of each frame was ordinary planned work.
+  const p5rA = frame([[19.4, 1.5], [37.4, 0.0]])
+  const p5rB = frame([[10.9, 2.0], [42.5, 3.2]])
+  check("P5r prompt 2 spike: one pause, ours under 50, accepted", p5rA.pauses === 1 && accepted(p5rA) && Math.abs(p5rA.sum - 56.8) < 1e-9,
+    `sum ${p5rA.sum.toFixed(1)} own ${p5rA.own.toFixed(1)}`)
+  check("P5r prompt 3 spike: one pause, ours under 50, accepted", p5rB.pauses === 1 && accepted(p5rB) && Math.abs(p5rB.sum - 53.4) < 1e-9,
+    `sum ${p5rB.sum.toFixed(1)} own ${p5rB.own.toFixed(1)}`)
+  // Real overloads still fail: a steadily heavy class (its prediction is heavy, so it is ours), and two spikes in one frame.
+  const heavy = frame([[24, 22], [27, 23]])
+  check("a heavy class is our work, not a pause: fails at 51 ms", heavy.pauses === 0 && heavy.own === 51 && !accepted(heavy))
+  const two = frame([[31, 0], [33, 1]])
+  check("two spikes in one frame are not a single-chunk pause: fails", two.pauses === 2 && two.own === two.sum && !accepted(two))
+  const huge = frame([[5, 2], [97, 3]])
+  check("a single pause whose frame reaches 100 ms fails", huge.pauses === 1 && huge.own < OWN_CHUNK_LIMIT_MS && !accepted(huge), `sum ${huge.sum}`)
+  check("a chunk just under 30 ms over its prediction is ours", enginePauseExcessMs(31.9, 2, budget) === 0 && enginePauseExcessMs(32, 2, budget) === 30)
+  check("a frame with no pause is unchanged", ownChunkMs(44.7, 0, 0) === 44.7)
+  console.log(`  P5r spikes: ${p5rA.sum.toFixed(1)} ms frame -> ours ${p5rA.own.toFixed(1)} ms; ${p5rB.sum.toFixed(1)} ms frame -> ours ${p5rB.own.toFixed(1)} ms`)
 }
 
 section("Compile benchmark (Node)")

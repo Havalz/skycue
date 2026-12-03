@@ -18,6 +18,34 @@
 /** Weight of the newest chunk in the moving average (0..1). */
 export const PREDICT_WEIGHT = 0.3
 
+// ---------------------------------------------------------------- frame rule (spec section 5, final)
+//
+// Our own chunks (and the load step) stay under OWN_CHUNK_LIMIT_MS per frame
+// while composing or checking. A chunk that runs PAUSE_EXCESS over its
+// prediction (its class's moving average before it ran) is an engine pause:
+// no prediction can see it coming, and its excess alone could take a frame
+// planned at the budget past the limit. When exactly one such chunk is in a
+// frame, its excess is the pause and its predicted part still counts as ours;
+// the frame is accepted if it stays under ENGINE_PAUSE_LIMIT_MS, and it is
+// counted and reported in the evidence, not as an open issue. Two such chunks
+// in one frame are not a single-chunk pause, so nothing leaves our time.
+
+/** Our own chunk time in one compose or check frame stays under this, ms. */
+export const OWN_CHUNK_LIMIT_MS = 50
+/** A frame with a single-chunk engine pause (or a pause between chunks) is accepted under this, ms. */
+export const ENGINE_PAUSE_LIMIT_MS = 100
+
+/** How far a chunk ran over its prediction if that makes it an engine pause (at least ownLimit - budget), else 0, ms. */
+export function enginePauseExcessMs(chunkMs: number, predictedMs: number, budgetMs: number): number {
+  const excess = chunkMs - predictedMs
+  return excess >= OWN_CHUNK_LIMIT_MS - budgetMs ? excess : 0
+}
+
+/** Our own chunk time in a frame: the chunk sum, less the pause when the frame has exactly one, ms. */
+export function ownChunkMs(chunkSumMs: number, pauses: number, pauseExcessMs: number): number {
+  return pauses === 1 ? chunkSumMs - pauseExcessMs : chunkSumMs
+}
+
 /** Stage class of a chunk label: "assignment 4 augment" and "assignment 5 augment" are one class. */
 const stageClasses = new Map<string, string>()
 export function stageClass(label: string): string {

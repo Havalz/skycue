@@ -7,8 +7,9 @@
 // pressing Compose again closes the chooser and resumes a show that was
 // playing. "Use sample" sends the next of the three sample prompts (they still
 // cycle). "Your idea" opens the system keyboard (PromptKeyboard); the card
-// shows the latest typed words, Done sends the typed text (cleaned like the
-// server does, at most 280 characters) and shows it on the prompt card. Done
+// shows the latest typed words and a counter ("214 / 280"), or "Trimmed to 280
+// characters" once the text is longer; Done sends the typed text (cleaned like
+// the server does, at most 280 characters) and shows it on the prompt card. Done
 // with nothing typed, or closing the keyboard, goes back to the chooser.
 // Either way the prompt goes to the Edge Function the same way:
 //
@@ -185,11 +186,11 @@ export class ComposeFlow {
       return
     }
     this.stage = "typing"
-    this.card.showTyping("")
+    this.card.showTyping("", 0)
     this.keyboard.open({
-      changed: (text) => {
+      changed: (text, chars) => {
         if (this.stage === "typing") {
-          this.card.showTyping(text)
+          this.card.showTyping(text, chars)
         }
       },
       submitted: (text) => {

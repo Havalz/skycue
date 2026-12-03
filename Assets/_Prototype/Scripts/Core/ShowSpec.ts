@@ -98,14 +98,22 @@ export const PROMPT_MAX_CHARS = 280
  * so the prompt card shows exactly what the server reads.
  */
 export function cleanPrompt(value: unknown): string {
+  return collapsePrompt(value).slice(0, PROMPT_MAX_CHARS).trim()
+}
+
+/**
+ * cleanPrompt before the 280 cut: control characters become spaces and
+ * whitespace collapses. Its length is what the typing card counts ("214 / 280"),
+ * so the card can say "Trimmed to 280 characters" before Done sends the cut
+ * text (decision after P5t: nothing is cut silently).
+ */
+export function collapsePrompt(value: unknown): string {
   if (typeof value !== "string") {
     return ""
   }
   return value
     .replace(/[\u0000-\u001f\u007f-\u009f]/g, " ")
     .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, PROMPT_MAX_CHARS)
     .trim()
 }
 

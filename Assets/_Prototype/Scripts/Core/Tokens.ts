@@ -173,6 +173,10 @@ export const Copy = {
   yourIdea: "Your idea",
   /** The prompt card while the keyboard is open and nothing is typed yet. */
   typeHint: "Type your show, then Done",
+  /** The typing card's counter (decision after P5t), in textMuted: characters so far against the limit. */
+  promptCount: (chars: number, maxChars: number): string => `${formatNumber(chars)} / ${formatNumber(maxChars)}`,
+  /** Replaces the counter, in warn, once the text is longer than the limit: shown before Done sends the cut text. */
+  promptTrimmed: (maxChars: number): string => `Trimmed to ${formatNumber(maxChars)} characters`,
   /**
    * A prompt as the card shows it, at most `maxChars`: the start, cut at a
    * word with "…" (composing), or with `fromEnd` the end, so the latest

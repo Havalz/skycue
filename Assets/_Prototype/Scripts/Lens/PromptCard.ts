@@ -24,12 +24,25 @@
 // card shows its start (or, while typing, its end) cut at a word with "…";
 // the whole prompt is what is sent.
 //
+// Typing counter (decision after P5t): while typing, a footer row counts the
+// cleaned characters against the limit ("214 / 280", textMuted). Once the text
+// is longer than 280, the footer reads "Trimmed to 280 characters" in warn
+// before Done sends the cut text, so nothing is cut silently. The counter
+// (7.4 cm) does not fit beside "Your idea" (7.2 cm) on the 14 cm headline row,
+// and the notice (20.8 cm) wraps to two lines, so the footer sits at the bottom
+// and the typed words above it keep 2 lines (counter) or 1 line (notice);
+// the typed words shown are the end of what will be sent. Lens Text drops a
+// line unless the first line's whole line box (1.302 em) plus the pitch of
+// each further line fits its rect, so the body rect is sized by whole lines
+// and the footer takes the rest of the card.
+//
 // Built at runtime under the console host; UIKit's Frame draws the plate.
 
 import {Button} from "UIKit.lspkg/Scripts/Components/Button/Button"
 import {VisibilityGroup} from "UIKit.lspkg/Scripts/Utility/VisibilityGroup"
 import {createChildSceneObjectWithParentLayer} from "UIKit.lspkg/Scripts/Utility/SceneUtilities"
 
+import {PROMPT_MAX_CHARS} from "../Core/ShowSpec"
 import {Copy, Layout, type TokenColorName, smoothstep} from "../Core/Tokens"
 import * as Theme from "./SkycueTheme"
 import {START_VIEWPOINT_LOCAL} from "./StagePlacement"
@@ -51,8 +64,12 @@ export const PROMPT_CARD = {
    * (prompt 1), measured in P4 to fit 5 label-size lines with its quotes; every sample shows whole.
    */
   promptChars: 74,
-  /** Typing card: the latest words under the headline (4 lines). */
-  typingChars: 56,
+  /** Typing card: the latest words between the headline and the one-line counter (2 lines of about 14). */
+  typingChars: 28,
+  typingLines: 2,
+  /** Typing card over the limit: the latest words above the two-line "Trimmed to 280 characters" (1 line). */
+  typingCharsTrimmed: 14,
+  typingLinesTrimmed: 1,
   /** Chooser: the top line, then two full-width primary-size buttons. */
   chooserLineCm: 1.75,
   buttonCm: Layout.primaryButtonMinHeightCm,
@@ -82,6 +99,13 @@ export class PromptCard {
   private headline: Text | null = null
   private body: Text | null = null
   private headlineToken: TokenColorName = "warn"
+  private footer: Text | null = null
+  private footerToken: TokenColorName = "textMuted"
+  /** Body lines while typing (the footer takes the rest of the card); 0 = the body fills its space. */
+  private bodyLines = 0
+  /** Label line box and line pitch on this card, cm (set at build from the real distance). */
+  private lineBoxCm = 2.16
+  private linePitchCm = 1.67
   private ready = false
   private visible = false
   private shownAt = -1
@@ -122,6 +146,12 @@ export class PromptCard {
       return [this.chooserLine ? this.chooserLine.text : "", ""]
     }
     return [this.headline ? this.headline.text : "", this.body ? this.body.text : ""]
+  }
+
+  /** The typing footer as shown: the counter or the trim notice, and its color token; "" when not typing (tests read this). */
+  get footerText(): {text: string; token: TokenColorName} {
+    const on = this.visible && this.mode === "typing" && this.footer !== null
+    return {text: on ? this.footer!.text : "", token: this.footerToken}
   }
 
   /** What the card shows now (tests read this). */
@@ -184,6 +214,20 @@ export class PromptCard {
     // A long typed prompt is cut to fit before it is set; Truncate is the safety net, so text never leaves the card.
     this.body.verticalOverflow = VerticalOverflow.Truncate
     this.body.lineSpacing = PROMPT_CARD.lineSpacing
+    this.lineBoxCm = (Theme.capCm("label", this.distanceCm) / Theme.FONT_CAP_TO_EM) * Theme.FONT_LINE_BOX_EM
+    this.linePitchCm = this.lineBoxCm * PROMPT_CARD.lineSpacing
+
+    // The typing footer: label size, wraps (the notice takes two lines), never truncated so the notice always shows.
+    const footerObj = createChildSceneObjectWithParentLayer("PromptFooter", content)
+    this.footer = footerObj.createComponent("Component.Text") as Text
+    Theme.styleTextAt(this.footer, "label", this.footerToken, this.distanceCm)
+    this.footer.horizontalAlignment = HorizontalAlignment.Left
+    this.footer.verticalAlignment = VerticalAlignment.Bottom
+    this.footer.horizontalOverflow = HorizontalOverflow.Wrap
+    this.footer.verticalOverflow = VerticalOverflow.Overflow
+    this.footer.lineSpacing = PROMPT_CARD.lineSpacing
+    footerObj.enabled = false
+
     this.layoutBody(false)
     this.buildChooser(content)
     this.logFit()
@@ -220,12 +264,21 @@ export class PromptCard {
     this.appear()
   }
 
-  /** While the keyboard is open: "Your idea" in `cue`, then the latest typed words (or the hint). */
-  showTyping(text: string): void {
+  /**
+   * While the keyboard is open: "Your idea" in `cue`, then the latest typed words (or the hint), then the
+   * counter ("214 / 280", textMuted), or "Trimmed to 280 characters" in warn once `chars` (the cleaned
+   * length before the cut) is over the limit. `text` is the cleaned text as it would be sent.
+   */
+  showTyping(text: string, chars: number): void {
     if (this.mode !== "typing") {
       this.setMode("typing")
     }
-    const body = text.length > 0 ? `“${Copy.promptForCard(text, PROMPT_CARD.typingChars, true)}”` : Copy.typeHint
+    const over = chars > PROMPT_MAX_CHARS
+    this.setFooter(over ? Copy.promptTrimmed(PROMPT_MAX_CHARS) : Copy.promptCount(chars, PROMPT_MAX_CHARS), over ? "warn" : "textMuted")
+    this.bodyLines = over ? PROMPT_CARD.typingLinesTrimmed : PROMPT_CARD.typingLines
+    const keep = over ? PROMPT_CARD.typingCharsTrimmed : PROMPT_CARD.typingChars
+    const body = text.length > 0 ? `“${Copy.promptForCard(text, keep, true)}”` : Copy.typeHint
+    // setText lays the body out above the footer and rebaselines the fade group after the tint changes.
     this.setText(Copy.yourIdea, body, "cue", text.length > 0 ? "text" : "textMuted")
     this.holdUntil = Infinity
     this.appear()
@@ -314,6 +367,12 @@ export class PromptCard {
       this.headline.getSceneObject().enabled = !chooser
       this.body.getSceneObject().enabled = !chooser
     }
+    if (this.footer) {
+      this.footer.getSceneObject().enabled = mode === "typing"
+    }
+    if (mode !== "typing") {
+      this.bodyLines = 0
+    }
     this.pauseButtons(!chooser)
     // The fade group must pick up what was just enabled.
     this.group?.refresh()
@@ -389,13 +448,36 @@ export class PromptCard {
     this.group?.refresh()
   }
 
-  /** The body fills the card, or the space under the headline row. */
+  /** The typing footer's text and color (the counter in textMuted, the trim notice in warn). */
+  private setFooter(text: string, token: TokenColorName): void {
+    if (!this.footer) {
+      return
+    }
+    this.footer.text = text
+    if (this.footerToken !== token) {
+      this.footerToken = token
+      this.footer.textFill.color = Theme.color(token)
+    }
+  }
+
+  /**
+   * The body fills the card, or the space under the headline row. While typing it holds exactly `bodyLines`
+   * lines (the first line's whole line box plus the pitch of each further line, and 0.05 cm to spare), and the
+   * footer, bottom-aligned, takes the rest of the card down to the inner edge.
+   */
   private layoutBody(underHeadline: boolean): void {
     if (!this.body) {
       return
     }
     const top = INNER_H / 2 - (underHeadline ? PROMPT_CARD.headlineCm : 0)
-    this.body.layoutRect = Rect.create(-INNER_W / 2, INNER_W / 2, -INNER_H / 2, top)
+    let bottom = -INNER_H / 2
+    if (this.bodyLines > 0) {
+      bottom = top - (this.lineBoxCm + (this.bodyLines - 1) * this.linePitchCm + 0.05)
+      if (this.footer) {
+        this.footer.layoutRect = Rect.create(-INNER_W / 2, INNER_W / 2, -INNER_H / 2, bottom)
+      }
+    }
+    this.body.layoutRect = Rect.create(-INNER_W / 2, INNER_W / 2, bottom, top)
   }
 
   private eyeWorld(): vec3 {

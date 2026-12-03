@@ -801,3 +801,44 @@ One entry per session, newest last. Format: date, goal, agents and skills, what 
 **Next step.** Haval reviews `p5t-chooser.png` and `p5t-typing.png`, tries "Your idea" in Preview 1 with the Mac keyboard, decides on the chunk spikes, and commits.
 
 **Learned.** The keyboard opens in the visible preview but never in the headless one, and injected keys never reach it, so the proof needs one human keystroke plus a seam that calls the very same handlers.
+
+## 2026-12-03 · P5t decisions (P5f): final frame rule, typing counter and trim notice
+
+**Goal.** Two small decisions, then stop: (1) record the frame rule as final in the spec (our own chunks under 50 ms per frame; an occasional single-chunk engine pause under 100 ms is accepted and reported in the evidence, not as an open issue) and remove it from the report's open issues; (2) while typing, the prompt card counts characters ("214 / 280", textMuted), and over 280 it says "Trimmed to 280 characters" (warn) before sending, so nothing is cut silently; extend the `typed-prompt` LEAF scenario. Run every LEAF scenario with Lens Studio in front. No Gemini.
+
+**Agents and skills.** No agents. Skills: `ls-clad:specs-leaf-write-scenarios`, `ls-clad:specs-leaf-run-in-preview`, `ls-clad:editor-api` (`save-project-safe`). Tools: Lens Studio MCP (recompile, logs, scene-graphql, preview camera, screenshots, LEAF). Node `npx tsx` for the core and edge tests and the re-bake; fontTools in a scratchpad venv to measure the new strings with the font's advance widths.
+
+**What changed.**
+- **Frame rule:**
+  - `Core/ChunkPlanner.ts` gains `OWN_CHUNK_LIMIT_MS` 50, `ENGINE_PAUSE_LIMIT_MS` 100, `enginePauseExcessMs` (a chunk at least 30 ms over its prediction, its class's moving average before it ran, is an engine pause) and `ownChunkMs` (with exactly one such chunk in a frame, its excess leaves our time; its predicted part stays ours).
+  - `Lens/ShowPlayer.ts` uses them in `stepJob` and reports `longestOwnChunkSumMs`, `pauseFrames`, `longestPauseFrameMs` and `longestPause` per job (StagedResult, the compose log line, the slow-frame line). The start step is never a pause.
+  - `FixAllScenario.ts` asserts ours < 50 ms and every frame < 100 ms, and prints the pause frames; `CheckHoldScenario.ts` prints them.
+- **Typing counter:**
+  - `Core/ShowSpec.ts`: `collapsePrompt` (cleanPrompt before the 280 cut; `cleanPrompt` is now `collapsePrompt` cut to 280, same output).
+  - `Core/Tokens.ts`: `Copy.promptCount` ("214 / 280") and `Copy.promptTrimmed` ("Trimmed to 280 characters"). Presets re-baked (hash `00f7613b…`, only the hash lines changed).
+  - `Lens/PromptKeyboard.ts`: `changed(text, chars)` also gives the cleaned length before the cut. `Lens/ComposeFlow.ts` passes it on.
+  - `Lens/PromptCard.ts`: a footer row in typing mode, the counter in textMuted, or the notice in warn (two lines). Measured at the card's 98 cm: the counter (7.4 cm) does not fit beside "Your idea" (7.2 cm) on the 14 cm row; the notice is 20.8 cm. The typed words keep 2 lines (28 characters) above the counter, or 1 line (14) above the notice; the body rect is sized by whole line boxes.
+  - `TypedPromptScenario.ts`: the counter on open and on every keystroke, 280 / 281 / back to 279, the notice on screen when Done is pressed, the typing card over the limit; new screenshot phase `trimmed` (`LeafIndex.ts`).
+- **Tests:** `tools/core-tests.ts` gains the counter and trim section (copy; `cleanPrompt` = `collapsePrompt` cut to 280 on 500 random texts) and the frame rule section (the two P5r spikes replayed with their logged class averages; a heavy class, two spikes in one frame and a 102 ms pause frame still fail).
+- **Docs:** `docs/PROTOTYPE_SPEC.md` (status line, sections 3, 5, 8, 10); `docs/prototype/PROTOTYPE_REPORT.md` (P5f decisions table and evidence, open issues 1 and 14 removed and the list renumbered, the typed prompt issue updated, console-reach-ik updated). Screenshots `docs/prototype/p5f-typing-counter.png`, `p5f-typing-trimmed.png`.
+
+**How it was verified.**
+- Core tests 523 passed, 0 failed (was 508); edge tests 104 passed, 0 failed. Mutation check: `ownChunkMs` without the pause subtraction fails 3 tests; restored.
+- LEAF in Preview 1, Lens Studio in front, start pose, serial runs: 12 of 13 scenarios pass.
+  - `typed-prompt`: counter "0 / 280" on open, 65 of 65 keystrokes right, "280 / 280" at the limit, "Trimmed to 280 characters" (warn) at 281 and on screen at Done, "279 / 280" back under it, 320 characters sent as 280, 0 Gemini calls. The first call timed out with no RUNS line: it reached the panel 5 s after enabling `LEAF Plugin Bridge` reloaded the Lens; after a scenario listing every run returned a status.
+  - `fix-all` ×6 (prompts 1–3, before and after moving the rule into Core) and `check-hold` ×2 pass. Ours per frame 20.6–33.6 ms. One single-chunk pause seen live: prompt 2, `assignment 3` 46.1 ms (predicted 0.1 ms) in a 51.3 ms frame, ours 30.1 ms, reported and passed; under the old assertion this run would have failed.
+  - `console-reach-ik` failed 2 of 2: `Error: [IK right] ray failed to converge on "PlayPause"` (unchanged code, report open issue 6).
+  - Also passed: opening-plays (4.00x), scrub-pauses, console-buttons, system-events, celebration-conflict-respace, crossfire-slowdown, ai-fallback (404 after 3.46 s), ai-live in mode `fail`, partly-fixed.
+- Screenshots: a first card layout lost a body line to Lens Text truncation (2 lines need the first line box plus one pitch, 3.83 cm, and had 3.43 cm); fixed and re-captured.
+- Logger after the last recompile: 0 errors; 4 warning kinds, none from project code (depth-format fallback, SceneMaterialBatcher "batching retries exhausted" and "parameter group created", UIKit `capitilizationOverride`). `start()` blocked 5.8 ms.
+- Saved with `save-project-safe`: 0 AiPreviewAgent objects, all seven `_DevTest` objects and `LEAF Plugin Bridge` disabled, Preview 1 camera at the start pose (0, −104, −184), pitch −12° (it had drifted to z −164.15 before the session's runs). `Scene.scene` unchanged on disk.
+
+**Open issues.**
+- `console-reach-ik` now fails 2 of 2 (P5r 1 of 2); not investigated, Haval to decide.
+- The pause rule relies on the class prediction: a first chunk of an unseen class predicts 0 ms, so an unusually heavy first chunk of our own (30 ms or more) would count as a pause. None seen; the per-frame budget keeps ordinary first chunks far below that.
+- Over the limit the typing card shows 1 line of the idea; the keyboard's own preview still shows everything typed (it cannot be capped). Real Mac-keyboard typing was not re-checked in P5f.
+- The start pose is an editor setting and had drifted; it was restored.
+
+**Next step.** Haval reviews `p5f-typing-counter.png` and `p5f-typing-trimmed.png`, decides on `console-reach-ik`, and commits.
+
+**Learned.** Lens Text truncates whole lines against the first line's full line box, not the line pitch, so a rect that "fits two lines" by pitch shows one; size text rects by line box plus pitch, and check them in a screenshot, not only in the test strings.

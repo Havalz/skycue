@@ -22,6 +22,9 @@
 // frame runs chunks until COMPOSE_FRAME_BUDGET_MS is spent, so no frame
 // blocks for long while composing (P4 review: at most 50 ms). The longest
 // frame, the longest single chunk and the longest real frame are logged.
+// Frame rule (spec section 5, final): our own chunk time per frame stays under
+// 50 ms; one chunk that runs 30 ms or more over its prediction is an engine
+// pause, accepted when its frame stays under 100 ms, and counted and reported.
 //
 // Play while checking (decision after the P4 review): a runtime show loads
 // and plays as soon as its compile is done. The safety check and the fix
@@ -56,7 +59,13 @@
 // first use, staged) and never appears in the console.
 
 import {hydrateEntry} from "../Core/Bake"
-import {ChunkPlanner} from "../Core/ChunkPlanner"
+import {
+  ChunkPlanner,
+  ENGINE_PAUSE_LIMIT_MS,
+  OWN_CHUNK_LIMIT_MS,
+  enginePauseExcessMs,
+  ownChunkMs,
+} from "../Core/ChunkPlanner"
 import {type CompiledShow, type CompileOptions, type Steps, compileShowSteps} from "../Core/Compiler"
 import {
   type ShowFrame,
@@ -94,6 +103,10 @@ const TAG = "[ShowPlayer]"
  * chunk (a few ms), well under the 50 ms limit (P4 review).
  */
 export const COMPOSE_FRAME_BUDGET_MS = 20
+/** The frame rule's limits (spec section 5, final; Core/ChunkPlanner), re-exported for the LEAF scenarios. */
+export {ENGINE_PAUSE_LIMIT_MS, OWN_CHUNK_LIMIT_MS}
+/** A chunk this much over its prediction is an engine pause (Core enginePauseExcessMs), ms. */
+const PAUSE_EXCESS_MS = OWN_CHUNK_LIMIT_MS - COMPOSE_FRAME_BUDGET_MS
 /** A compose frame longer than this is logged with its chunk time and the time outside the chunks. */
 const SLOW_FRAME_LOG_MS = 30
 
@@ -151,8 +164,18 @@ export interface StagedResult {
   /** Most compute in one frame, ms, and the chunk that ended that frame (our chunks plus any pause between them). */
   longestFrameMs: number
   longestFrameStage: string
-  /** Most of our own chunk time (and the load step) in one frame, ms: the 50 ms rule (spec section 5). */
+  /** Most chunk time (and the load step) in one frame, ms, an engine pause inside a chunk included. */
   longestChunkSumMs: number
+  /**
+   * Most of our own chunk time in one frame, ms: the 50 ms rule (spec section 5). A frame with exactly one
+   * engine pause (a chunk PAUSE_EXCESS_MS or more over its prediction) counts that chunk at its prediction.
+   */
+  longestOwnChunkSumMs: number
+  /** Frames whose chunk time reached OWN_CHUNK_LIMIT_MS only because of a single-chunk engine pause (accepted, reported). */
+  pauseFrames: number
+  /** The longest of those frames, ms (must stay under ENGINE_PAUSE_LIMIT_MS), and its chunk: "label 42.5 ms (predicted 3.2 ms)". */
+  longestPauseFrameMs: number
+  longestPause: string
   /** Most time in one compose frame outside our chunks, ms: engine or preview pauses (under 100 ms accepted). */
   longestOutsideMs: number
   /** Longest single chunk, ms. */
@@ -221,6 +244,10 @@ interface StagedJob {
   longestFrameMs: number
   longestFrameStage: string
   longestChunkSumMs: number
+  longestOwnChunkSumMs: number
+  pauseFrames: number
+  longestPauseFrameMs: number
+  longestPause: string
   longestOutsideMs: number
   longestStepMs: number
   longestStep: string
@@ -540,6 +567,10 @@ export class ShowPlayer extends BaseScriptComponent {
       longestFrameMs: 0,
       longestFrameStage: "",
       longestChunkSumMs: 0,
+      longestOwnChunkSumMs: 0,
+      pauseFrames: 0,
+      longestPauseFrameMs: 0,
+      longestPause: "",
       longestOutsideMs: 0,
       longestStepMs: 0,
       longestStep: "",
@@ -737,6 +768,12 @@ export class ShowPlayer extends BaseScriptComponent {
     let chunkSumMs = 0
     let chunkCount = 0
     let worstChunkMs = 0
+    // Chunks this frame that ran PAUSE_EXCESS_MS or more over their prediction (engine pauses), and the last one.
+    let pauses = 0
+    let pauseExcessMs = 0
+    let pauseMs = 0
+    let pausePredictedMs = 0
+    let pauseLabel = ""
     for (;;) {
       if (this.readyToLoad(job)) {
         if (frameMs > 0) {
@@ -779,8 +816,18 @@ export class ShowPlayer extends BaseScriptComponent {
         job.longestStepMs = ms
         job.longestStep = label
       }
+      // The prediction for this chunk is its class average before it is noted (an unseen class predicts 0).
+      const predictedMs = job.stats.predict(label)
+      const excessMs = enginePauseExcessMs(ms, predictedMs, COMPOSE_FRAME_BUDGET_MS)
+      if (excessMs > 0) {
+        pauses++
+        pauseExcessMs = excessMs
+        pauseMs = ms
+        pausePredictedMs = predictedMs
+        pauseLabel = label
+      }
       if (result.done) {
-        this.noteJobFrame(job, frameMs, chunkSumMs, label)
+        this.noteJobFrame(job, frameMs, chunkSumMs, label, pauses, pauseExcessMs, pauseMs, pausePredictedMs, pauseLabel)
         this.finishJob(job, result.value, "")
         return
       }
@@ -790,12 +837,16 @@ export class ShowPlayer extends BaseScriptComponent {
         break
       }
     }
-    this.noteJobFrame(job, frameMs, chunkSumMs, label)
+    this.noteJobFrame(job, frameMs, chunkSumMs, label, pauses, pauseExcessMs, pauseMs, pausePredictedMs, pauseLabel)
     if (frameMs > SLOW_FRAME_LOG_MS) {
-      // Tells compose work apart from a pause between chunks (time the chunks did not spend).
+      // Tells compose work apart from a pause between chunks (time the chunks did not spend) or inside one chunk.
       print(
         `${TAG} slow compose frame ${frameMs.toFixed(1)} ms at "${label}": ${chunkCount} chunks summing ${chunkSumMs.toFixed(1)} ms ` +
-          `(worst ${worstChunkMs.toFixed(1)} ms), ${(frameMs - chunkSumMs).toFixed(1)} ms outside the chunks`,
+          `(worst ${worstChunkMs.toFixed(1)} ms), ${(frameMs - chunkSumMs).toFixed(1)} ms outside the chunks` +
+          (pauses > 0
+            ? `; ${pauses} chunk(s) over their prediction by ${PAUSE_EXCESS_MS} ms or more, last "${pauseLabel}" ` +
+              `${pauseMs.toFixed(1)} ms (predicted ${pausePredictedMs.toFixed(1)} ms)`
+            : ""),
       )
     }
     const wallS = (getRealTimeNanos() - job.startedAt) / 1e9
@@ -805,7 +856,22 @@ export class ShowPlayer extends BaseScriptComponent {
     }
   }
 
-  private noteJobFrame(job: StagedJob, frameMs: number, chunkSumMs: number, label: string): void {
+  /**
+   * One compose frame's numbers. The 50 ms rule (spec section 5, final) is on our own chunk time: when exactly
+   * one chunk in the frame ran PAUSE_EXCESS_MS or more over its prediction, its excess is an engine pause and
+   * leaves our time; two such chunks in one frame are not a single-chunk pause, so nothing leaves.
+   */
+  private noteJobFrame(
+    job: StagedJob,
+    frameMs: number,
+    chunkSumMs: number,
+    label: string,
+    pauses: number,
+    pauseExcessMs: number,
+    pauseMs: number,
+    pausePredictedMs: number,
+    pauseLabel: string,
+  ): void {
     job.frames++
     job.computeMs += frameMs
     if (frameMs > job.longestFrameMs) {
@@ -813,6 +879,15 @@ export class ShowPlayer extends BaseScriptComponent {
       job.longestFrameStage = label
     }
     job.longestChunkSumMs = Math.max(job.longestChunkSumMs, chunkSumMs)
+    const ownMs = ownChunkMs(chunkSumMs, pauses, pauseExcessMs)
+    job.longestOwnChunkSumMs = Math.max(job.longestOwnChunkSumMs, ownMs)
+    if (pauses === 1 && chunkSumMs >= OWN_CHUNK_LIMIT_MS) {
+      job.pauseFrames++
+      if (frameMs > job.longestPauseFrameMs) {
+        job.longestPauseFrameMs = frameMs
+        job.longestPause = `${pauseLabel} ${pauseMs.toFixed(1)} ms (predicted ${pausePredictedMs.toFixed(1)} ms)`
+      }
+    }
     job.longestOutsideMs = Math.max(job.longestOutsideMs, frameMs - chunkSumMs)
   }
 
@@ -827,6 +902,10 @@ export class ShowPlayer extends BaseScriptComponent {
       longestFrameMs: job.longestFrameMs,
       longestFrameStage: job.longestFrameStage,
       longestChunkSumMs: job.longestChunkSumMs,
+      longestOwnChunkSumMs: job.longestOwnChunkSumMs,
+      pauseFrames: job.pauseFrames,
+      longestPauseFrameMs: job.longestPauseFrameMs,
+      longestPause: job.longestPause,
       longestOutsideMs: job.longestOutsideMs,
       longestStepMs: job.longestStepMs,
       longestStep: job.longestStep,
@@ -921,7 +1000,8 @@ export class ShowPlayer extends BaseScriptComponent {
         job.longestStepMs = ms
         job.longestStep = "start"
       }
-      this.noteJobFrame(job, ms, ms, "start")
+      // Our own step (the swell, the listeners): never counted as an engine pause.
+      this.noteJobFrame(job, ms, ms, "start", 0, 0, 0, 0, "")
     }
     print(`${TAG} started ${p.id} as its own step: ${ms.toFixed(1)} ms (${parts.join(", ")}), ${this.frameCount - p.frame} frame(s) after its load`)
   }
@@ -978,7 +1058,10 @@ export class ShowPlayer extends BaseScriptComponent {
       print(
         `${TAG} compiled ${job.id} (staged, budget ${COMPOSE_FRAME_BUDGET_MS} ms per frame): ${job.frames} frames, ${job.chunks} chunks, ` +
           `compute ${job.computeMs.toFixed(1)} ms, longest frame ${job.longestFrameMs.toFixed(1)} ms (${job.longestFrameStage}), ` +
-          `most chunk time in a frame ${job.longestChunkSumMs.toFixed(1)} ms, most time outside the chunks ${job.longestOutsideMs.toFixed(1)} ms, ` +
+          `most chunk time in a frame ${job.longestChunkSumMs.toFixed(1)} ms (ours ${job.longestOwnChunkSumMs.toFixed(1)} ms; ` +
+          `single-chunk engine pause frames ${job.pauseFrames}` +
+          (job.pauseFrames > 0 ? `, longest ${job.longestPauseFrameMs.toFixed(1)} ms at ${job.longestPause}` : "") +
+          `), most time outside the chunks ${job.longestOutsideMs.toFixed(1)} ms, ` +
           `longest chunk ${job.longestStepMs.toFixed(1)} ms (${job.longestStep}), longest real frame ${job.longestDeltaMs.toFixed(1)} ms, ` +
           `wall ${wallMs.toFixed(0)} ms | slowest chunks: ${job.stats.slowest(5)} | compute by stage: ${job.stats.heaviest(5)} | ` +
           `${value.show.duration} s, active ` +

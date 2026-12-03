@@ -55,7 +55,7 @@ export class LeafIndex extends BaseScriptComponent {
     {
       id: "typed-prompt",
       typename: TypedPromptScenario.getTypeName(),
-      parameters: {phase: {default: "check", type: "enum", options: ["check", "chooser", "typing"]}},
+      parameters: {phase: {default: "check", type: "enum", options: ["check", "chooser", "typing", "trimmed"]}},
     },
   ]
 }

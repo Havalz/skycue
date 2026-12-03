@@ -9,11 +9,13 @@
 //               plays as soon as the compile is done, and the check and Fix
 //               all go on during takeoff. Reports compose to playing, to the
 //               report and to the end of the job, any "Checking…" holds,
-//               frames, chunks, compute, the most chunk time in one frame
-//               (our own work: must stay under 50 ms), the longest frame
-//               including any engine pause between chunks (an occasional
-//               pause is accepted under 100 ms, spec section 5), the longest
-//               single chunk and the longest real frame.
+//               frames, chunks, compute, our own chunk time in one frame
+//               (must stay under 50 ms), the frames with a single-chunk
+//               engine pause (a chunk 30 ms or more over its prediction:
+//               accepted when the frame stays under 100 ms, and reported,
+//               spec section 5, final), the longest frame including any
+//               pause between chunks (under 100 ms), the longest single
+//               chunk and the longest real frame.
 //   before      plays into the first issue: playback stops, the card shows
 //               the issue and one button, "Fix all · N" (N issue groups).
 //   after       (phase "after" only) pinches Fix all with a LEAF interactor:
@@ -34,15 +36,20 @@ import {sleep} from "Leaf.lspkg/Utils/common/Utils"
 import {fixedCardCopy} from "../../_Prototype/Scripts/Core/Fixes"
 import {groupIssues} from "../../_Prototype/Scripts/Core/Safety"
 import {Copy} from "../../_Prototype/Scripts/Core/Tokens"
-import {COMPOSE_FRAME_BUDGET_MS, type StagedResult} from "../../_Prototype/Scripts/Lens/ShowPlayer"
+import {
+  COMPOSE_FRAME_BUDGET_MS,
+  ENGINE_PAUSE_LIMIT_MS,
+  OWN_CHUNK_LIMIT_MS,
+  type StagedResult,
+} from "../../_Prototype/Scripts/Lens/ShowPlayer"
 import {AI_FIXTURES} from "./AiFixtures"
 import {CONTROL, ConsoleInteractor, issueRaised, ready} from "./ConsoleRig"
 
 const TAG = "[LEAF fix-all]"
-/** Our own chunks in one frame while composing stay under this (spec section 5). */
-const CHUNK_LIMIT_MS = 50
-/** An occasional engine or preview pause between chunks is accepted under this, and reported (spec section 5). */
-const PAUSE_LIMIT_MS = 100
+/** Our own chunks in one frame while composing stay under this (spec section 5, final). */
+const CHUNK_LIMIT_MS = OWN_CHUNK_LIMIT_MS
+/** An occasional single-chunk engine pause, or a pause between chunks, is accepted under this, and reported (spec section 5, final). */
+const PAUSE_LIMIT_MS = ENGINE_PAUSE_LIMIT_MS
 /** How long to wait for the compose. The Lens preview runs this JS 20 to 140 times slower than Node, and varies run to run. */
 const COMPOSE_WAIT_MS = 300000
 
@@ -104,7 +111,10 @@ export class FixAllScenario extends Scenario {
     )
     print(
       `${TAG} prompt ${promptNo} compose: ${st.frames} frames, ${st.chunks} chunks, compute ${st.computeMs.toFixed(0)} ms, ` +
-        `most chunk time in a frame ${st.longestChunkSumMs.toFixed(1)} ms, longest frame ${st.longestFrameMs.toFixed(1)} ms ` +
+        `most chunk time in a frame ${st.longestChunkSumMs.toFixed(1)} ms (ours ${st.longestOwnChunkSumMs.toFixed(1)} ms), ` +
+        `single-chunk engine pause frames ${st.pauseFrames}` +
+        (st.pauseFrames > 0 ? ` (longest ${st.longestPauseFrameMs.toFixed(1)} ms at ${st.longestPause})` : "") +
+        `, longest frame ${st.longestFrameMs.toFixed(1)} ms ` +
         `(${st.longestFrameStage}; most outside the chunks ${st.longestOutsideMs.toFixed(1)} ms), longest chunk ${st.longestStepMs.toFixed(1)} ms ` +
         `(${st.longestStep}), longest real frame ${st.longestDeltaMs.toFixed(1)} ms, wall ${st.wallMs.toFixed(0)} ms, ` +
         `budget ${COMPOSE_FRAME_BUDGET_MS} ms per frame | slowest chunks: ${st.slowestStages} | compute by stage: ${st.heaviestStages}`,
@@ -119,7 +129,11 @@ export class FixAllScenario extends Scenario {
     expect(lt.loadMs).toBeLessThan(CHUNK_LIMIT_MS)
     expect(lt.startMs).toBeLessThan(CHUNK_LIMIT_MS)
     expect(lt.framesApart).toBeGreaterThan(0)
-    expect(st.longestChunkSumMs).toBeLessThan(CHUNK_LIMIT_MS)
+    // Frame rule (spec section 5, final): our own chunks under 50 ms in every frame; a frame with a single-chunk
+    // engine pause, or a pause between chunks, stays under 100 ms. Pause frames are reported above, not failed.
+    expect(st.longestOwnChunkSumMs).toBeLessThan(CHUNK_LIMIT_MS)
+    expect(st.longestChunkSumMs).toBeLessThan(PAUSE_LIMIT_MS)
+    expect(st.longestPauseFrameMs).toBeLessThan(PAUSE_LIMIT_MS)
     expect(st.longestFrameMs).toBeLessThan(PAUSE_LIMIT_MS)
     expect(r.player.presetId).toBe("ai")
 

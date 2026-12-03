@@ -110,6 +110,7 @@ export class CheckHoldScenario extends Scenario {
       `${TAG} fixed: "${r.safety.cardText.join(" / ")}" | compose to playing ${s ? s.playingMs.toFixed(0) : "?"} ms, report ` +
         `${s ? s.checkMs.toFixed(0) : "?"} ms, job ${s ? s.wallMs.toFixed(0) : "?"} ms, longest frame ` +
         `${s ? s.longestFrameMs.toFixed(1) : "?"} ms (most chunk time in a frame ${s ? s.longestChunkSumMs.toFixed(1) : "?"} ms, ` +
+        `ours ${s ? s.longestOwnChunkSumMs.toFixed(1) : "?"} ms, single-chunk engine pause frames ${s ? s.pauseFrames : "?"}, ` +
         `most outside the chunks ${s ? s.longestOutsideMs.toFixed(1) : "?"} ms)`,
     )
     await sleep(700)

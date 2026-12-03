@@ -6,6 +6,8 @@ Date: Dec 3, 2026. Lens Studio 5.25 (SPECS 27 simulation, Interactive), Preview 
 
 **Updated after the P5 review (P5t), Dec 3, 2026:** takeoff and landing play at 4x, and a typed prompt ("Your idea") through the system keyboard. See "Decisions after the P5 review" below. Gemini was not called; the typed prompt is proven with a mocked response.
 
+**Updated after the P5t decisions (P5f), Dec 3, 2026:** the frame rule is final (a single-chunk engine pause under 100 ms is accepted and reported in the evidence), and the typing card counts characters and says "Trimmed to 280 characters" before sending. See "Decisions after P5t" below. Gemini was not called.
+
 Labels:
 - **logic proven** means shown by core tests, LEAF scenarios, logger output or preview state that was actually read.
 - **feel unproven** means it needs real SPECS hardware (comfort, readability, sound direction, device cost).
@@ -48,14 +50,42 @@ Labels:
 | **1. Takeoff and landing at 4x, labeled "Takeoff · 4×" / "Landing · 4×"; clock, scrub, evaluate(), the check and every number in real time** | **Pass.** Core `advanceShowTime(show, t, dt)` advances show time by the segment's rate (`Motion.padPlaybackRate` = 4 in takeoff and landing), crossing segment ends exactly; `evaluate()` and the check are untouched (a core test compares them before and after). The check-hold gate is in playback time (0.5 s of playback = 2 s of show time in takeoff). Core tests: 1 s of takeoff = 4 s of show time, a crossing into scene 1, the end clamp, zero and negative dt, a 60 fps run whose total equals scenes + pad / 4. LEAF `opening-plays`: takeoff rate **4.00x** of real time, label "Takeoff · 4×", clock 0:10 / 1:18 after 1 s of playback plus the settle. No new target. | logic proven; feel unproven (whether 4x reads as intended on device) |
 | **2. Typed prompt, time-boxed: verify first** | **Verified in Preview 1, then built.** The system keyboard opens from the Lens (`onKeyboardStateChanged` true) and text typed on the Mac keyboard returned key by key ("hello haval", typed by Haval); Done fires `onReturnKeyPressed`; `dismissKeyboard` closes it. The headless preview never opens it, and Lens Studio's injected keys do not reach it. Design (Haval's choice): Compose opens a chooser in the prompt card slot (`Next: Wedding`, **Use sample**, **Your idea**); the chips recede with `inputPaused`, so exactly 6 targets stay live. Your idea opens the keyboard; the card follows the typing; Done sends the cleaned text (at most 280 characters, the server's own rule) through the same call, checks and fallback. LEAF `typed-prompt` with a mocked response (`ChoreographClient.devMock`, no network): 6 live targets, chips paused at 50 %, Compose closes the chooser and the show plays on; the keyboard requested and shown by the system; a system close and an empty Done go back to the chooser; a 65-character idea sent exactly and shown whole on the composing card; the mocked AI show playing 0.62 s after Done; 320 characters sent as 280, the card shows the start with "…"; **0 Gemini calls**. Screenshots: `p5t-chooser.png`, `p5t-typing.png`. | logic proven (Preview, mocked AI); feel unproven (the AR keyboard itself renders only on device; a live typed call to Gemini was not made) |
 
+### Decisions after P5t (P5f)
+
+| Decision | Result | Label |
+|---|---|---|
+| **1. Frame rule final: our own chunks under 50 ms per frame; an occasional single-chunk engine pause under 100 ms is accepted and reported in the evidence, not as an open issue** | **Recorded in spec section 5 and enforced.** A chunk at least 30 ms over its prediction (its class's moving average before it ran) is an engine pause; only that excess leaves our time, and only when it is the one such chunk in its frame (`Core/ChunkPlanner.ts`: `enginePauseExcessMs`, `ownChunkMs`). ShowPlayer reports per job: most chunk time in a frame, our own part, pause frames and the longest one. `fix-all` now asserts ours < 50 ms and every frame < 100 ms. Core tests replay the two P5r spikes with their logged class averages (56.8 ms frame → ours 19.4 ms; 53.4 ms → ours 14.1 ms; both accepted) and keep real overloads failing (a heavy class at 51 ms, two spikes in one frame, a pause frame at 102 ms); removing the subtraction fails 3 tests. Seen live in this session: `fix-all` prompt 2 had one 46.1 ms `assignment 3` chunk (predicted 0.1 ms) in a 51.3 ms frame, ours 30.1 ms, reported and passed. Single-chunk pause frames over all 8 P5f composes (`fix-all` ×6, `check-hold` ×2): 1 (above); the longest compose frame stayed under 100 ms in all 8. | logic proven (Mac) |
+| **2. Typed prompt length: a counter while typing, "Trimmed to 280 characters" before sending** | **Pass.** The typing card's bottom row shows `214 / 280` in textMuted from the moment the keyboard opens; over 280 it shows `Trimmed to 280 characters` in warn (two lines) until Done; back under 280 it counts again. It counts the cleaned text (Core `collapsePrompt`, which `cleanPrompt` cuts to 280), so the number is what is sent. Layout, measured with the font's advance widths at the card's 98 cm: the counter (7.4 cm) does not fit beside "Your idea" (7.2 cm) on the 14 cm row, and the notice is 20.8 cm, so the footer sits under the typed words, which keep 2 lines (counter) or 1 line (notice). A first layout lost a body line to Lens Text truncation (seen in a screenshot, fixed by sizing the body by whole line boxes). LEAF `typed-prompt` (extended): counter `0 / 280` on open, right on 65 of 65 keystrokes, `280 / 280` at the limit, `Trimmed to 280 characters` in warn at 281 and on screen when Done is pressed, `279 / 280` back under it, 320 characters sent as 280, 0 Gemini calls. Screenshots: `p5f-typing-counter.png`, `p5f-typing-trimmed.png`. | logic proven (Preview, mocked AI); feel unproven (the AR keyboard and the card side by side on device) |
+
 ---
 
 ## 2. Evidence
 
 **Core and edge tests** (`npx tsx`):
+- P5f: `tools/core-tests.ts` **523 passed, 0 failed** (new: the counter and trim copy, `cleanPrompt` = `collapsePrompt` cut to 280 on 500 random texts, and the frame rule section); `tools/edge-tests.ts` **104 passed, 0 failed**. Presets re-baked after the `Tokens.ts` change (hash `00f7613b…`, 113.3 KB; only the hash lines changed).
 - P5r: `tools/core-tests.ts` **490 passed, 0 failed** (new: the chunk planner section and the status row, bounds and AI copy checks); `tools/edge-tests.ts` **100 passed, 0 failed**. Presets re-baked after the `Tokens.ts` change (hash `f35e76f4…`, 113.3 KB; only the hash lines changed).
 - P5: `tools/core-tests.ts`: **479 passed, 0 failed**. This adds the card-number rule (spec example, boundaries, float32 noise, the property test, safe results) and the third AI fixture (prompt 2: 74 → 89 s, 0 issues in 1 round).
 - `tools/edge-tests.ts`: **100 passed, 0 failed**.
+
+**LEAF in Preview 1, P5f** (Lens Studio in front, start pose, serial runs, no Gemini). 12 of 13 scenarios pass; `console-reach-ik` failed both runs (open issue 6):
+
+| Scenario | Result | Key numbers |
+|---|---|---|
+| typed-prompt | PASS (first call timed out before the scenario started; see below) | counter "0 / 280" on open, 65 of 65 keystrokes right, "280 / 280", 281 "Trimmed to 280 characters" (warn), back to "279 / 280", at Done "Trimmed to 280 characters" (warn), 320 → sent 280, mocked AI show 0.64 s after Done, 0 Gemini calls |
+| opening-plays | PASS | takeoff 4.00x, "Takeoff · 4×", clock 0:10 / 1:18 |
+| scrub-pauses | PASS | paused mid-drag at 23.76 s, resumed to 41.40 s, released at the end 78.00 s |
+| console-buttons | PASS | 4 presses, 4 ticks, dimmed 0.50, 1.00 on hover |
+| console-reach-ik | **FAIL ×2** | `Error: [IK right] ray failed to converge on "PlayPause"` both runs (open issue 6) |
+| system-events | PASS | pause held, throttle Full → Medium → High → Full |
+| celebration-conflict-respace | PASS | start step 9.6 ms; 3 issues → 0, "Fixed / Closest 1.58 m / 69 of 300 lit" |
+| crossfire-slowdown | PASS | "60 m/s / max 5 m/s" → "Peak 4.8 m/s / show +23 s" |
+| ai-fallback | PASS | 404 after 3.46 s, Opening plays |
+| ai-live | PASS in mode `fail` only | 404, fallback in 2.04 s |
+| fix-all | **PASS ×6** (prompts 1, 2, 3, before and after the ChunkPlanner refactor) | ours per frame 26.7 / 29.3 / 21.7 ms, then 28.4 / 30.1 / 33.6 ms; 1 single-chunk pause frame (prompt 2: 51.3 ms, `assignment 3` 46.1 ms predicted 0.1 ms, ours 30.1 ms); longest frame under 100 ms in every run; prompt 3 playing in 1.42 s, Fix all ready 4.92 s |
+| check-hold | PASS ×2 | held, card at the issue, "Fixed / Closest 1.57 m / show +22 s", ours 20.6–20.8 ms, 0 pause frames |
+| partly-fixed | PASS | "Partly fixed / 2 issues left / 0.1 m apart", ring on the worst |
+
+The first `typed-prompt` call timed out with no scenario-manager RUNS line: the run request reached the panel 5 s after enabling `LEAF Plugin Bridge` reloaded the Lens. After listing the scenarios (bridge bound), every run returned a status.
 
 **LEAF in Preview 1, P5r** (final code, new start pose, Lens Studio in front, serial runs, no Gemini). All 12 registered scenarios pass; 3 runs failed first and passed on rerun:
 
@@ -64,7 +94,7 @@ Labels:
 | opening-plays | PASS | played 2.51 s, "Takeoff", 0:02 / 1:18, ticks +2 |
 | scrub-pauses | PASS | paused mid-drag at 19.18 s, resumed to 37.38 s, released at the end 78.00 s |
 | console-buttons | PASS | 4 presses, 4 ticks, dimmed 0.50, 1.00 on hover |
-| console-reach-ik | **1 FAIL, then PASS** | First run: `Error: [IK right] ray failed to converge on "PlayPause"` (LEAF IK, 3 s convergence limit). Rerun: pass, far-field ray. Open issue 7. |
+| console-reach-ik | **1 FAIL, then PASS** | First run: `Error: [IK right] ray failed to converge on "PlayPause"` (LEAF IK, 3 s convergence limit). Rerun: pass, far-field ray. Now open issue 6. |
 | system-events | PASS | pause held 0.78 s, throttle Full → Medium → High → Full |
 | celebration-conflict-respace | PASS | start step 12.1 ms; 3 issues → 0, "Fixed / Closest 1.58 m / 69 of 300 lit" |
 | crossfire-slowdown | **PASS ×5** | crossfireNaive 11–12 frames, 384–399 ms wall |
@@ -72,7 +102,7 @@ Labels:
 | partly-fixed | PASS | "Partly fixed / 2 issues left / 0.1 m apart", ring on the worst |
 | ai-fallback | PASS | 404 after 3.77 s, Opening plays |
 | ai-live | PASS in mode `fail` only | 404, fallback in 2.03 s; live mode not run |
-| fix-all | **PASS ×3 prompts; 2 of 7 runs FAIL first** | Prompt 1: pass (longest frame 28.1 ms, Fix all ready 0.99 s). Prompt 2: run 1 `AssertionError: Expected: "< 50" - Received: "56.815833999999995"` (one 37.4 ms `assignment 1 reduction transfer` chunk; class average 0.0 ms), then 2 passes (31.2, 28.2 ms, Fix all ready 2.64–2.67 s). Prompt 3: run 2 `Expected: "< 50" - Received: "53.386919"` (one 42.5 ms `assignment 3` chunk; class average 3.2 ms), runs 1 and 3 pass (33.8, 33.3 ms, Fix all ready 4.47–4.48 s, was 10.1 s in P5). Open issue 2. |
+| fix-all | **PASS ×3 prompts; 2 of 7 runs FAIL first** | Prompt 1: pass (longest frame 28.1 ms, Fix all ready 0.99 s). Prompt 2: run 1 `AssertionError: Expected: "< 50" - Received: "56.815833999999995"` (one 37.4 ms `assignment 1 reduction transfer` chunk; class average 0.0 ms), then 2 passes (31.2, 28.2 ms, Fix all ready 2.64–2.67 s). Prompt 3: run 2 `Expected: "< 50" - Received: "53.386919"` (one 42.5 ms `assignment 3` chunk; class average 3.2 ms), runs 1 and 3 pass (33.8, 33.3 ms, Fix all ready 4.47–4.48 s, was 10.1 s in P5). Both spikes are accepted under the final frame rule (P5f). |
 
 **LEAF in Preview 1, P5**, final P5 code. All 12 registered scenarios ran.
 
@@ -84,7 +114,7 @@ Labels:
 | console-reach-ik | PASS | far-field ray reaches every target |
 | system-events | PASS | pause and resume; throttle Full → Medium → High → Full |
 | celebration-conflict-respace | PASS | numbers in G4; two-frame load: load and start each < 50 ms, on different frames |
-| crossfire-slowdown | **1 FAIL, then PASS** | The first run timed out ("staged compile did not finish", 8 s `prepared()` limit): 764 frames for 208 ms of compute after one 22.2 ms check chunk pushed the slowest-chunk prediction over the budget. The rerun took 32 frames, 795 ms. See open issue 3. |
+| crossfire-slowdown | **1 FAIL, then PASS** | The first run timed out ("staged compile did not finish", 8 s `prepared()` limit): 764 frames for 208 ms of compute after one 22.2 ms check chunk pushed the slowest-chunk prediction over the budget. The rerun took 32 frames, 795 ms. Resolved in P5r (moving-average planner). |
 | check-hold | PASS | held at 35.000 s, card at 36.00 s, "Fixed / Closest 1.57 m / show +22 s", longest frame 44.7 ms |
 | partly-fixed | PASS (check and screenshot phases) | "Partly fixed / 2 issues left / 0.1 m apart" (worst 0.1995 m, rounded down), ring on the worst, no stop again |
 | ai-fallback | PASS | 404 after 4.28 s, Opening plays, no Gemini call |
@@ -119,6 +149,8 @@ Labels:
 | `p5r-venue-before-start.png`, `p5r-venue-after-start.png` | −12° | P5r: before, the venue floats in front of the sideboard; after, it lies on the coffee table |
 | `p5r-venue-before-side.png`, `p5r-venue-after-side.png` | side view | P5r: before, in mid-air above the sofa arm; after, on the table top, console at the table edge |
 | `p5r-fit-table-gaze-12.png`, `p5r-fit-table-console-gaze-20.png` | −12° / −20° | P5r: FitCheck overlay from the new start pose |
+| `p5f-typing-counter.png` | −20° | P5f: typing card, 2 lines of the idea and "39 / 280" in textMuted |
+| `p5f-typing-trimmed.png` | −20° | P5f: typing card over the limit, the end of the 280 sent characters and "Trimmed to 280 characters" in warn |
 
 ---
 
@@ -141,29 +173,26 @@ Labels:
 
 Resolved in P5r: the swell margin (was 1), the crossfire-slowdown stall (was 3), the status row decimals (was 4), the venue above the table (was 7).
 
-1. **Single-chunk spikes now break the 50 ms frame rule** (was issue 2, now seen failing). In 2 of 7 `fix-all` runs one of our chunks alone took 37.4 ms (`assignment 1 reduction transfer`, class average 0.0 ms) or 42.5 ms (`assignment 3`, class average 3.2 ms), making frames of 56.8 and 53.4 ms of chunk time. No prediction can foresee a first chunk that is 10 to 1000 times its class average; the size suggests a GC or engine pause inside the chunk. In both cases the spike was the first large chunk of its class, which the old slowest-chunk rule could not have predicted either, but these runs alone do not prove the spike rate is unchanged (P5: 0 frames over 50 ms in 9 loads, worst 49.0 ms). Options (Haval to decide):
-   - (a) find the source of the spikes with a Perfetto trace of `fix-all` prompts 2 and 3
-   - (b) a lower frame budget (for example 15 ms) so a 35 ms spike still fits under 50 ms
-   - (c) accept spikes under 100 ms as engine pauses, as the frame rule already does for pauses between chunks
-2. **Compose time for heavy AI shows.** Prompt 3 is playing at 1.4 s and Fix all is ready at about 4.5 s in P5r (10.1 s in P5, before the planner change). With the 3–9 s network call, press to Fix all is about 8–14 s.
-3. **Card width** went from 12.5 to 13.5 cm for the two-decimal numbers. The card edge at −20° is 13.4° against 16.0°.
-4. **The coffee table under the venue.** The Evening Room record sleeve lies under the venue and shows through the grid (colored print, including red and pink). It is room content, not our UI, but red near the venue competes with "red only for safety" in a recording. The console, 3 cm below the venue plane, is drawn over the table edge (3–12 cm below the table surface in space); AR content is not occluded, so it reads as floating at the edge. Haval to judge from `p5r-venue-after-start.png` and `p5r-venue-after-side.png`.
-5. **The start pose is an editor setting.** Preview 1's camera position (0, −104, −184) cm and pitch −12° are not stored in the repo; a camera reset moves the stage back to the old spot. Spec section 4 records the pose.
-6. **LEAF reaches into a private API.** `fix-all` (new `air` phase and the overlay hide) and `ai-live` both use LEAF's private `Logger.overlay`. Dev only. `partly-fixed` does not hide the banner.
-7. **console-reach-ik flake** (1 of 2 runs in P5r, 0 of 1 in P5): LEAF's IK ray did not converge on PlayPause within its 3 s limit; the rerun passed. It is test-harness convergence, not a Lens error, but it may relate to the new eye height; not investigated.
-8. **Background throttling.** Every P5 and P5r measurement was taken with Lens Studio in front. Behind another app, `start()` blocked 157.5 ms in P5. A recording must also be made with Lens Studio in front.
-9. The raw Perfetto traces are not in the repo (size). The Phase 1 auto-detect called the capture "mobile, low confidence"; the numbers were taken from track 0 directly.
-10. **feel unproven on SPECS hardware:**
+Resolved in P5f: single-chunk spikes (were 1 and 14; now accepted under the final frame rule and reported in the evidence, section 2), and the silent cut of a typed prompt over 280 characters (part of 13).
+
+1. **Compose time for heavy AI shows.** Prompt 3 is playing at 1.4 s and Fix all is ready at about 4.9 s in P5f (10.1 s in P5, before the planner change). With the 3–9 s network call, press to Fix all is about 8–14 s.
+2. **Card width** went from 12.5 to 13.5 cm for the two-decimal numbers. The card edge at −20° is 13.4° against 16.0°.
+3. **The coffee table under the venue.** The Evening Room record sleeve lies under the venue and shows through the grid (colored print, including red and pink). It is room content, not our UI, but red near the venue competes with "red only for safety" in a recording. The console, 3 cm below the venue plane, is drawn over the table edge (3–12 cm below the table surface in space); AR content is not occluded, so it reads as floating at the edge. Haval to judge from `p5r-venue-after-start.png` and `p5r-venue-after-side.png`.
+4. **The start pose is an editor setting.** Preview 1's camera position (0, −104, −184) cm and pitch −12° are not stored in the repo; a camera reset moves the stage back to the old spot. Spec section 4 records the pose. In P5f the camera had drifted to z −164.15 cm (pitch still −12°) before any run; it was put back to the spec pose before the LEAF runs and before the save.
+5. **LEAF reaches into a private API.** `fix-all` (new `air` phase and the overlay hide), `ai-live` and the `typed-prompt` screenshot phases use LEAF's private `Logger.overlay`. Dev only. `partly-fixed` does not hide the banner.
+6. **console-reach-ik fails more often** (P5f: 2 of 2 runs; P5r: 1 of 2; P5: 0 of 1). Both P5f runs: `Error: [IK right] ray failed to converge on "PlayPause"` (LEAF IK, 3 s convergence limit). Neither the scenario (last changed in P2) nor the console changed in P5f, and the camera was at the spec start pose. It is test-harness convergence, not a Lens error, and it started after the start pose moved to the coffee table in P5r; not investigated. Haval to decide: investigate the IK reach from the new pose, or accept it as a known harness limit.
+7. **Background throttling.** Every P5, P5r and P5f measurement was taken with Lens Studio in front. Behind another app, `start()` blocked 157.5 ms in P5. A recording must also be made with Lens Studio in front.
+8. The raw Perfetto traces are not in the repo (size). The Phase 1 auto-detect called the capture "mobile, low confidence"; the numbers were taken from track 0 directly.
+9. **feel unproven on SPECS hardware:**
     - frame costs on the device CPU and GPU (about 300 draw calls)
     - text readability at 0.68°
     - the conflict tone direction, and the new swell
     - the ripple and pulse
     - console reach by hand
     - System Menu pause and throttle with real OS events
-11. **G3 motion approval** is not recorded in BUILD_LOG.
-12. The old `show_swell.wav` (740 KB) is now unused; it stays until Haval decides (no deletions without asking).
-13. **Typed prompt (P5t).** LEAF cannot type into the system keyboard (injected keys do not reach it), so `typed-prompt` types through `PromptKeyboard.devType` / `devDone`, the handlers the system calls; real typing was checked once by hand. The keyboard's own preview shows all 280+ characters, but the Lens cuts the sent text to 280 without telling the user (the keyboard cannot be capped). A long prompt shows only its start on the composing card. A sample now takes two presses (Compose, then Use sample). The chooser's top line names the sample (`Next: Wedding`), not its opening words, because one label-size line cannot hold the quote.
-14. **Single-chunk spikes again (P5t).** In 2 of 7 `fix-all` runs this session one chunk alone took 51.6 ms (`formation 2`) or 63.9 ms (`assignment 2 cost`), making frames of 61.8 and 74.5 ms; the 5 other runs stayed at 30.1–34.0 ms. Same pattern as issue 1; it still needs Haval's decision.
+10. **G3 motion approval** is not recorded in BUILD_LOG.
+11. The old `show_swell.wav` (740 KB) is now unused; it stays until Haval decides (no deletions without asking).
+12. **Typed prompt (P5t, updated P5f).** LEAF cannot type into the system keyboard (injected keys do not reach it), so `typed-prompt` types through `PromptKeyboard.devType` / `devDone`, the handlers the system calls; real typing was checked once by hand (P5t), not again in P5f. Over 280 characters the card now says "Trimmed to 280 characters" before Done, but the keyboard's own preview still shows all the typed characters (it cannot be capped). The typing card shows only 2 lines of the idea (1 line above the notice), so most of a long idea is visible only in the keyboard's preview. A long prompt shows only its start on the composing card. A sample takes two presses (Compose, then Use sample). The chooser's top line names the sample (`Next: Wedding`), not its opening words.
 
 ---
 
@@ -178,8 +207,7 @@ Resolved in P5r: the swell margin (was 1), the crossfire-slowdown stall (was 3),
 - Evening Room as the demo scene, the −12° start pose 40 cm above the coffee table, and the 105 cm stage.
 
 **Polish before the recording:**
-- Decide on single-chunk spikes (open issue 1) before the recording.
-- Review the coffee-table look (open issue 4).
+- Review the coffee-table look (open issue 3).
 - A real-time preview recording of Opening and one AI compose with Fix all, so G3 can be approved from motion, not stills.
 - A first on-device check of readability, tone direction and cost before the final cut.
 

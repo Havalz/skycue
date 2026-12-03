@@ -18,12 +18,20 @@
 //                 the chooser.
 //   your idea     Done sends exactly the typed text, the card shows it quoted
 //                 while composing, the mocked AI show plays ("Composed by AI").
-//   280 limit     A 320-character text is sent as its first 280 characters
-//                 (cleaned like the server), and the card shows its start with "…".
+//   counter       (decision after P5t) the card counts the cleaned characters
+//                 against the limit in textMuted ("0 / 280" on open, then on
+//                 every keystroke); exactly 280 still shows "280 / 280"; at 281
+//                 it reads "Trimmed to 280 characters" in warn, and back under
+//                 the limit it counts again.
+//   280 limit     A 320-character text shows the trim notice in warn while it is
+//                 typed and at the moment Done is pressed (nothing is cut
+//                 silently); the typing card shows the end of the 280 characters
+//                 that will be sent; Done sends the first 280 (cleaned like the
+//                 server), and the composing card shows its start with "…".
 //
-// Parameter phase: "check" (default) runs all of the above. "chooser" and
-// "typing" only open the chooser, or the keyboard with the idea typed, and
-// leave it up for a screenshot (LEAF's result overlay hidden after 1 s, through
+// Parameter phase: "check" (default) runs all of the above. "chooser",
+// "typing" and "trimmed" only open the chooser, or the keyboard with the idea
+// (or the 320-character text) typed, and leave it up for a screenshot (LEAF's result overlay hidden after 1 s, through
 // its private Logger.overlay as fix-all does; dev only). Close it with Compose.
 
 import {Scenario} from "Leaf.lspkg/Scenarios/scenario/Scenario"
@@ -31,7 +39,7 @@ import {ScenarioConfig} from "Leaf.lspkg/Scenarios/scenario/ScenarioConfig"
 import {Logger} from "Leaf.lspkg/Utils/common/Logger"
 import {expect} from "Leaf.lspkg/Utils/common/Expect"
 import {sleep} from "Leaf.lspkg/Utils/common/Utils"
-import {PROMPT_MAX_CHARS, cleanPrompt} from "../../_Prototype/Scripts/Core/ShowSpec"
+import {PROMPT_MAX_CHARS, cleanPrompt, collapsePrompt} from "../../_Prototype/Scripts/Core/ShowSpec"
 import {Copy} from "../../_Prototype/Scripts/Core/Tokens"
 import {SAMPLE_TITLES} from "../../_Prototype/Scripts/Lens/ComposeFlow"
 import {PROMPT_CARD} from "../../_Prototype/Scripts/Lens/PromptCard"
@@ -40,6 +48,8 @@ import {CONTROL, ConsoleInteractor, type ConsoleRig, ready} from "./ConsoleRig"
 
 const TAG = "[LEAF typed-prompt]"
 const IDEA = "Aurora over a calm lake: a slow wave, a ring, then the word GLOW."
+/** 320 characters of the idea repeated: over the limit, cleaned to 320 (no double spaces). */
+const LONG = (IDEA + " ").repeat(6).slice(0, 320)
 
 @component
 export class TypedPromptScenario extends Scenario {
@@ -49,14 +59,14 @@ export class TypedPromptScenario extends Scenario {
     const hand = new ConsoleInteractor()
     const flow = r.ui.compose!
     const card = r.ui.promptCard!
-    if (phase === "chooser" || phase === "typing") {
+    if (phase === "chooser" || phase === "typing" || phase === "trimmed") {
       await hand.press(CONTROL.compose)
-      if (phase === "typing") {
+      if (phase !== "chooser") {
         await hand.press(CONTROL.yourIdea)
-        flow.keyboard.devType(IDEA.slice(0, 40))
+        flow.keyboard.devType(phase === "typing" ? IDEA.slice(0, 40) : LONG)
       }
       await sleep(300)
-      expect(card.shownMode).toBe(phase)
+      expect(card.shownMode).toBe(phase === "chooser" ? "chooser" : "typing")
       const hide = r.player.createEvent("DelayedCallbackEvent")
       hide.bind(() => {
         const overlay = (Logger as unknown as {overlay?: {root: SceneObject}}).overlay
@@ -65,7 +75,7 @@ export class TypedPromptScenario extends Scenario {
         }
       })
       hide.reset(1)
-      print(`${TAG} ${phase} left up for a screenshot: "${card.text.join(" / ")}", live targets ${r.ui.liveTargets.join(", ")}`)
+      print(`${TAG} ${phase} left up for a screenshot: "${card.text.join(" / ")}", footer "${card.footerText.text}" (${card.footerText.token}), live targets ${r.ui.liveTargets.join(", ")}`)
       return
     }
     const client = r.ui.choreographClient!
@@ -117,6 +127,10 @@ export class TypedPromptScenario extends Scenario {
       const systemOpened = kb.isSystemOpen
       expect(card.text[0]).toBe(Copy.yourIdea)
       expect(card.text[1]).toBe(Copy.typeHint)
+      // The counter shows from the start, so the limit is known before the first key.
+      const openFooter = card.footerText
+      expect(openFooter.text).toBe(Copy.promptCount(0, PROMPT_MAX_CHARS))
+      expect(openFooter.token).toBe("textMuted")
       // While typing, the choices are gone: play, restart, scrub and Compose (it closes the keyboard).
       expect(r.ui.liveTargets.join(",")).toBe("PlayPause,Restart,Scrub,Compose")
 
@@ -141,13 +155,22 @@ export class TypedPromptScenario extends Scenario {
 
       // 6. Type an idea key by key; the card follows; Done sends exactly it.
       await hand.press(CONTROL.yourIdea)
+      // Every keystroke updates the counter: the cleaned length (a trailing space is not counted, as it is not sent).
+      let counterMisses = 0
       for (let i = 1; i <= IDEA.length; i++) {
         kb.devType(IDEA.slice(0, i))
+        const f = card.footerText
+        if (f.text !== Copy.promptCount(cleanPrompt(IDEA.slice(0, i)).length, PROMPT_MAX_CHARS) || f.token !== "textMuted") {
+          counterMisses++
+        }
         if (i % 8 === 0) {
           await sleep(16)
         }
       }
       await sleep(50)
+      expect(counterMisses).toBe(0)
+      const ideaFooter = card.footerText.text
+      expect(ideaFooter).toBe(Copy.promptCount(IDEA.length, PROMPT_MAX_CHARS))
       // While typing the card keeps the latest words in view (the idea is longer than the typing lines).
       const typedCard = card.text[1]
       expect(typedCard).toBe(`“${Copy.promptForCard(IDEA, PROMPT_CARD.typingChars, true)}”`)
@@ -165,14 +188,38 @@ export class TypedPromptScenario extends Scenario {
       expect(r.player.presetId).toBe("ai")
       const firstRun = flow.lastRun!
 
-      // 7. 320 characters: the first 280 are sent (cleaned like the server); the card shows the start with "…".
-      const long = (IDEA + " ").repeat(6).slice(0, 320)
+      // 7. The limit: exactly 280 still counts; 281 shows the trim notice in warn; back under it counts again.
+      const long = LONG
+      expect(collapsePrompt(long).length).toBe(320)
+      expect(collapsePrompt(long.slice(0, 281)).length).toBe(281)
       await hand.press(CONTROL.compose)
       await hand.press(CONTROL.yourIdea)
+      kb.devType(long.slice(0, 280))
+      const at280 = card.footerText
+      expect(at280.text).toBe(Copy.promptCount(cleanPrompt(long.slice(0, 280)).length, PROMPT_MAX_CHARS))
+      expect(at280.token).toBe("textMuted")
+      kb.devType(long.slice(0, 281))
+      const at281 = card.footerText
+      expect(at281.text).toBe(Copy.promptTrimmed(PROMPT_MAX_CHARS))
+      expect(at281.token).toBe("warn")
+      kb.devType(long.slice(0, 279))
+      const back = card.footerText
+      expect(back.text).toBe(Copy.promptCount(cleanPrompt(long.slice(0, 279)).length, PROMPT_MAX_CHARS))
+      expect(back.token).toBe("textMuted")
+
+      // 8. 320 characters: the notice stays up until Done (nothing is cut silently); the typing card shows the end of
+      // the 280 characters that will be sent; the first 280 are sent (cleaned like the server); the composing card
+      // shows the start with "…".
       kb.devType(long)
       await sleep(50)
       const typingCard = card.text[1]
       expect(typingCard.startsWith("“…")).toBe(true)
+      expect(typingCard).toBe(`“${Copy.promptForCard(cleanPrompt(long), PROMPT_CARD.typingCharsTrimmed, true)}”`)
+      // Read right before Done: what the user sees when the text is sent.
+      const atDone = card.footerText
+      expect(atDone.text).toBe(Copy.promptTrimmed(PROMPT_MAX_CHARS))
+      expect(atDone.token).toBe("warn")
+      expect(card.shownMode).toBe("typing")
       kb.devDone()
       await sleep(50)
       const longCard = card.text[1]
@@ -186,9 +233,12 @@ export class TypedPromptScenario extends Scenario {
       print(
         `${TAG} chooser: "${Copy.nextSample(SAMPLE_TITLES[0])}", live targets ${live.length} (${live.join(", ")}), chips paused at 50 %, ` +
           `Compose closes it and the show plays on | keyboard requested, system shown ${systemOpened}, system close: ${backOnClose}, ` +
-          `empty Done: back to the chooser | your idea (${IDEA.length} chars) typing card ${typedCard}, sent exactly, composing card ${composingCard}, ` +
-          `AI show (mock) playing ${firstRun.pressToPlayingS.toFixed(2)} s after Done | 320 chars -> sent ${sent[1].length}, ` +
-          `typing card ${typingCard}, composing card ${longCard} | Gemini calls 0`,
+          `empty Done: back to the chooser | counter on open "${openFooter.text}" (${openFooter.token}), every keystroke ` +
+          `${IDEA.length - counterMisses} of ${IDEA.length} right | your idea (${IDEA.length} chars) typing card ${typedCard}, ` +
+          `footer "${ideaFooter}", sent exactly, composing card ${composingCard}, ` +
+          `AI show (mock) playing ${firstRun.pressToPlayingS.toFixed(2)} s after Done | limit: 280 "${at280.text}" (${at280.token}), ` +
+          `281 "${at281.text}" (${at281.token}), back to 279 "${back.text}" (${back.token}) | 320 chars: at Done "${atDone.text}" ` +
+          `(${atDone.token}), sent ${sent[1].length}, typing card ${typingCard}, composing card ${longCard} | Gemini calls 0`,
       )
     } finally {
       client.devMock = null
