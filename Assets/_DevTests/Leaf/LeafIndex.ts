@@ -15,6 +15,7 @@ import {OpeningLogoScenario} from "./OpeningLogoScenario"
 import {OpeningPlaysScenario} from "./OpeningPlaysScenario"
 import {PartlyFixedScenario} from "./PartlyFixedScenario"
 import {ScrubPausesScenario} from "./ScrubPausesScenario"
+import {SkyViewScenario} from "./SkyViewScenario"
 import {SystemEventsScenario} from "./SystemEventsScenario"
 import {TypedPromptScenario} from "./TypedPromptScenario"
 
@@ -58,6 +59,14 @@ export class LeafIndex extends BaseScriptComponent {
       id: "typed-prompt",
       typename: TypedPromptScenario.getTypeName(),
       parameters: {phase: {default: "check", type: "enum", options: ["check", "chooser", "typing", "trimmed"]}},
+    },
+    {
+      // Spec section 13: run in Evening Outdoor at the reset pose; every other scenario runs in Evening Room.
+      id: "sky-view",
+      typename: SkyViewScenario.getTypeName(),
+      parameters: {
+        shot: {default: "none", type: "enum", options: ["none", "sun", "logo", "issue", "fixed", "liftmid", "table", "play", "playtable"]},
+      },
     },
   ]
 }

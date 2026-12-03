@@ -23,9 +23,17 @@
 // material. Per-drone colors and LED levels are written only when they change
 // by more than one quantization step, because MeshBuilder has no bulk vertex
 // write (about 25 us per drone).
+//
+// Sky view (spec section 13): SkyView moves this object to true scale in the
+// sky and drives two inputs. setDotHalfSizeCm sets the glow quad's half size
+// in world cm (the shader ignores object scale), so the core keeps a constant
+// visual angle; setReveal dims each drone by its elevation from the eye below
+// the skyline reveal angle. The LED level drawn is evaluate()'s level times
+// the reveal; the show itself is never changed.
 
 import {createChildSceneObjectWithParentLayer} from "UIKit.lspkg/Scripts/Utility/SceneUtilities"
 
+import {revealLevel, revealedLed} from "../Core/SiteProfile"
 import {DEFAULT_SHOW_COLOR, Motion, smoothstep} from "../Core/Tokens"
 import {CM_PER_M, PAD_DRONE_COUNT, padPositions, toCm} from "../Core/Venue"
 import * as Theme from "./SkycueTheme"
@@ -132,6 +140,15 @@ export class SwarmRenderer extends BaseScriptComponent {
   /** Last written color + LED per drone, packed 6 bits per channel. */
   private packed = new Int32Array(0)
   private power = PowerMode.Full
+  /** Sky view (spec section 13): quad half size set by SkyView in world cm, or -1 for dotSizeCm. */
+  private dotOverrideCm = -1
+  /** Sky view skyline reveal: weight (0 off), the eye in show meters, the reveal angle and band. */
+  private revealWeight = 0
+  private revealEyeX = 0
+  private revealEyeY = 0
+  private revealEyeZ = 0
+  private revealDeg = 0
+  private revealBand = 0.5
 
   onAwake(): void {
     const t0 = getRealTimeNanos()
@@ -233,7 +250,16 @@ export class SwarmRenderer extends BaseScriptComponent {
       const r = inShow ? Math.round(colors[d * 3] * Q) : 0
       const g = inShow ? Math.round(colors[d * 3 + 1] * Q) : 0
       const b = inShow ? Math.round(colors[d * 3 + 2] * Q) : 0
-      const l = inShow ? Math.round(led[d] * Q) : 0
+      let level = inShow ? led[d] : 0
+      if (inShow && this.revealWeight > 0 && level > 0) {
+        // Sky view: hidden by the skyline below the reveal angle, by elevation from the eye (spec section 13).
+        const dx = positionsM[d * 3] - this.revealEyeX
+        const dy = positionsM[d * 3 + 1] - this.revealEyeY
+        const dz = positionsM[d * 3 + 2] - this.revealEyeZ
+        const elev = (Math.atan2(dy, Math.sqrt(dx * dx + dz * dz)) * 180) / Math.PI
+        level = revealedLed(level, revealLevel(elev, this.revealDeg, this.revealBand), this.revealWeight)
+      }
+      const l = Math.round(level * Q)
       const key = inShow ? r | (g << 6) | (b << 12) | (l << 18) : PARKED
       if (key === this.packed[d]) {
         continue
@@ -248,6 +274,53 @@ export class SwarmRenderer extends BaseScriptComponent {
       writes++
     }
     return writes
+  }
+
+  /**
+   * Sky view: the quad half size in world cm (SkyView keeps the core at a
+   * constant visual angle), or a negative value for the table size dotSizeCm.
+   */
+  setDotHalfSizeCm(cm: number): void {
+    if (cm === this.dotOverrideCm) {
+      return
+    }
+    this.dotOverrideCm = cm
+    this.applyPowerMode()
+  }
+
+  /** The quad half size in use now, world cm, before the power-mode scale (tests read this). */
+  get dotHalfSizeCm(): number {
+    return this.dotOverrideCm > 0 ? this.dotOverrideCm : this.dotSizeCm
+  }
+
+  /**
+   * Sky view skyline reveal for the next applyFrame: each lit drone's LED is
+   * scaled by its reveal level (by elevation from the eye, given in show
+   * meters) at `weight` (0 = off, the table; 1 = the sky). Show positions are
+   * meters in a frame that is a uniform scale and yaw of the world, so
+   * elevations are the same as in the world.
+   */
+  setReveal(eyeShowM: vec3, revealDeg: number, bandDeg: number, weight: number): void {
+    this.revealEyeX = eyeShowM.x
+    this.revealEyeY = eyeShowM.y
+    this.revealEyeZ = eyeShowM.z
+    this.revealDeg = revealDeg
+    this.revealBand = bandDeg
+    this.revealWeight = weight
+  }
+
+  get revealWeightNow(): number {
+    return this.revealWeight
+  }
+
+  /** The LED level drone d was last drawn with, 0..1 (quantized; tests read this). */
+  ledLevel(d: number): number {
+    return this.rgba[d * 4 + 3]
+  }
+
+  /** The material's core radius, as a fraction of the quad half size. */
+  get coreFraction(): number {
+    return this.coreRadius
   }
 
   /** Reduces glow cost when the device throttles: smaller quads, softer halo, no twinkle. */
@@ -267,7 +340,7 @@ export class SwarmRenderer extends BaseScriptComponent {
   private applyPowerMode(): void {
     const pass = this.material.mainPass as any
     const k = POWER_SCALE[this.power]
-    pass.dotSize = this.dotSizeCm * k.dot
+    pass.dotSize = (this.dotOverrideCm > 0 ? this.dotOverrideCm : this.dotSizeCm) * k.dot
     pass.haloStrength = this.haloStrength * k.halo
     pass.twinkleAmp = this.power === PowerMode.Full ? Motion.twinkleAmplitude : 0
   }

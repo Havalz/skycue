@@ -290,6 +290,7 @@ export class ShowPlayer extends BaseScriptComponent {
   private pausedBySystem = false
   private throttle: ThrottleLevel = 0
   private frameCount = 0
+  private updateMs = 0
   /** Cached console strings (label, clock): rebuilt only when their inputs change. */
   private labelShow: CompiledShow | null = null
   private labelKey = -2
@@ -336,10 +337,28 @@ export class ShowPlayer extends BaseScriptComponent {
 
   onAwake(): void {
     this.createEvent("OnStartEvent").bind(() => this.start())
-    this.createEvent("UpdateEvent").bind(() => this.update())
+    this.createEvent("UpdateEvent").bind(() => {
+      const t0 = getRealTimeNanos()
+      this.update()
+      this.updateMs = (getRealTimeNanos() - t0) / 1e6
+    })
   }
 
   // ------------------------------------------------------------ public API
+
+  /** How long this component's last frame update took, ms (Sky view's frame rule during the lift). */
+  get lastUpdateMs(): number {
+    return this.updateMs
+  }
+
+  /**
+   * Draws the current show time again on the next frame, playing or not
+   * (Sky view changes the reveal while a paused show is in the air). The
+   * show itself is unchanged.
+   */
+  redraw(): void {
+    this.dirty = true
+  }
 
   /** The loaded show's id (a preset, or a dev show). */
   get presetId(): ShowId {

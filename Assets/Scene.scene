@@ -54,7 +54,7 @@
   RenderOrder: 0
   Size: 20.000000
   Near: 1.000000
-  Far: 10000.000000
+  Far: 50000.000000
   Fov: 63.541019
   ClearColor: !<CameraClearColor>
     Mode: None
@@ -1765,6 +1765,21 @@
     - !<own> 25064443-5947-4d08-9255-fb6ff93956f6
   Components:
     []
+- !<SceneObject/7aea3507-14ab-414f-9665-e4ba602e82e7>
+  PrefabRemaps:
+    []
+  Name: SkyView
+  Enabled: true
+  Layers: 1
+  LocalTransform: !<TransformEntity>
+    Position: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Rotation: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
+    HasSegmentScaleCompensation: false
+  Children:
+    []
+  Components:
+    - !<own> cd6ef744-5af7-4124-8d8f-5dcb9fe2ee8f
 - !<SceneObject/7afebcfe-3c1b-4fd5-bd60-83be4601b918>
   PrefabRemaps:
     []
@@ -2704,6 +2719,7 @@
       console: !<MappingBased.AssignableType_3> f0c2a521-568d-4a8b-b9af-5925e4ab08fd
       swarm: !<reference.SceneObject> 930f807a-130d-46b9-921a-96688ca754a5
       lineMaterial: !<reference.Material> 6fdd5cad-ab29-4207-a3a8-93534f11e428
+      sky: !<MappingBased.AssignableType_4> cd6ef744-5af7-4124-8d8f-5dcb9fe2ee8f
       font: !<reference.Font> 486be8e2-8f25-4b6f-bfdb-bddb6a79469e
   ScriptTypes:
     "":
@@ -2711,7 +2727,7 @@
 - !<SceneObject/c67ae811-e71e-4a3c-85a2-2ff3636bdb88>
   PrefabRemaps:
     []
-  Name: Restart
+  Name: Sky
   Enabled: true
   Layers: 1
   LocalTransform: !<TransformEntity>
@@ -2801,6 +2817,25 @@
     - !<own> fc95b479-8ea1-48ee-bfdf-66483d739660
   Components:
     []
+- !<ScriptComponent/cd6ef744-5af7-4124-8d8f-5dcb9fe2ee8f>
+  PrefabRemaps:
+    []
+  Name: SkyView
+  Enabled: true
+  ScriptAsset: !<reference> 80e294f8-ed8d-4d94-b59b-0ea0bd6ccbc8
+  ScriptInputsDefault:
+    {}
+  ScriptTypesDefault:
+    {}
+  ScriptInputs:
+    "":
+      player: !<MappingBased.AssignableType_1> 3881a909-81ab-4e06-a454-780ffcadc7d4
+      swarm: !<MappingBased.AssignableType_2> 2d9b41ae-a9bf-49ae-b998-46fed58ae93d
+      venue: !<MappingBased.AssignableType_3> a07871c5-a27c-40e7-ba5b-669916682a94
+      camera: !<reference.SceneObject> 00000000-0000-0065-0000-000000000064
+  ScriptTypes:
+    "":
+      {}
 - !<SceneObject/d029bf48-19f5-41ef-add6-c6cc721f8ad4>
   PrefabRemaps:
     - 13ab7ec3-7367-4847-acb2-fcfd4f52cdf0: f05448db-5a08-4d04-64aa-13723f8d7ce2
@@ -3235,10 +3270,11 @@
     "":
       player: !<MappingBased.AssignableType_1> 3881a909-81ab-4e06-a454-780ffcadc7d4
       audio: !<MappingBased.AssignableType_2> 9656e11f-b1c8-43b9-b2c8-76d7d5b8fc41
+      sky: !<MappingBased.AssignableType_3> cd6ef744-5af7-4124-8d8f-5dcb9fe2ee8f
       font: !<reference.Font> 486be8e2-8f25-4b6f-bfdb-bddb6a79469e
       iconPlay: !<reference.Texture> a9c0060e-b208-468b-98d1-45c3fd3fa1da
       iconPause: !<reference.Texture> ce968c0a-c40b-4944-8551-0db73e069849
-      iconRestart: !<reference.Texture> d163b2d5-abaf-4681-a0e7-6ca10679087b
+      iconSky: !<reference.VectorComposite> 8d836567-794e-452e-a836-1bb4e444fc82
       iconSparkle: !<reference.VectorComposite> 2aac1061-e883-4d04-ac2c-f6f0a0db2bed
       iconMaterial: !<reference.Material> 646eedad-896c-463a-92e0-fa1a8e41a8e7
       devForceAiFailure: false
@@ -3329,6 +3365,7 @@
     - !<own> 33468105-516f-4ba3-90ad-c629dfa0d434
     - !<own> 6c8b437d-242b-462d-8daf-9c37efd5e4d9
     - !<own> 6d29256a-fb1e-4b71-ae8d-9ab5625f7fc7
+    - !<own> 7aea3507-14ab-414f-9665-e4ba602e82e7
   Components:
     []
 - !<SceneObject/f7cefa9a-efd1-4a0b-b211-b614e3469272>

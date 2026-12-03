@@ -148,6 +148,49 @@ export class VenueBlueprint extends BaseScriptComponent {
   /** UI font (Rethink Sans), for the label and the scale bar. */
   @input font: Font
 
+  /** Sky view fade: the venue's own clone of the line material, its authored color and the plaque texts. */
+  private material: Material | null = null
+  private baseColor = new vec4(1, 1, 1, 1)
+  private readonly fadeColor = new vec4(1, 1, 1, 1)
+  private readonly texts: Text[] = []
+  private opacityNow = 1
+
+  /** The venue's opacity, 0..1 (tests read this). */
+  get opacity(): number {
+    return this.opacityNow
+  }
+
+  /**
+   * Fades the miniature venue (Sky view, spec section 13): the lines by
+   * intensity (additive), the texts by opacity. At 0 the object is disabled.
+   */
+  setOpacity(k: number): void {
+    const v = Math.max(0, Math.min(1, k))
+    if (v === this.opacityNow) {
+      return
+    }
+    this.opacityNow = v
+    const obj = this.getSceneObject()
+    if (v <= 0) {
+      obj.enabled = false
+      return
+    }
+    if (!obj.enabled) {
+      obj.enabled = true
+    }
+    if (this.material) {
+      const c = this.fadeColor
+      c.x = this.baseColor.x * v
+      c.y = this.baseColor.y * v
+      c.z = this.baseColor.z * v
+      c.w = this.baseColor.w
+      this.material.mainPass.baseColor = c
+    }
+    for (const t of this.texts) {
+      t.textFill.color = Theme.color("textMuted", v)
+    }
+  }
+
   onAwake(): void {
     Theme.useFont(this.font)
     const t0 = getRealTimeNanos()
@@ -161,7 +204,10 @@ export class VenueBlueprint extends BaseScriptComponent {
 
     const rmv = this.getSceneObject().createComponent("Component.RenderMeshVisual") as RenderMeshVisual
     rmv.mesh = mesh.finish()
-    rmv.mainMaterial = this.lineMaterial
+    // Its own clone, so the Sky view fade never touches the shared material.
+    this.material = this.lineMaterial.clone()
+    this.baseColor = this.material.mainPass.baseColor
+    rmv.mainMaterial = this.material
 
     this.addPlaqueText(plaque)
     const ms = (getRealTimeNanos() - t0) / 1e6
@@ -302,6 +348,7 @@ export class VenueBlueprint extends BaseScriptComponent {
     Theme.styleText(t, "label", "textMuted")
     t.size = Theme.textSizeForCap(plaque.capCm)
     t.text = str
+    this.texts.push(t)
     t.horizontalOverflow = HorizontalOverflow.Overflow
     t.verticalOverflow = VerticalOverflow.Overflow
     t.verticalAlignment = VerticalAlignment.Bottom

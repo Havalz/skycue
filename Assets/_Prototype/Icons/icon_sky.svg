@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- Sky (SKYCUE, spec section 13): the dome and horizon of the original SKYCUE mark (Logo/skycue-mark.svg), without the spark, scaled 0.26x onto the 64 px grid. 2 px outline, round caps. -->
+  <path d="M11.20 42.40 C11.20 30.91 20.51 21.60 32.00 21.60 C43.49 21.60 52.80 30.91 52.80 42.40" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M8.08 42.40 H25.24 M38.76 42.40 H55.92" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round"/>
+</svg>

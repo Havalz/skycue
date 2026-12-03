@@ -60,11 +60,11 @@ export class CelebrationConflictRespaceScenario extends Scenario {
     expect(r.safety.fixLabel).toBe("Respace")
     expect(r.audio.cueCounts.conflict - cues0.conflict).toBe(1)
     const card = r.safety.cardText.join(" / ")
-    // Chips and Compose recede with input paused; play, restart and scrub stay live.
+    // Chips and Compose recede with input paused; play, Sky and scrub stay live.
     const live = r.ui.inputPausedByControl
     expect(r.ui.recedeLevel).toBeCloseTo(0.5, 3)
     expect(live["Chip opening"] && live["Chip celebration"] && live["Compose"]).toBe(true)
-    expect(live["PlayPause"] || live["Restart"] || live["Scrub"]).toBe(false)
+    expect(live["PlayPause"] || live["Sky"] || live["Scrub"]).toBe(false)
 
     const ticks0 = r.audio.tickCount
     await hand.press(CONTROL.fix)

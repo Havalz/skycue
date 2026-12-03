@@ -1,6 +1,6 @@
 # SKYCUE prototype spec (v1)
 
-Status: approved by Haval for prototyping, Nov 23, 2026. Last updated after the P4 review decisions, Dec 3, 2026 (sections 3, 5, 6, 10: "Fixed" only with zero issues and the Partly fixed card, Respace for a move turning drones off, play while checking; then sections 5, 6, 8, 10: the frame rule for our chunks and engine pauses, a single fix keeps fixing what it causes, the fallback thinking level; then before P5, Dec 3, 2026, sections 3, 4, 5, 9 and 10: the two-frame show load, Evening Room in Preview 1, card numbers that never round to the limit, the third AI fixture; then after P5, Dec 3, 2026, sections 3, 4, 5 and 9: a shorter mono swell, a moving-average chunk planner, the card number rule for every number in the UI, the venue on the Evening Room coffee table; then after the P5 review, Dec 3, 2026, sections 3, 5, 8, 9, 10 and 12: takeoff and landing play at 4x, and a typed prompt, "Your idea", through the system keyboard; then after P5t, Dec 3, 2026, sections 3, 5, 8 and 10: the frame rule recorded as final, and the typing counter with the "Trimmed to 280 characters" notice; then P6, Dec 3, 2026, sections 3, 5, 7, 8, 9 and 10: the `logo` shape from a swappable SVG, Opening ending with the SKYCUE mark, and the console-reach-ik start pose).
+Status: approved by Haval for prototyping, Nov 23, 2026. Last updated after the P4 review decisions, Dec 3, 2026 (sections 3, 5, 6, 10: "Fixed" only with zero issues and the Partly fixed card, Respace for a move turning drones off, play while checking; then sections 5, 6, 8, 10: the frame rule for our chunks and engine pauses, a single fix keeps fixing what it causes, the fallback thinking level; then before P5, Dec 3, 2026, sections 3, 4, 5, 9 and 10: the two-frame show load, Evening Room in Preview 1, card numbers that never round to the limit, the third AI fixture; then after P5, Dec 3, 2026, sections 3, 4, 5 and 9: a shorter mono swell, a moving-average chunk planner, the card number rule for every number in the UI, the venue on the Evening Room coffee table; then after the P5 review, Dec 3, 2026, sections 3, 5, 8, 9, 10 and 12: takeoff and landing play at 4x, and a typed prompt, "Your idea", through the system keyboard; then after P5t, Dec 3, 2026, sections 3, 5, 8 and 10: the frame rule recorded as final, and the typing counter with the "Trimmed to 280 characters" notice; then P6, Dec 3, 2026, sections 3, 5, 7, 8, 9 and 10: the `logo` shape from a swappable SVG, Opening ending with the SKYCUE mark, and the console-reach-ik start pose; then S1, Dec 4, 2026, sections 3, 4, 9, 10 and the new section 13: Sky view, with the Sky button in place of Restart).
 Scope: a feasibility prototype. This spec authorizes work in `Assets/_Prototype/`, `Assets/_DevTests/`, `tools/`, `supabase/functions/` and `docs/`. The product brief comes later from plan-lens (`devpost/design-brief.md`) and this spec does not replace it. All project rules in `docs/PROJECT_RULES.md` apply.
 
 ---
@@ -66,8 +66,8 @@ Define them once in Core (plain hex) and convert them in the Lens theme. Never u
 - Primary buttons are at least 3 cm tall.
 - The fix button is the only button on the card and uses UIKit's Primary style, so it is the most prominent control while an issue is open. If that style brings a color outside the tokens, show a screenshot before keeping it.
 - At most 6 interactive targets are visible at once, and each view has one accent.
-- Compose opens a small chooser in the prompt card's slot, to the right of the console (decision after the P5 review). Its top line names the next sample (`Next: Wedding`), and under it two 14 x 3 cm buttons in UIKit's System 3.0 Capsule Secondary style: **Use sample** and **Your idea**. While the chooser is open the show pauses and the preset chips recede to 50 % with `inputPaused`, so exactly 6 targets stay live: play, restart, scrub, Compose (which now closes the chooser) and the two choices. Pressing Compose again closes it and the show plays on if it was playing. A sample therefore takes two presses. While typing, the two choices are gone and 4 targets stay live.
-- While an issue card is open, the preset chips and the Compose button recede to 50 % opacity with `inputPaused`, so only play, restart, scrub and the fix stay live. This keeps the key moment focused and keeps the 6-target rule once Compose arrives in P4.
+- Compose opens a small chooser in the prompt card's slot, to the right of the console (decision after the P5 review). Its top line names the next sample (`Next: Wedding`), and under it two 14 x 3 cm buttons in UIKit's System 3.0 Capsule Secondary style: **Use sample** and **Your idea**. While the chooser is open the show pauses and the preset chips recede to 50 % with `inputPaused`, so exactly 6 targets stay live: play, Sky, scrub, Compose (which now closes the chooser) and the two choices. Pressing Compose again closes it and the show plays on if it was playing. A sample therefore takes two presses. While typing, the two choices are gone and 4 targets stay live.
+- While an issue card is open, the preset chips and the Compose button recede to 50 % opacity with `inputPaused`, so only play, Sky, scrub and the fix stay live. This keeps the key moment focused and keeps the 6-target rule once Compose arrives in P4.
 - Controls use UIKit 4's System 3.0 theme as-is, so they feel native. Brand color appears only in custom elements: icons, status pill, leader lines and the AI glyph.
 - UIKit's native hover and pressed gradient (violet to mint) is accepted as part of the native look. It is the only exception to the single-accent rule.
 
@@ -88,8 +88,8 @@ All sounds are original and made with the CLAD build-sfx skill. No copyrighted a
 - At most 6 sources play at once. The device limit is 16.
 
 ### Icons
-- Media controls (play, pause, restart) use the filled glyphs from Icons.lspkg, because filled media icons are the universal convention.
-- Informational icons (drone dot, shield, sparkle for AI) are original SVGs drawn as 2 px outlines on a 64 px grid, with rounded caps, tinted from tokens.
+- Media controls (play, pause) use the filled glyphs from Icons.lspkg, because filled media icons are the universal convention. (Restart was a media control until S1; Sky replaced it, and Play at the end of a show restarts it.)
+- Informational icons (drone dot, shield, sparkle for AI, and since S1 the dome on Sky, `Icons/icon_sky.svg`, the dome and horizon of the SKYCUE mark without the spark) are original SVGs drawn as 2 px outlines on a 64 px grid, with rounded caps, tinted from tokens.
 
 ### Copy
 English, calm and short.
@@ -99,6 +99,7 @@ English, calm and short.
 | Idle | `300 drones ready` |
 | Playing | `Scene 2 of 4 · Heart` |
 | Takeoff / landing | `Takeoff · 4×` / `Landing · 4×`, while they play at 4x speed (section 5) |
+| Sky view (S1) | On pressing Sky: `Sky view · 230 m away` (the site profile's distance), or `Table view` on the way back, for 3 s; then the scene label returns (section 13) |
 | Compose chooser | Prompt card: `Next: Wedding` (or `Launch`, `New Year`; in `textMuted`), with the buttons **Use sample** and **Your idea** |
 | Typing | Prompt card: `Your idea` (in `cue`), then `Type your show, then Done` (in `textMuted`) until the first key, then the typed words in quotes, then a counter `214 / 280` (in `textMuted`) on the bottom row, from the moment the keyboard opens. When the text goes over 280 characters, the counter becomes `Trimmed to 280 characters` (in `warn`, two lines) before Done sends it, so nothing is cut silently; back under 280 it counts again. The counter counts the text as cleaned (section 8), the characters that are sent. The card keeps the last 28 characters in view (2 lines), or the last 14 (1 line) above the notice, starting at a word with `…`; over the limit these are the end of the 280 characters that will be sent. |
 | Composing | `Composing…`; the prompt card shows the prompt in quotes, at most 74 characters (every sample fits whole). A longer typed prompt shows its start, cut at a word, with `…`; the full text is sent. |
@@ -129,7 +130,7 @@ English, calm and short.
 ## 4. Space and scale
 
 - Lens Studio works in centimeters. Show math works in real meters. Scale is 1:250, so 1 m real is 0.4 cm.
-- Preview scene: Evening Room (the tabletop story), in Preview 1 and the hidden headless preview (an editor setting, not stored in the repo; set back to Evening Room before P5 after Preview 1 had drifted to Evening Outdoor). Evening Outdoor stays a candidate for a later "site check" shot only.
+- Preview scene: Evening Room (the tabletop story), in Preview 1 and the hidden headless preview (an editor setting, not stored in the repo; set back to Evening Room before P5 after Preview 1 had drifted to Evening Outdoor). Evening Outdoor stays a candidate for a later "site check" shot only. Exception (S1, section 13): Sky view is tested and recorded in Evening Outdoor, where the miniature floats at the fixed start placement (105 cm ahead, 40 cm below the eye) instead of lying on a table; all table work stays in Evening Room.
 - Start gaze: the intended start pose looks down about 12 degrees, the natural way people look at a tabletop model. The layout must tolerate at least plus or minus 5 degrees around that gaze.
 - Stage placement in the preview: at start, place `StageRoot` 105 cm ahead along the user's horizontal gaze and 40 cm below eye height, facing the user. In the preview the start pose puts the eye 40 cm above the Evening Room coffee table and 105 cm from its center, so the venue lies on the tabletop (decision after P5; it used to float in front of the sideboard, about 1.8 m from the table). Use this fixed pose because the Evening Room has no queryable depth. On a device, a later build will use World Query to place it on a real table. (Changed after P1: 90 cm gave only a 3.8 degree fit window; 105 cm after P1b gives -6.3 / +6.1 degrees.)
 - Venue: 100 x 75 m real, which is 40 x 30 cm.
@@ -139,6 +140,7 @@ English, calm and short.
 - Reserve layer: drones not used by a formation park on a grid 10 m behind the image plane at 40 m altitude, with LEDs off. They still count in every safety check, just like real shows.
 - Console: it must never cover the venue, the pad, the stage or the audience arc from the start view. Place the console (about 21 x 10.5 cm after P3) with its top edge 4 cm in front of the venue's near edge and 3 cm below the venue plane, tilted about 28 degrees to face the eye (verified in P1b). It may sit at the bottom of the start view, and it must be fully in view when the user looks a further 8 degrees down. During playback it dims, as in section 3. Pinch at a distance is fine; direct touch is not required. (Changed after P1: the first placement covered 55 % of the venue.)
 - Preview camera: before saving at the end of a phase, return the Preview camera to the start pose: from the reset pose, position (0, -104, -184) cm, pitched 12 degrees down (decision after P5; an editor setting, not stored in the repo). `StageRoot` then sits at (0, -144, -289) cm, on the coffee table top (about 112 cm across, top at y about -144 cm). The fit numbers do not change, since the placement is relative to the eye. The console, 3 cm below the venue plane, is drawn over the table edge (AR content is not occluded by the room).
+- Camera far clip: 50000 cm (500 m) always (S1), so the swarm at 230 m in Sky view is never clipped. Near stays 1 cm; drones are additive with no depth write, so depth precision does not matter for them (S0 survey).
 - Fit check: from the start gaze (about 12 degrees down, plus or minus 5), the venue and the show volume (40 cm wide, up to 40 cm high) sit inside the measured view of 32.3 x 36.6 degrees, and the console follows the rule above.
 
 ---
@@ -280,12 +282,14 @@ Assets/_Prototype/
                      Tokens.ts, ShowSpec.ts, StrokeFont.ts, Shapes.ts, Assignment.ts,
                      Compiler.ts, Evaluate.ts, Safety.ts, Fixes.ts, Presets.ts, ChunkPlanner.ts,
                      SvgPath.ts (P6: SVG path parser and arc-length sampler),
+                     SiteProfile.ts (S1: site profiles, lift, visual-size and reveal math),
                      LogoMark.ts and PresetsBaked.ts (both generated by tools/bake-presets.ts)
   Logo/skycue-mark.svg  the swappable SKYCUE mark (P6; Lens Studio imports it as a plain asset)
   Scripts/Lens/      SkycueTheme.ts, StagePlacement.ts, VenueBlueprint.ts, SwarmRenderer.ts,
                      ShowPlayer.ts, ConsoleUI.ts, UiLayout.ts, SafetyView.ts, PromptCard.ts,
                      ComposeFlow.ts, PromptKeyboard.ts (the system keyboard, after the P5 review),
-                     ChoreographClient.ts, AudioCues.ts, SystemEvents.ts
+                     ChoreographClient.ts, AudioCues.ts, SystemEvents.ts,
+                     SkyView.ts (S1: the lift and the sky pose)
   Materials/  Shaders/ (DroneGlow, BlueprintLine)  Audio/  Icons/  Fonts/
 Assets/_DevTests/ThemePreview      (disabled after Haval approves P0)
 Assets/_DevTests/KeyboardProbe     (disabled; logs every system keyboard callback, the feasibility check
@@ -302,7 +306,7 @@ docs/BUILD_LOG.md
 docs/prototype/                    (screenshots, perf numbers, PROTOTYPE_REPORT.md)
 ```
 
-Scene: `SKYCUE_Prototype` > `StageRoot` > `Venue`, `Swarm`, `SafetyView`, `Console`, plus `AudioCues`.
+Scene: `SKYCUE_Prototype` > `StageRoot` > `Venue`, `Swarm`, `SafetyView`, `Console`, plus `AudioCues` and (S1) `SkyView`, a sibling of `StageRoot`.
 
 Core stays free of Lens APIs so it runs in Node tests and, later, in the web viewer.
 
@@ -387,6 +391,17 @@ No show logic in this phase.
 - LEAF `opening-logo`: four scenes, the logo hold is the last before landing, zero issues, playback flies from HELLO into the mark with `Scene 4 of 4 · Logo` and exactly the mark's drones lit; it then pauses in the logo hold for `docs/prototype/p6-logo.png`. `docs/prototype/p6-logo-svg.png` shows the source SVG for comparison.
 - **Stop.**
 
+### S0: Sky view survey
+- Read-only survey of Evening Outdoor for a true-scale view: `docs/prototype/SKY_VIEW_PLAN.md`, with the `s0-*.png` frames. Haval decided its eight questions before S1 (section 13).
+
+### S1: Sky view (section 13)
+- Core `SiteProfile.ts`, `SkyView.ts`, the sky inputs of `SwarmRenderer`, `SafetyView` and `AudioCues`, and the Sky button in place of Restart.
+- Core tests for the site profiles, the visual-size math and the reveal math.
+- LEAF `sky-view` in Evening Outdoor; every other scenario in Evening Room (`console-buttons` now checks that Play at the end of a show restarts it).
+- Frame rule during the lift; CPU p95 in Sky view (`docs/prototype/s1-traces.json`).
+- Screenshots, cropped to the 32.3° display area: `s1-sky-opening-sun.png`, `s1-sky-logo.png`, `s1-sky-celebration-issue.png`, `s1-sky-celebration-fixed.png`, `s1-lift-mid.png`, `s1-table-outdoor.png`.
+- **Stop.**
+
 ---
 
 ## 11. Reporting and stop rules
@@ -425,3 +440,43 @@ Then stop and wait for Haval, who commits. If a gate fails, stop and propose at 
 - On-device world placement.
 - Multi-user.
 - Export to real drone formats.
+
+---
+
+## 13. Sky view (S1)
+
+Sky view lifts the show off the table and puts it in the sky at true scale, as the audience will see it. It answers the question the table cannot: does the show read from the street? Haval decided the S0 survey questions on Dec 4, 2026; the survey is `docs/prototype/SKY_VIEW_PLAN.md`.
+
+### Site profile (Core, pure TypeScript)
+- `SiteProfile { name, headingDeg, audienceDistanceM, skylineRevealDeg }`. `headingDeg` null means the user's horizontal facing at the moment Sky is pressed. Heading 0 is world −Z, positive to the right.
+- `Preview · Evening Outdoor`: heading −0.3°, 230 m, reveal 10.0° (the S0 street gap).
+- `Open site`: the user's facing, 230 m, reveal 0° (everything above the horizon shows).
+- The Lens picks the preview profile in Lens Studio (`deviceInfoSystem.isEditor()`) and Open site on a device.
+- No "Set skyline" UI for now.
+
+### The toggle
+- A round 3 cm Secondary toggle, **Sky**, replaces Restart in the control row, with the original dome glyph (`Icons/icon_sky.svg`, 2 px outline, tinted `text`). It is on while the swarm is in the sky. Play at the end of a show restarts it. Still at most 6 live targets; Sky stays live with an issue card open.
+- The status row reads `Sky view · 230 m away` on the way up and `Table view` on the way back, for 3 s.
+
+### The lift
+- 1.5 s, smoothstep, in real time while the show keeps playing in show time. Pressing again reverses from where it is.
+- The scale moves from 1:250 to true scale in log space. The swarm's distance from the eye also moves in log space, along an even turn of its direction, so the show keeps about the same visual size (20 to 25°) all the way out instead of shrinking to a speck.
+- The miniature venue fades out in the first 0.5 s (and back in during the last 0.5 s of the return).
+
+### Sky rendering
+- The image plane faces the viewer at the profile's distance and heading. The show's ground is the street: 1.733 m below the eye at the press (the S0 eye height; the same value on a device, where it is an assumption until world placement).
+- Drone glow: the bright core keeps a constant 0.15° visual size at the formation center's distance (0.60 m at 230 m), blended from its table size (0.18°) during the lift. The DroneGlow shader takes the quad half size in world cm and ignores object scale, so the size is set from script and the shader is unchanged. Across the formation's depth (230 to 253 m) the visual size varies by about ±5 %.
+- Skyline reveal: each drone fades in over 0.5° above the reveal angle, by its elevation from the eye, so drones rise from behind the rooftops instead of popping. The weight follows the lift, so the table is never dimmed.
+- `evaluate()`, the safety check and every number are unchanged; only the Swarm transform, the glow size and the LED level drawn change.
+- Camera far clip 50000 cm always (section 4).
+
+### Safety in the sky
+- The ring sits at the real issue location, at its true depth, with a constant visual diameter of 2°. The conflict tone plays from it: direction only, with the distance effect off.
+- Stereo lock: the ring and the leader are world-space geometry at true depth, not a screen-space overlay, so both eyes see them at the same disparity as the drones. The leader runs from the ring at 230 m to the card on the table in 48 segments spaced geometrically and tapered, so its visual width stays the same as on the table. SkyView sets the swarm pose in LateUpdate, and the ring, the leader and the tone follow in the same pass, so they never lag the drones by a frame.
+- The card, its numbers and Fix all work as on the table.
+- Takeoff and landing still play at 4x in the sky.
+
+### Testing and recording
+- Table work stays in Evening Room. Sky view is tested and recorded in Evening Outdoor, with the camera at the reset pose (eye 173.3 cm above the street); the miniature floats at the fixed start placement there (section 4 exception).
+- Recordings are cropped to the 32.3° display area (x 204 to 1857 of the 2062 px panel), at the recording gaze yaw −2.5°, pitch +16.8°. Palm crowns in front of the show are accepted.
+- Labels: the lift, the sizes, the reveal and the ring position are logic proven. How 0.15° drones and a 2° ring read on real glasses, and whether 230 m feels right, are feel unproven.

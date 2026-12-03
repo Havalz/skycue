@@ -11,10 +11,14 @@ import {AudioCues} from "../../_Prototype/Scripts/Lens/AudioCues"
 import {ConsoleUI} from "../../_Prototype/Scripts/Lens/ConsoleUI"
 import {SafetyView} from "../../_Prototype/Scripts/Lens/SafetyView"
 import {ShowPlayer} from "../../_Prototype/Scripts/Lens/ShowPlayer"
+import {SkyView} from "../../_Prototype/Scripts/Lens/SkyView"
+import {SwarmRenderer} from "../../_Prototype/Scripts/Lens/SwarmRenderer"
+import {VenueBlueprint} from "../../_Prototype/Scripts/Lens/VenueBlueprint"
 
 export const CONTROL = {
   play: "PlayPause",
-  restart: "Restart",
+  /** Sky view toggle (spec section 13); it replaced Restart. */
+  sky: "Sky",
   scrub: "Scrub",
   opening: "ChipOpening",
   celebration: "ChipCelebration",
@@ -53,6 +57,26 @@ export function rig(): ConsoleRig {
     safety: must(safetyObj.getComponent(SafetyView.getTypeName()) as SafetyView, "SafetyView"),
     sceneLabel: must(must(findSceneObjectByName("SceneLabel"), "SceneLabel").getComponent("Component.Text") as Text, "SceneLabel Text"),
     timeLabel: must(must(findSceneObjectByName("TimeLabel"), "TimeLabel").getComponent("Component.Text") as Text, "TimeLabel Text"),
+  }
+}
+
+export interface SkyRig {
+  view: SkyView
+  swarm: SwarmRenderer
+  swarmObject: SceneObject
+  venue: VenueBlueprint
+}
+
+/** Sky view parts (spec section 13). */
+export function skyRig(): SkyRig {
+  const skyObj = must(findSceneObjectByName("SkyView"), "SkyView")
+  const swarmObj = must(findSceneObjectByName("Swarm"), "Swarm")
+  const venueObj = must(findSceneObjectByName("Venue"), "Venue")
+  return {
+    view: must(skyObj.getComponent(SkyView.getTypeName()) as SkyView, "SkyView component"),
+    swarm: must(swarmObj.getComponent(SwarmRenderer.getTypeName()) as SwarmRenderer, "SwarmRenderer"),
+    swarmObject: swarmObj,
+    venue: must(venueObj.getComponent(VenueBlueprint.getTypeName()) as VenueBlueprint, "VenueBlueprint"),
   }
 }
 

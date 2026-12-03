@@ -35,9 +35,10 @@
     iconMaterial: false
     iconPause: false
     iconPlay: false
-    iconRestart: false
+    iconSky: false
     iconSparkle: false
     player: false
+    sky: false
   ScriptTypesHidden:
     {}
   ReadMe: !<reference> 00000000-0000-0000-0000-000000000000
@@ -49,10 +50,11 @@
   DefaultScriptInputs:
     - player: !<MappingBased.AssignableType_1> 00000000-0000-0000-0000-000000000000
       audio: !<MappingBased.AssignableType_2> 00000000-0000-0000-0000-000000000000
+      sky: !<MappingBased.AssignableType_3> 00000000-0000-0000-0000-000000000000
       font: !<reference.Font> 00000000-0000-0000-0000-000000000000
       iconPlay: !<reference.Texture> 00000000-0000-0000-0000-000000000000
       iconPause: !<reference.Texture> 00000000-0000-0000-0000-000000000000
-      iconRestart: !<reference.Texture> 00000000-0000-0000-0000-000000000000
+      iconSky: !<reference.VectorComposite> 00000000-0000-0000-0000-000000000000
       iconSparkle: !<reference.VectorComposite> 00000000-0000-0000-0000-000000000000
       iconMaterial: !<reference.Material> 00000000-0000-0000-0000-000000000000
       devForceAiFailure: false
@@ -62,10 +64,11 @@
   InputLines:
     - // @input AssignableType_1 player
     - // @input AssignableType_2 audio
+    - // @input AssignableType_3 sky
     - '// @input Asset.Font font {"hint":"Assets/_Prototype/Fonts/RethinkSans-Variable.ttf"}'
     - '// @input Asset.Texture iconPlay {"hint":"Icons.lspkg play"}'
     - '// @input Asset.Texture iconPause {"hint":"Icons.lspkg pause"}'
-    - '// @input Asset.Texture iconRestart {"hint":"Icons.lspkg reset, used as restart"}'
+    - '// @input Asset.VectorComposite iconSky {"hint":"Assets/_Prototype/Icons/icon_sky.svg, the dome of the SKYCUE mark, on Sky"}'
     - '// @input Asset.VectorComposite iconSparkle {"hint":"Assets/_Prototype/Icons/icon_sparkle.svg, the AI glyph on Compose"}'
     - '// @input Asset.Material iconMaterial {"hint":"Assets/_Prototype/Materials/IconTint.mat, cloned to tint the sparkle"}'
     - // @input bool devForceAiFailure

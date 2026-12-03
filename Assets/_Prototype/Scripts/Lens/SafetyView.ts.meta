@@ -34,6 +34,7 @@
     font: false
     lineMaterial: false
     player: false
+    sky: false
     swarm: false
   ScriptTypesHidden:
     {}
@@ -49,6 +50,7 @@
       console: !<MappingBased.AssignableType_3> 00000000-0000-0000-0000-000000000000
       swarm: !<reference.SceneObject> 00000000-0000-0000-0000-000000000000
       lineMaterial: !<reference.Material> 00000000-0000-0000-0000-000000000000
+      sky: !<MappingBased.AssignableType_4> 00000000-0000-0000-0000-000000000000
       font: !<reference.Font> 00000000-0000-0000-0000-000000000000
   ScriptTypes:
     -
@@ -59,4 +61,5 @@
     - // @input AssignableType_3 console
     - // @input SceneObject swarm
     - // @input Asset.Material lineMaterial
+    - // @input AssignableType_4 sky
     - '// @input Asset.Font font {"hint":"Assets/_Prototype/Fonts/RethinkSans-Variable.ttf, for the fix button label"}'

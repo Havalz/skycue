@@ -1,0 +1,30 @@
+{
+  "about": "SKYCUE S1 (Sky view) Perfetto traces of Preview 1 (Lens Studio 5.25, SPECS 27 simulation, Interactive, Evening Outdoor) on the development Mac, Lens Studio in front, preview capped at about 45 fps. Same metrics as p5-traces.json: lens_cpu = CoreManagerRender (track 0, depth 0); script_update = Scene::Update; interval = time between CoreManagerRender starts. Mac CPU numbers, not device numbers. Raw .pftrace files are kept outside the repo. Setup: LEAF sky-view with shot play (Opening playing in the sky from 0:18) or playtable (the same on the table).",
+  "date": "2026-12-04",
+  "sky_recording_gaze": {
+    "capture": "Opening in the sky, camera at the reset pose, gaze yaw -2.5, pitch +16.8 (the whole swarm in view), 8 s",
+    "frames": 348,
+    "fps": 45.0,
+    "lens_cpu_ms": {"p50": 2.5, "p95": 4.83, "p99": 6.91, "max": 8.69},
+    "script_update_ms": {"p50": 0.59, "p95": 0.91, "p99": 1.16, "max": 1.91},
+    "interval_ms": {"p50": 22.04, "p95": 23.54, "p99": 26.78, "max": 69.39, "over_50": 1}
+  },
+  "sky_table_pose": {
+    "capture": "Opening in the sky, camera at the reset pose, pitch -12, 8 s",
+    "frames": 376,
+    "fps": 45.0,
+    "lens_cpu_ms": {"p50": 2.22, "p95": 3.11, "p99": 3.72, "max": 34.43},
+    "script_update_ms": {"p50": 0.23, "p95": 0.35, "p99": 0.47, "max": 0.62},
+    "interval_ms": {"p50": 22.06, "p95": 23.37, "p99": 23.93, "max": 54.32, "over_50": 3}
+  },
+  "table_baseline": {
+    "capture": "Opening on the table in Evening Outdoor, camera at the reset pose, pitch -12, 8 s",
+    "frames": 353,
+    "fps": 44.6,
+    "lens_cpu_ms": {"p50": 2.63, "p95": 4.6, "p99": 10.11, "max": 11.3},
+    "script_update_ms": {"p50": 0.54, "p95": 0.96, "p99": 1.31, "max": 2.56},
+    "interval_ms": {"p50": 22.03, "p95": 23.93, "p99": 28.82, "max": 117.81, "over_50": 2}
+  },
+  "discarded": "The first three 12 s traces of the session (sky twice at 12-13 fps, table at 33.9 fps) ran while the preview was degraded: the table baseline was slow too, and the same sky setup repeated a few minutes later ran at 45 fps. A/B runs in the sky (quad half size 0.55, 10 and 30 cm against the real 103.5 cm; camera looking at the ground) all ran at 45 fps, so Sky view's large glow quads are not the cause. Kept here for honesty, not used.",
+  "lift_frame_rule": "In-Lens timers (SkyView pose step plus ShowPlayer.update, LEAF sky-view): lift up 1.480-1.504 s, our own time per frame at most 1.6-3.2 ms; lift down 1.481-1.499 s, at most 1.1-1.5 ms. Limit 50 ms."
+}

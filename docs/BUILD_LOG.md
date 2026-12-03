@@ -900,3 +900,115 @@ One entry per session, newest last. Format: date, goal, agents and skills, what 
 **Next step.** Haval reviews `p6-logo.png` against `p6-logo-svg.png`, redeploys `choreograph` if the AI should be able to choose the mark, and commits.
 
 **Learned.** A LEAF IK failure can come from the editor camera's leftover pitch, not the scene: DeviceTracking rewrites the camera every frame, so a scenario that needs a start gaze has to pause tracking and set the gaze itself.
+
+## 2026-12-04 · S0: Sky view survey of Evening Outdoor (no product code)
+
+**Goal.** Survey only, then stop. Measure the Evening Outdoor preview scene for the "Sky view" feature:
+- camera pose, eye height and street axis;
+- a 24-frame panorama;
+- the skyline elevation across the forward 120°;
+- a recommended direction, distance and formation elevation;
+- render limits, occlusion, brand risk, and how the skyline reveal would be set on a device.
+
+Output: `docs/prototype/SKY_VIEW_PLAN.md`.
+
+**Agents and skills.** No agents, no CLAD skills. Tools: Lens Studio MCP (`MovePreviewCamera`, panel screenshots, `PreviewPanelTool`, logs, `scene-graphql` read, knowledge base). Python with numpy and OpenCV in the session scratchpad for calibration, stitching, skyline extraction, parallax and the geometry search.
+
+**What changed.**
+- New: `docs/prototype/SKY_VIEW_PLAN.md` and `docs/prototype/s0-*.png`:
+  - 24 panorama frames and a contact sheet;
+  - an equirectangular stitch and the skyline overlay;
+  - the framing images and the occlusion test;
+  - two sign crops.
+- No scripts, scene, assets, packages or project settings changed. Preview 1 was switched to Evening Outdoor for the survey and switched back.
+
+**How it was verified.**
+- Panel calibration from rotation pairs: f = 2854.5 px, 39.7° × 36.6° panel; the device's 32.3° is the central 1653 px.
+- Eye height 173.3 cm from 7 paving-line observations (rms 1.0 px). Street axis is world Z within 0.1°.
+- Skyline table from an in-display stitch at 0.1° resolution.
+- Occlusion was checked from two poses with buildings between the camera and StageRoot: the venue draws on top.
+- The recommended framing was captured and its display area checked with crops: no signs.
+- Preview 1 is back on Evening Room, camera (0, −104, −184) at pitch −12°. Headless preview is on Evening Room. 0 AiPreviewAgent objects. Not saved (nothing in the project changed).
+
+**Open issues.**
+- The requested 185 m does not fit this street: the only open-sky gap is azimuth −10.7° to +10.1° (skyline 8° to 9.4°). The 80 m width needs D ≥ 223 m, while a 15° look-up at the 60 m center needs D ≤ 217 m. Recommended: 230 m, reveal 10.0°.
+- Sky view in the preview needs Evening Outdoor, which conflicts with the Evening Room rule in spec section 4.
+- Two neon lettering signs sit in the panel's outside bands, so the recording must be cropped to the display area.
+- The far clip must grow from 100 m to 500 m.
+- Eight open questions for Haval are in the plan.
+
+**Next step.** Haval answers the open questions in `SKY_VIEW_PLAN.md` (distance, elevation, scene, crop), then the Sky view build starts.
+
+**Learned.** Without occlusion, a single skyline reveal angle only works if the whole formation width sits inside one gap in the skyline. The gap's width, not the comfort angle, sets the audience distance.
+
+## 2026-12-04 · S1: Sky view
+
+**Goal.** Build Sky view as decided on the S0 survey questions (230 m, no lift of the show's altitudes, Evening Outdoor for Sky view only, recordings cropped to the 32.3° display area, palm crowns accepted, no skyline UI, far clip 500 m, direction from the site profile). Add it to the spec as section 13, then stop. No Gemini calls.
+
+**Agents and skills.** No agents. CLAD skills: `specs-capture-perf-trace` and `perfetto-trace-analysis` (Phase 1 metrics and a Phase 2 drill, with the skill's Python deps in a scratchpad venv). Tools: Lens Studio MCP (`scene-graphql`, `asset-graphql`, `RecompileTypeScriptTool`, `RunAndCollectLogsTool`, `run_leaf_scenario`, `PreviewPanelTool`, `MovePreviewCamera`, panel screenshots, `ExecuteEditorCode` for the trace actions and `save-project-safe`). `sips` for the display-area crops.
+
+**What changed.**
+- Core: new `SiteProfile.ts`, pure TS. It holds:
+  - the profiles `Preview · Evening Outdoor` (−0.3°, 230 m, reveal 10.0°) and `Open site` (the user's facing, 230 m, 0°), and `pickSiteProfile`;
+  - `Sky` constants;
+  - the heading, anchor, lift (stepLift, smoothstep ease, venue fade, logLerp, liftPosition), visual-size (sizeForAngle, angleOfSize, blendedSize) and reveal (elevationDeg, revealLevel, revealedLed) math.
+- `Tokens.ts` Copy: `skyView(230)` → `Sky view · 230 m away`, and `tableView` → `Table view` (new copy; it is not in the brief). Presets re-baked: only the two hash lines changed.
+- Lens: new `SkyView.ts` (the toggle, the 1.5 s lift, the sky pose in LateUpdate, onPose listeners, lift stats, and `devHold` for screenshots). Changes in existing scripts:
+  - `SwarmRenderer`: a glow half-size override and the per-drone skyline reveal on the drawn LED level.
+  - `VenueBlueprint`: a cloned material and `setOpacity`.
+  - `ShowPlayer`: `lastUpdateMs` and `redraw()`.
+  - `SafetyView`: the ring at true depth with a 2° size, and a tapered world-space leader in the sky.
+  - `AudioCues`: `moveConflictTo`.
+  - `ConsoleUI`: Sky replaces Restart, a round toggle with the dome glyph.
+- New icon: `Icons/icon_sky.svg`, the dome and horizon of the SKYCUE mark, 2 px outline on the 64 px grid.
+- Scene, changed through `scene-graphql`:
+  - new `SkyView` object under `SKYCUE_Prototype`, with player, swarm, venue and camera wired;
+  - `SafetyView.sky`, `ConsoleUI.sky` and `ConsoleUI.iconSky` wired;
+  - `Restart` renamed to `Sky`;
+  - Camera far 10000 → 50000 cm.
+- LEAF:
+  - new `SkyViewScenario.ts` (`sky-view`, with a `shot` parameter: none, sun, logo, issue, fixed, liftmid, table, play, playtable);
+  - `ConsoleRig`: `CONTROL.sky` and `skyRig()`;
+  - `console-buttons` now checks that Play at the end of a show restarts it;
+  - the live-target lists in `typed-prompt` and `celebration-conflict-respace` name Sky.
+- `tools/core-tests.ts`: a Sky view section, 26 new checks.
+- Spec: status line, sections 3, 4, 9 and 10 (S0 and S1 phases), and the new section 13. `docs/prototype/s1-traces.json` and six `s1-*.png` frames.
+
+**How it was verified.**
+- Core tests: 619 passed, 0 failed (was 593). Edge tests: 108 passed, 0 failed.
+- LEAF `sky-view` in Preview 1, Evening Outdoor, camera at the reset pose: passed twice. From its log:
+  - Lift up: 1.492 s, our own time at most 1.9 ms. Scale 250.000. Anchor (−120.4, −173.3, −22999.7) cm, heading −0.30°. Venue 0. Core 0.1500°.
+  - Takeoff plays at 4.00x.
+  - Reveal: all 300 drones hidden on the pad during takeoff, and 300 lit at 54.75 s in the air; worst LED error 0.0013.
+  - Celebration ring: 0.000 cm from the issue's true position, 236.5 m away, 2.000° across. Tone direction cos 1.0000000.
+  - Respace → `Fixed / Closest 1.58 m / 69 of 300 lit`.
+  - Fix all in the sky (fixture prompt 2, no network): `Fix all · 3` → `Fixed / Closest 1.57 m / show +15 s`, 0 issues.
+  - Lift down: 1.499 s, at most 1.5 ms. Table pose restored, venue 1, dot 0.55 cm, LEDs as evaluated (worst 0.0005).
+- LEAF in Preview 1, Evening Room, Lens Studio in front: all 14 other scenarios passed, with `fix-all` prompts 1, 2 and 3 and `ai-live` in mode `fail` only (404, no Gemini).
+- Frame rule during the lift (in-Lens timers, SkyView step plus `ShowPlayer.update`): at most 1.6 to 3.2 ms over five lifts. Limit 50 ms.
+- Perf (Perfetto, Mac, `s1-traces.json`), Lens CPU p50 / p95:
+  - Sky view at the recording gaze: 2.50 / 4.83 ms at 45.0 fps;
+  - Sky view at the table pose: 2.22 / 3.11 ms;
+  - table baseline: 2.63 / 4.60 ms.
+  - The first three traces ran in a degraded preview (12 to 34 fps, the table baseline too). They were re-taken; the A/B runs ruled out the large glow quads.
+- Screenshots, cropped to the display area (x 204 to 1857 of 2062, resampled to 1200 × 1369 like S0):
+  - at gaze yaw −2.5°, pitch +16.8°: `s1-sky-opening-sun.png`, `s1-sky-logo.png`, `s1-sky-celebration-issue.png`, `s1-sky-celebration-fixed.png`;
+  - `s1-lift-mid.png` at pitch +3°, where the swarm is at mid-lift;
+  - `s1-table-outdoor.png` at the start gaze, pitch −12°.
+  - Every frame checked for brand text: none (only our own UI text).
+- Logger after the last recompile: 0 errors. 5 distinct warnings, all from packages, the engine or the editor: an editor network auth notice, UIKit `capitilizationOverride` ×2, the depth-format fallback, SceneMaterialBatcher.
+- Secret scan of the 29 changed text files: 0 hits.
+- Saved with `save-project-safe`. The scene diff holds only the changes above. 0 AiPreviewAgent objects. All seven `_DevTest` objects and `LEAF Plugin Bridge` are disabled. Preview 1 is back on Evening Room at (0, −104, −184), pitch −12°.
+
+**Open issues.**
+- From the start gaze (−12°) the show ends above the view: its center is at +14°, and the view top is at +6.5°. Nothing points the user up. The project rules ask for a sound or a small arrow for anything out of view; this needs a decision.
+- At mid-lift the swarm crosses the street at about eye level, 16 m away and half revealed, drawn over the arch (no occlusion). Feel unproven.
+- The glow size is exact at the formation center; across the formation's depth (230 to 253 m) it varies by about ±5 %. A one-line DroneGlow change (size per distance in the shader) would make it exact, but it needs approval to edit the `.graphShader`.
+- The 1.733 m eye height is also used on a device, where it is an assumption until world placement.
+- `Table view` is new copy, not in the brief.
+- `docs/prototype/SKY_VIEW_PLAN.md` and the `s0-*.png` frames are still untracked in git, although the request said the survey was committed.
+- Screenshots: LEAF's result overlay fades by itself 5.5 s after a run, but only as the preview renders. Take a small capture first, then the full one.
+
+**Next step.** Haval reviews the six frames and decides on the out-of-view cue for the end of the lift. Then the Sky view recording.
+
+**Learned.** Check a slow perf trace against a baseline taken under the same conditions before blaming the feature. Here a degraded preview made the table look slow too, and the same setup ran at 45 fps a few minutes later.

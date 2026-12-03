@@ -1,0 +1,327 @@
+// SkyView (spec section 13, Sky view; survey in docs/prototype/SKY_VIEW_PLAN.md).
+//
+// The Sky button on the console lifts the swarm from the table to true scale
+// in the sky, and back. Nothing about the show changes: evaluate(), the
+// safety check and every number stay as they are, and the show keeps playing
+// in show time. Only the Swarm object's transform, the glow size and the LED
+// levels the renderer draws change.
+//
+//   Site profile  Core/SiteProfile: "Preview · Evening Outdoor" in Lens
+//                 Studio (heading -0.3 deg, 230 m, reveal 10.0 deg), "Open
+//                 site" on a device (the user's facing, 230 m, no skyline).
+//   Lift          1.5 s, smoothstep. The scale goes 1:250 -> 1:1 in log
+//                 space; the swarm's distance from the eye also moves in log
+//                 space along an even turn of its direction, so it keeps about
+//                 the same visual size while it flies out. The venue fades out
+//                 in the first 0.5 s. Pressing again reverses from where it is.
+//   Sky pose      The image plane faces the eye at the profile distance and
+//                 heading; the show's ground is the street (Sky.eyeHeightM
+//                 below the eye at the press).
+//   Glow          The bright core blends from its table visual angle to a
+//                 constant 0.15 deg at the formation center's distance.
+//   Reveal        Each drone fades in over 0.5 deg above the skyline reveal
+//                 angle, by elevation from the eye, weighted by the lift
+//                 progress (SwarmRenderer.setReveal).
+//
+// The pose is set in LateUpdate, after every Update (the player's draw and
+// SafetyView's pulse) and before rendering; listeners (SafetyView's ring,
+// leader and tone) follow in the same pass, so they are drawn with the same
+// swarm transform as the drones in every frame and in both eyes.
+
+import {
+  Sky,
+  type SiteProfile,
+  blendedSize,
+  headingDirection,
+  headingOf,
+  liftEase,
+  liftPosition,
+  logLerp,
+  pickSiteProfile,
+  skyAnchor,
+  stepLift,
+  venueOpacity,
+} from "../Core/SiteProfile"
+import {CM_PER_M, Venue} from "../Core/Venue"
+import {ShowPlayer} from "./ShowPlayer"
+import {SwarmRenderer} from "./SwarmRenderer"
+import {VenueBlueprint} from "./VenueBlueprint"
+
+const TAG = "[SkyView]"
+/** World cm per real meter at true scale. */
+const SKY_CM_PER_M = 100
+
+/** One lift (up or down): how long it took and our own time per frame (the frame rule, spec section 5). */
+export interface LiftStats {
+  toSky: boolean
+  /** Frames from the press to the end of the lift. */
+  frames: number
+  /** Seconds from the press to the end of the lift (lens time). */
+  seconds: number
+  /** Our own time in one frame: SkyView's pose step (with its listeners) plus the player's update. */
+  maxOwnMs: number
+  maxSkyMs: number
+  maxPlayerMs: number
+  done: boolean
+}
+
+@component
+export class SkyView extends BaseScriptComponent {
+  @input player: ShowPlayer
+  @input swarm: SwarmRenderer
+  @input venue: VenueBlueprint
+  /** The camera: the eye and, for "Open site", the facing at the press. */
+  @input camera: SceneObject
+
+  private profile: SiteProfile = pickSiteProfile(true)
+  /** Linear lift parameter: 0 on the table, 1 in the sky. */
+  private p = 0
+  private target = 0
+  private applied = -1
+  private holdP = -1
+
+  private swarmT: Transform | null = null
+  private tableLocalPos = vec3.zero()
+  private tableLocalRot = quat.quatIdentity()
+  private tableLocalScale = vec3.one()
+
+  private eye = vec3.zero()
+  private heading = 0
+  private skyPos = vec3.zero()
+  private skyRot = quat.quatIdentity()
+  private tableCenterDistCm = 100
+
+  private stats: LiftStats | null = null
+  private liftStart = 0
+  private frameSkyMs = 0
+  private steppedThisFrame = false
+
+  private readonly toggleListeners: Array<(toSky: boolean) => void> = []
+  private readonly poseListeners: Array<() => void> = []
+
+  onAwake(): void {
+    this.profile = pickSiteProfile(global.deviceInfoSystem.isEditor())
+    if (!this.player || !this.swarm || !this.venue || !this.camera) {
+      print(`${TAG} ERROR: an input is not wired (player, swarm, venue, camera)`)
+      return
+    }
+    this.swarmT = this.swarm.getSceneObject().getTransform()
+    this.tableLocalPos = this.swarmT.getLocalPosition()
+    this.tableLocalRot = this.swarmT.getLocalRotation()
+    this.tableLocalScale = this.swarmT.getLocalScale()
+    this.createEvent("UpdateEvent").bind(() => this.step())
+    this.createEvent("LateUpdateEvent").bind(() => this.late())
+    print(
+      `${TAG} site "${this.profile.name}": heading ${this.profile.headingDeg === null ? "user facing" : `${this.profile.headingDeg} deg`}, ` +
+        `${this.profile.audienceDistanceM} m, reveal ${this.profile.skylineRevealDeg} deg; lift ${Sky.liftS} s`,
+    )
+  }
+
+  // ------------------------------------------------------------ public API
+
+  get site(): SiteProfile {
+    return this.profile
+  }
+
+  /** True once Sky is pressed (the swarm is in the sky or on its way); false on the table or on the way back. */
+  get isSky(): boolean {
+    return this.target === 1
+  }
+
+  /** The linear lift parameter, 0 table .. 1 sky. */
+  get lift(): number {
+    return this.p
+  }
+
+  /** The eased lift progress u (smoothstep of the lift parameter). */
+  get progress(): number {
+    return liftEase(this.p)
+  }
+
+  get isLifting(): boolean {
+    return this.p !== this.target
+  }
+
+  /** The eye at the last press to the sky, world cm. */
+  get eyeWorld(): vec3 {
+    return this.eye
+  }
+
+  /** The heading used at the last press to the sky, degrees. */
+  get headingDeg(): number {
+    return this.heading
+  }
+
+  /** The sky show origin (venue center on the street), world cm. */
+  get skyAnchorWorld(): vec3 {
+    return this.skyPos
+  }
+
+  /** The last lift's stats (null before the first press). */
+  get liftStats(): LiftStats | null {
+    return this.stats
+  }
+
+  /** A point in Swarm-local cm as it sits on the table (lift 0), world cm. */
+  tableWorldPoint(localCm: vec3): vec3 {
+    const parent = this.swarm.getSceneObject().getParent()
+    const local = mat4.compose(this.tableLocalPos, this.tableLocalRot, this.tableLocalScale)
+    const m = parent ? parent.getTransform().getWorldTransform().mult(local) : local
+    return m.multiplyPoint(localCm)
+  }
+
+  onToggle(cb: (toSky: boolean) => void): void {
+    this.toggleListeners.push(cb)
+  }
+
+  /** Runs after each change of the swarm pose, in LateUpdate, before rendering. */
+  onPose(cb: () => void): void {
+    this.poseListeners.push(cb)
+  }
+
+  /** The Sky button: to the sky, or back to the table, from wherever the lift is. */
+  toggle(): void {
+    if (!this.swarmT) {
+      return
+    }
+    const toSky = this.target === 0
+    if (toSky && this.p === 0) {
+      this.captureSkyPose()
+    }
+    this.target = toSky ? 1 : 0
+    this.holdP = -1
+    this.liftStart = getTime()
+    this.stats = {toSky, frames: 0, seconds: 0, maxOwnMs: 0, maxSkyMs: 0, maxPlayerMs: 0, done: false}
+    print(
+      `${TAG} ${toSky ? "to the sky" : "back to the table"} from lift ${this.p.toFixed(3)}` +
+        (toSky
+          ? `: heading ${this.heading.toFixed(1)} deg, anchor (${this.skyPos.x.toFixed(0)}, ${this.skyPos.y.toFixed(1)}, ` +
+            `${this.skyPos.z.toFixed(0)}) cm, eye (${this.eye.x.toFixed(1)}, ${this.eye.y.toFixed(1)}, ${this.eye.z.toFixed(1)})`
+          : ""),
+    )
+    for (const cb of this.toggleListeners) {
+      cb(toSky)
+    }
+  }
+
+  /**
+   * DEV (screenshots): holds the lift at parameter p (0..1), or releases the
+   * hold with a negative value. Captures the sky pose first if needed.
+   */
+  devHold(p: number): void {
+    if (p >= 0 && this.p === 0 && this.target === 0) {
+      this.captureSkyPose()
+    }
+    this.holdP = p < 0 ? -1 : Math.min(1, p)
+    if (this.holdP >= 0) {
+      this.p = this.holdP
+      this.target = this.holdP > 0 ? 1 : 0
+    }
+  }
+
+  // ------------------------------------------------------------ lift
+
+  private captureSkyPose(): void {
+    const cam = this.camera.getTransform()
+    this.eye = cam.getWorldPosition()
+    let heading = this.profile.headingDeg
+    if (heading === null) {
+      const back = cam.back
+      heading = Math.abs(back.x) + Math.abs(back.z) > 1e-4 ? headingOf(back.x, back.z) : 0
+    }
+    this.heading = heading
+    const a = skyAnchor(this.eye, heading, this.profile.audienceDistanceM * SKY_CM_PER_M, Sky.eyeHeightM * SKY_CM_PER_M)
+    this.skyPos = new vec3(a.x, a.y, a.z)
+    const d = headingDirection(heading)
+    // Show +z points back at the eye; the image plane faces it.
+    this.skyRot = quat.lookAt(new vec3(-d.x, 0, -d.z), vec3.up())
+    const center = this.tableWorldPoint(new vec3(0, Venue.formationCenterAltM * CM_PER_M, 0))
+    this.tableCenterDistCm = this.eye.distance(center)
+  }
+
+  private step(): void {
+    const t0 = getRealTimeNanos()
+    this.steppedThisFrame = false
+    if (this.holdP >= 0) {
+      this.p = this.holdP
+    } else if (this.p !== this.target) {
+      this.p = stepLift(this.p, this.target, getDeltaTime())
+      this.steppedThisFrame = true
+    }
+    this.frameSkyMs = (getRealTimeNanos() - t0) / 1e6
+  }
+
+  private late(): void {
+    const t0 = getRealTimeNanos()
+    const lifting = this.applied !== this.p
+    if (lifting) {
+      this.apply(this.p)
+      this.applied = this.p
+    }
+    const skyMs = this.frameSkyMs + (getRealTimeNanos() - t0) / 1e6
+    const st = this.stats
+    if (st && !st.done && (lifting || this.steppedThisFrame)) {
+      const playerMs = this.player.lastUpdateMs
+      st.frames++
+      st.maxSkyMs = Math.max(st.maxSkyMs, skyMs)
+      st.maxPlayerMs = Math.max(st.maxPlayerMs, playerMs)
+      st.maxOwnMs = Math.max(st.maxOwnMs, skyMs + playerMs)
+      if (this.p === this.target) {
+        st.done = true
+        st.seconds = getTime() - this.liftStart
+        print(
+          `${TAG} lift ${st.toSky ? "up" : "down"} done in ${st.seconds.toFixed(3)} s, ${st.frames} frames; our own time per frame ` +
+            `at most ${st.maxOwnMs.toFixed(1)} ms (sky ${st.maxSkyMs.toFixed(1)} + player ${st.maxPlayerMs.toFixed(1)}); ` +
+            `dot half size ${this.swarm.dotHalfSizeCm.toFixed(2)} cm, venue ${this.venue.opacity.toFixed(2)}`,
+        )
+      }
+    }
+  }
+
+  private apply(p: number): void {
+    const t = this.swarmT as Transform
+    this.venue.setOpacity(venueOpacity(p))
+    if (p <= 0) {
+      // Exactly the authored table pose, the table glow and no reveal.
+      t.setLocalPosition(this.tableLocalPos)
+      t.setLocalRotation(this.tableLocalRot)
+      t.setLocalScale(this.tableLocalScale)
+      this.swarm.setDotHalfSizeCm(-1)
+      this.swarm.setReveal(vec3.zero(), this.profile.skylineRevealDeg, Sky.revealBandDeg, 0)
+      this.player.redraw()
+      this.notifyPose()
+      return
+    }
+    const u = liftEase(p)
+    const tablePos = this.tableWorldPoint(vec3.zero())
+    const parent = this.swarm.getSceneObject().getParent()
+    const parentT = parent ? parent.getTransform() : null
+    const tableRot = parentT ? parentT.getWorldRotation().multiply(this.tableLocalRot) : this.tableLocalRot
+    const tableScale = (parentT ? parentT.getWorldScale().x : 1) * this.tableLocalScale.x
+    const pos = liftPosition(this.eye, tablePos, this.skyPos, u)
+    const scale = logLerp(tableScale, SKY_CM_PER_M / CM_PER_M, u)
+    t.setWorldPosition(new vec3(pos.x, pos.y, pos.z))
+    t.setWorldRotation(quat.slerp(tableRot, this.skyRot, u))
+    t.setWorldScale(new vec3(scale, scale, scale))
+
+    // Glow: the core's visual angle blends from the table's to Sky.dotAngleDeg, at the formation center's distance.
+    const centerY = pos.y + Venue.formationCenterAltM * CM_PER_M * scale
+    const nowDist = this.eye.distance(new vec3(pos.x, centerY, pos.z))
+    const core = this.swarm.coreFraction
+    const tableCore = 2 * core * this.swarm.dotSizeCm
+    const coreNow = blendedSize(tableCore, this.tableCenterDistCm, Sky.dotAngleDeg, nowDist, u)
+    this.swarm.setDotHalfSizeCm(coreNow / (2 * core))
+
+    // Skyline reveal by elevation from the eye, in show meters.
+    const eyeLocal = t.getInvertedWorldTransform().multiplyPoint(this.eye)
+    this.swarm.setReveal(eyeLocal.uniformScale(1 / CM_PER_M), this.profile.skylineRevealDeg, Sky.revealBandDeg, u)
+    this.player.redraw()
+    this.notifyPose()
+  }
+
+  private notifyPose(): void {
+    for (let i = 0; i < this.poseListeners.length; i++) {
+      this.poseListeners[i]()
+    }
+  }
+}

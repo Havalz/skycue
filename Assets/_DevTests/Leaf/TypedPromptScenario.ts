@@ -9,7 +9,7 @@
 // calls (typing on the Mac keyboard was verified by hand, Dec 3, 2026).
 //
 //   chooser       Compose opens it: "Next: <sample>", Use sample, Your idea;
-//                 exactly 6 live targets (play, restart, scrub, Compose and the
+//                 exactly 6 live targets (play, Sky, scrub, Compose and the
 //                 two choices), the chips paused at 50 %, the show paused.
 //                 Compose again closes it and the show plays on.
 //   keyboard      Your idea requests the system keyboard (Text, Done); the card
@@ -103,7 +103,7 @@ export class TypedPromptScenario extends Scenario {
       expect(card.shownMode).toBe("chooser")
       expect(card.text[0]).toBe(Copy.nextSample(SAMPLE_TITLES[flow.nextSampleIndex]))
       const live = r.ui.liveTargets
-      expect(live.join(",")).toBe(["PlayPause", "Restart", "Scrub", "Compose", CONTROL.useSample, CONTROL.yourIdea].join(","))
+      expect(live.join(",")).toBe(["PlayPause", "Sky", "Scrub", "Compose", CONTROL.useSample, CONTROL.yourIdea].join(","))
       expect(r.ui.inputPausedByControl["Chip opening"] && r.ui.inputPausedByControl["Chip celebration"]).toBe(true)
       expect(r.ui.recedeLevel).toBeCloseTo(0.5, 3)
       expect(r.ui.composeRecedeLevel).toBeCloseTo(1, 3)
@@ -131,8 +131,8 @@ export class TypedPromptScenario extends Scenario {
       const openFooter = card.footerText
       expect(openFooter.text).toBe(Copy.promptCount(0, PROMPT_MAX_CHARS))
       expect(openFooter.token).toBe("textMuted")
-      // While typing, the choices are gone: play, restart, scrub and Compose (it closes the keyboard).
-      expect(r.ui.liveTargets.join(",")).toBe("PlayPause,Restart,Scrub,Compose")
+      // While typing, the choices are gone: play, Sky, scrub and Compose (it closes the keyboard).
+      expect(r.ui.liveTargets.join(",")).toBe("PlayPause,Sky,Scrub,Compose")
 
       // 4. The system closes the keyboard without Done: back to the chooser.
       let backOnClose = "skipped (keyboard not shown by the system)"

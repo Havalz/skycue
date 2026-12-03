@@ -128,6 +128,21 @@ export class AudioCues extends BaseScriptComponent {
     this.counts.conflict++
   }
 
+  /**
+   * Moves the conflict tone without restarting it (Sky view: it follows the
+   * ring into the sky). Direction only: the distance effect is off.
+   */
+  moveConflictTo(worldPosition: vec3): void {
+    if (this.conflictObject) {
+      this.conflictObject.getTransform().setWorldPosition(worldPosition)
+    }
+  }
+
+  /** Where the conflict tone plays from, world cm (tests read this). */
+  get conflictPosition(): vec3 {
+    return this.conflictObject ? this.conflictObject.getTransform().getWorldPosition() : vec3.zero()
+  }
+
   /** Stops the conflict tone (issue cleared). */
   stopConflict(): void {
     if (this.conflictVoice && this.conflictVoice.isPlaying()) {

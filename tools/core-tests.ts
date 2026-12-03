@@ -104,6 +104,26 @@ import {Venue, type Vec3M} from "../Assets/_Prototype/Scripts/Core/Venue"
 import {BAKED_FILE, BAKED_SIZE_LIMIT_BYTES, bakeAll, bakeInputsHash} from "./bake-common"
 import {LOGO_TS_FILE, extractLogoPaths, readLogoMark, renderLogoMarkFile} from "./logo-common"
 import {AI_LIVE2_PROMPT1, AI_LIVE2_PROMPT3, AI_LIVE3_PROMPT2} from "../Assets/_DevTests/Leaf/AiFixtures"
+import {
+  OPEN_SITE,
+  PREVIEW_SITE,
+  Sky,
+  angleOfSize,
+  blendedSize,
+  elevationDeg,
+  headingDirection,
+  headingOf,
+  liftEase,
+  liftPosition,
+  logLerp,
+  pickSiteProfile,
+  revealLevel,
+  revealedLed,
+  sizeForAngle,
+  skyAnchor,
+  stepLift,
+  venueOpacity,
+} from "../Assets/_Prototype/Scripts/Core/SiteProfile"
 import {readFileSync} from "node:fs"
 
 let passed = 0
@@ -1610,6 +1630,160 @@ section("Frame rule: a single-chunk engine pause is accepted and reported (spec 
   check("a chunk just under 30 ms over its prediction is ours", enginePauseExcessMs(31.9, 2, budget) === 0 && enginePauseExcessMs(32, 2, budget) === 30)
   check("a frame with no pause is unchanged", ownChunkMs(44.7, 0, 0) === 44.7)
   console.log(`  P5r spikes: ${p5rA.sum.toFixed(1)} ms frame -> ours ${p5rA.own.toFixed(1)} ms; ${p5rB.sum.toFixed(1)} ms frame -> ours ${p5rB.own.toFixed(1)} ms`)
+}
+
+section("Sky view: site profile, lift, visual size and skyline reveal (spec section 13)")
+{
+  // Site profiles (decisions on the S0 survey questions 1, 6 and 8).
+  const pv = pickSiteProfile(true)
+  const os = pickSiteProfile(false)
+  check("preview profile", pv === PREVIEW_SITE && pv.name === "Preview · Evening Outdoor" && pv.headingDeg === -0.3 &&
+    pv.audienceDistanceM === 230 && pv.skylineRevealDeg === 10, JSON.stringify(pv))
+  check("device profile is Open site: the user's facing, 230 m, no skyline", os === OPEN_SITE && os.name === "Open site" &&
+    os.headingDeg === null && os.audienceDistanceM === 230 && os.skylineRevealDeg === 0, JSON.stringify(os))
+  check("status copy", Copy.skyView(pv.audienceDistanceM) === "Sky view · 230 m away" && Copy.tableView === "Table view", Copy.skyView(230))
+
+  // Heading convention: 0 = world -Z, positive to the right (+X), as measured in S0.
+  const h0 = headingDirection(0)
+  const h90 = headingDirection(90)
+  check("heading 0 looks down world -Z, +90 to +X", Math.abs(h0.x) < EPS && Math.abs(h0.z + 1) < EPS && Math.abs(h90.x - 1) < EPS && Math.abs(h90.z) < EPS)
+  {
+    const r = rng(1313)
+    let worst = 0
+    for (let i = 0; i < 200; i++) {
+      const h = -179 + 358 * r()
+      const d = headingDirection(h)
+      worst = Math.max(worst, Math.abs(headingOf(d.x * 7, d.z * 7) - h))
+    }
+    check("headingOf inverts headingDirection (200 random headings)", worst < 1e-9, `${worst}`)
+  }
+
+  // The sky anchor for the preview street, world cm, eye at the reset pose (0, 0, 0).
+  const eye = {x: 0, y: 0, z: 0}
+  const D = pv.audienceDistanceM * 100
+  const H = Sky.eyeHeightM * 100
+  const a = skyAnchor(eye, pv.headingDeg as number, D, H)
+  check("sky anchor: 230 m ahead on the heading, on the street", Math.abs(Math.hypot(a.x, a.z) - D) < 1e-6 &&
+    Math.abs(headingOf(a.x, a.z) - pv.headingDeg!) < 1e-9 && Math.abs(a.y + 173.3) < 1e-9, JSON.stringify(a))
+  // Survey numbers: the 60 m center at 14.2 deg, drones visible above about 42.3 m at the center column.
+  const centerElev = elevationDeg(eye, {x: a.x, y: a.y + Venue.formationCenterAltM * 100, z: a.z})
+  const lowestClearM = Sky.eyeHeightM + pv.audienceDistanceM * Math.tan((pv.skylineRevealDeg * Math.PI) / 180)
+  console.log(`  60 m center at ${centerElev.toFixed(2)} deg; reveal ${pv.skylineRevealDeg} deg clears ${lowestClearM.toFixed(2)} m at the center column`)
+  check("survey: center elevation 14.2 deg, clear above 42.3 m", Math.abs(centerElev - 14.2) < 0.05 && Math.abs(lowestClearM - 42.3) < 0.05)
+
+  // Lift timing: 1.5 s, reversible from where it is.
+  let p = 0
+  let frames = 0
+  while (p < 1 && frames < 1000) {
+    p = stepLift(p, 1, 1 / 60)
+    frames++
+  }
+  check("lift takes 1.5 s (within one frame at 60 fps)", Math.abs(frames / 60 - Sky.liftS) <= 1 / 60 + 1e-9, `${frames}`)
+  let q = 0.4
+  let back = 0
+  while (q > 0 && back < 1000) {
+    q = stepLift(q, 0, 1 / 60)
+    back++
+  }
+  check("reversing from 40 % takes 40 % of the time", Math.abs(back / 60 - 0.4 * Sky.liftS) <= 1 / 60 + 1e-9, `${back}`)
+  check("smoothstep lift", liftEase(0) === 0 && liftEase(1) === 1 && Math.abs(liftEase(0.5) - 0.5) < EPS && liftEase(0.25) < 0.25)
+  check("venue fades out in the first 0.5 s", venueOpacity(0) === 1 && venueOpacity(1 / 3) === 0 && venueOpacity(1) === 0 &&
+    Math.abs(venueOpacity(1 / 6) - 0.5) < EPS, `${venueOpacity(1 / 6)}`)
+
+  // Scale in log space: 1:250 table -> true scale; the geometric mean halfway.
+  check("scale interpolates in log space", Math.abs(logLerp(1, 250, 0) - 1) < EPS && Math.abs(logLerp(1, 250, 1) - 250) < 1e-9 &&
+    Math.abs(logLerp(1, 250, 0.5) - Math.sqrt(250)) < 1e-9)
+
+  // The lift path from the table pose (eye 40 cm above, 105 cm ahead) to the sky anchor.
+  const table = {x: 0, y: -40, z: -105}
+  const d0 = Math.hypot(table.x, table.y, table.z)
+  const d1 = Math.hypot(a.x, a.y, a.z)
+  const start = liftPosition(eye, table, a, 0)
+  const end = liftPosition(eye, table, a, 1)
+  const mid = liftPosition(eye, table, a, 0.5)
+  check("lift path starts on the table and ends at the anchor", Math.hypot(start.x - table.x, start.y - table.y, start.z - table.z) < 1e-9 &&
+    Math.hypot(end.x - a.x, end.y - a.y, end.z - a.z) < 1e-6)
+  check("lift distance moves in log space", Math.abs(Math.hypot(mid.x, mid.y, mid.z) - Math.sqrt(d0 * d1)) < 1e-6)
+  // The venue keeps about the same visual width on the way out (100 m wide at the scale of the moment).
+  const widths: number[] = []
+  for (let i = 0; i <= 20; i++) {
+    const u = i / 20
+    const pos = liftPosition(eye, table, a, u)
+    const cmPerM = logLerp(0.4, 100, u)
+    widths.push(angleOfSize(100 * cmPerM, Math.hypot(pos.x, pos.y, pos.z)))
+  }
+  console.log(`  venue visual width on the way out: ${widths[0].toFixed(1)} -> ${widths[10].toFixed(1)} -> ${widths[20].toFixed(1)} deg ` +
+    `(min ${Math.min(...widths).toFixed(1)}, max ${Math.max(...widths).toFixed(1)})`)
+  check("the swarm never shrinks to a speck during the lift (visual width within its end values)",
+    Math.min(...widths) >= Math.min(widths[0], widths[20]) - 1e-6 && Math.max(...widths) <= Math.max(widths[0], widths[20]) + 1e-6)
+
+  // Visual-size math.
+  check("0.15 deg is 0.60 m at 230 m (S0)", Math.abs(sizeForAngle(0.15, 230) - 0.602) < 0.001, `${sizeForAngle(0.15, 230)}`)
+  {
+    const r = rng(77)
+    let worst = 0
+    for (let i = 0; i < 200; i++) {
+      const ang = 0.01 + 20 * r()
+      const dist = 1 + 50000 * r()
+      worst = Math.max(worst, Math.abs(angleOfSize(sizeForAngle(ang, dist), dist) - ang))
+    }
+    check("angleOfSize inverts sizeForAngle (200 random)", worst < 1e-9, `${worst}`)
+  }
+  // The drone core: 0.33 cm on the table (2 x 0.3 x 0.55 cm) at 106.2 cm -> 0.15 deg at the center distance in the sky.
+  const tableCore = 2 * 0.3 * 0.55
+  const tableDist = Math.hypot(105, 40 - Venue.formationCenterAltM * 0.4)
+  const skyDist = Math.hypot(D, Venue.formationCenterAltM * 100 - H)
+  const coreSky = blendedSize(tableCore, tableDist, Sky.dotAngleDeg, skyDist, 1)
+  console.log(`  drone core: table ${angleOfSize(tableCore, tableDist).toFixed(3)} deg; sky ${coreSky.toFixed(1)} cm at ${(skyDist / 100).toFixed(1)} m ` +
+    `(quad half size ${(coreSky / 0.6).toFixed(1)} cm), ${angleOfSize(coreSky, skyDist).toFixed(4)} deg`)
+  check("blend starts at the table size", Math.abs(blendedSize(tableCore, tableDist, Sky.dotAngleDeg, tableDist, 0) - tableCore) < 1e-9)
+  check("blend ends at exactly 0.15 deg", Math.abs(angleOfSize(coreSky, skyDist) - 0.15) < 1e-9)
+  {
+    // Visual angle moves monotonically from the table's to the sky's, at any distance along the way.
+    let mono = true
+    let prev = angleOfSize(tableCore, tableDist)
+    for (let i = 1; i <= 50; i++) {
+      const u = i / 50
+      const dist = logLerp(tableDist, skyDist, u)
+      const ang = angleOfSize(blendedSize(tableCore, tableDist, Sky.dotAngleDeg, dist, u), dist)
+      if (ang > prev + 1e-12) {
+        mono = false
+      }
+      prev = ang
+    }
+    check("dot visual angle blends monotonically (0.18 -> 0.15 deg)", mono)
+  }
+  // The conflict ring: 3.6 cm across on the table, about 2 deg across in the sky.
+  const ringSky = blendedSize(3.6, tableDist, Sky.ringAngleDeg, skyDist, 1)
+  console.log(`  conflict ring: table ${angleOfSize(3.6, tableDist).toFixed(2)} deg; sky ${(ringSky / 100).toFixed(2)} m across at ${(skyDist / 100).toFixed(1)} m`)
+  check("ring is 2 deg across in the sky", Math.abs(angleOfSize(ringSky, skyDist) - 2) < 1e-9)
+
+  // Skyline reveal.
+  const R = pv.skylineRevealDeg
+  check("reveal: hidden at and below the reveal angle", revealLevel(R, R) === 0 && revealLevel(R - 3, R) === 0 && revealLevel(-90, R) === 0)
+  check("reveal: fully lit 0.5 deg above it, half way at 0.25 deg", revealLevel(R + 0.5, R) === 1 && revealLevel(R + 4, R) === 1 &&
+    Math.abs(revealLevel(R + 0.25, R) - 0.5) < EPS)
+  {
+    // A drone rising at the image plane from the street to 100 m: no pop, every 1 cm step changes its LED by under 2 %.
+    let worst = 0
+    let prev = 0
+    let lit = -1
+    for (let cm = 0; cm <= 10000; cm++) {
+      const elev = elevationDeg(eye, {x: a.x, y: a.y + cm, z: a.z})
+      const level = revealLevel(elev, R)
+      worst = Math.max(worst, Math.abs(level - prev))
+      if (lit < 0 && level >= 1) {
+        lit = cm / 100
+      }
+      prev = level
+    }
+    console.log(`  a rising drone starts to show at 42.3 m and is fully lit from ${lit.toFixed(1)} m; largest step per cm ${(worst * 100).toFixed(3)} %`)
+    check("drones rise from behind the rooftops (no pop)", worst < 0.02 && lit > 42.3 && lit < 45, `${worst} ${lit}`)
+  }
+  check("reveal weight: 0 on the table, the full level in the sky", revealedLed(0.8, 0.25, 0) === 0.8 &&
+    Math.abs(revealedLed(0.8, 0.25, 1) - 0.2) < EPS && Math.abs(revealedLed(1, 0, 0.5) - 0.5) < EPS)
+  check("Open site reveals everything above the horizon", revealLevel(0.5, OPEN_SITE.skylineRevealDeg) === 1 &&
+    revealLevel(-0.5, OPEN_SITE.skylineRevealDeg) === 0)
 }
 
 section("Compile benchmark (Node)")

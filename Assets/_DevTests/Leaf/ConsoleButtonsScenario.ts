@@ -1,4 +1,5 @@
-// LEAF scenario "console-buttons" (P2): restart returns to the pad and plays,
+// LEAF scenario "console-buttons" (P2; Sky view replaced Restart, spec
+// section 13): play at the end of a show restarts it from the pad,
 // the preset chips switch shows exclusively, every press ticks, and the
 // console dims to 50 % after 4 s without hover during playback and comes back
 // on hover.
@@ -18,19 +19,17 @@ export class ConsoleButtonsScenario extends Scenario {
     const ticks0 = r.audio.tickCount
     let presses = 0
 
-    // Restart: back to t = 0 and playing.
-    if (!r.player.isPlaying) {
-      await hand.press(CONTROL.play)
-      presses++
-    }
-    await sleep(1500)
-    const beforeRestart = r.player.time
-    expect(beforeRestart).toBeGreaterThan(1)
-    await hand.press(CONTROL.restart)
+    // Play at the end of a show restarts it (Restart became Sky, spec section 13).
+    r.player.seek(r.player.duration)
+    r.player.pause()
+    await sleep(200)
+    expect(r.player.time).toBe(r.player.duration)
+    expect(r.player.isPlaying).toBe(false)
+    await hand.press(CONTROL.play)
     presses++
     expect(r.player.isPlaying).toBe(true)
     // Back near 0:00: within 1 s of playback, which is 4 s of show time in takeoff (4x, decision after P5r).
-    expect(r.player.time < Math.min(beforeRestart, Motion.padPlaybackRate * 1)).toBe(true)
+    expect(r.player.time < Motion.padPlaybackRate * 1).toBe(true)
 
     // Chips: Celebration, then back to Opening.
     await hand.press(CONTROL.celebration)

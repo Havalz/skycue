@@ -8,7 +8,7 @@
 // viewpoint. It never covers the venue, pad, stage or audience arc.
 //
 //   StatusRow   scene label, or a verdict for 3 s                         (1.75 cm)
-//   ControlRow  [play/pause] [restart] ScrubColumn [Compose]               (3.0 cm)
+//   ControlRow  [play/pause] [Sky] ScrubColumn [Compose]                   (3.0 cm)
 //                                       slider with a distinct knob and
 //                                       thin `conflict` ticks at issue times
 //                                       elapsed / total, right
@@ -18,9 +18,12 @@
 // All text is the label role (0.68 deg cap height) at the console's real
 // distance from the start pose, so it reads the same wherever the console is.
 //
-// Six interactive targets, the limit: play, restart, scrub, two chips and
+// Six interactive targets, the limit: play, Sky, scrub, two chips and
 // Compose (3 x 3 cm, round, with the original sparkle glyph in `cue`, the AI
-// glyph). Controls use UIKit System 3.0 as-is; media icons are Icons.lspkg
+// glyph). Sky (spec section 13) replaced Restart: a round toggle with the dome
+// of the SKYCUE mark as an original 2 px outline glyph in `text`; it lifts the
+// swarm into the sky and back (SkyView). Play at the end of a show restarts it.
+// Controls use UIKit System 3.0 as-is; media icons are Icons.lspkg
 // glyphs. System 3.0 hides the slider knob, so the console gives it its own
 // knob: a round token-colored RoundedRectangleVisual. The scrub track shows a
 // thin `conflict` tick at the time of each issue of the loaded show, so issues
@@ -28,13 +31,13 @@
 // are not targets.
 //
 // While an issue card is open, the chips and Compose recede to 50 % opacity
-// with inputPaused, so only play, restart, scrub and the fix stay live. While
+// with inputPaused, so only play, Sky, scrub and the fix stay live. While
 // the AI composes, every control keeps its look but takes no input
 // (Element.inputPaused). Compose itself is ComposeFlow (P4); the prompt and
 // the AI fallback message show on the PromptCard in the card slot. Compose
 // opens a chooser on that card (decision after P5r: "Use sample" or "Your
 // idea", the typed prompt); while it is up the chips recede and pause, so the
-// live targets are play, restart, scrub, Compose (which closes it) and the
+// live targets are play, Sky, scrub, Compose (which closes it) and the
 // two choices: 6.
 //
 // Every press plays the UI tick (on trigger down) and its action changes the
@@ -72,6 +75,7 @@ import {ComposeFlow} from "./ComposeFlow"
 import {PromptCard} from "./PromptCard"
 import {ShowPlayer} from "./ShowPlayer"
 import * as Theme from "./SkycueTheme"
+import {SkyView} from "./SkyView"
 import {START_VIEWPOINT_LOCAL} from "./StagePlacement"
 import {FlexAlign, FlexDirection, FlexJustify, brandLabel, findChild, fixedFrame, flex, item} from "./UiLayout"
 
@@ -104,7 +108,7 @@ const ROWS = {...ROW_H, gap: (CONTENT_H - ROW_H.status - ROW_H.controls - ROW_H.
 const PRIMARY = Layout.primaryButtonMinHeightCm
 const COLUMN_GAP = 0.5
 /**
- * Scrub column between restart and Compose: the slider on top, elapsed /
+ * Scrub column between Sky and Compose: the slider on top, elapsed /
  * total under it (8.5 cm; "1:24 / 1:24" measures 8.0 cm at the label size).
  */
 const SCRUB = {w: CONTENT_W - 3 * PRIMARY - 3 * COLUMN_GAP, slider: 1.5, time: 1.5, trackH: 1.0, knob: 1.5}
@@ -117,6 +121,8 @@ const SCRUB = {w: CONTENT_W - 3 * PRIMARY - 3 * COLUMN_GAP, slider: 1.5, time: 1
 const TICK = {w: 0.12, h: SCRUB.trackH, z: 0.0125}
 /** The sparkle glyph on Compose, cm, and its render size in pixels. */
 const SPARKLE = {cm: 1.6, px: 256, z: 0.3}
+/** The dome glyph on Sky (same grid and stroke as the sparkle). */
+const DOME = {cm: 1.6, px: 256, z: 0.3}
 /**
  * Chips sized to their labels in Rethink Sans at the label size (measured:
  * "Opening" 6.31 cm, "Celebration" 8.75 cm) plus UIKit's 0.8 cm padding per
@@ -131,6 +137,8 @@ const CONTENT_Z_LIFT = 0.6
 export class ConsoleUI extends BaseScriptComponent {
   @input player: ShowPlayer
   @input audio: AudioCues
+  /** Sky view (spec section 13): the Sky button toggles it. */
+  @input sky: SkyView
 
   @input
   @hint("Assets/_Prototype/Fonts/RethinkSans-Variable.ttf")
@@ -143,8 +151,8 @@ export class ConsoleUI extends BaseScriptComponent {
   @hint("Icons.lspkg pause")
   iconPause: Texture
   @input
-  @hint("Icons.lspkg reset, used as restart")
-  iconRestart: Texture
+  @hint("Assets/_Prototype/Icons/icon_sky.svg, the dome of the SKYCUE mark, on Sky")
+  iconSky: VectorComposite
 
   @input
   @hint("Assets/_Prototype/Icons/icon_sparkle.svg, the AI glyph on Compose")
@@ -166,7 +174,7 @@ export class ConsoleUI extends BaseScriptComponent {
   private playButton: Button | null = null
   private playContent: ElementContent | null = null
   private slider: Slider | null = null
-  private restartButton: Button | null = null
+  private skyButton: Button | null = null
   private composeButton: Button | null = null
   private composeObj: SceneObject | null = null
   private readonly chips = new Map<PresetId, Button>()
@@ -269,7 +277,7 @@ export class ConsoleUI extends BaseScriptComponent {
       }
     }
     add("PlayPause", this.playButton)
-    add("Restart", this.restartButton)
+    add("Sky", this.skyButton)
     add("Scrub", this.slider)
     add("Compose", this.composeButton)
     for (const [id, chip] of this.chips) {
@@ -307,7 +315,7 @@ export class ConsoleUI extends BaseScriptComponent {
       }
     }
     add("PlayPause", this.playButton)
-    add("Restart", this.restartButton)
+    add("Sky", this.skyButton)
     add("Scrub", this.slider)
     add("Compose", this.composeButton)
     for (const [id, chip] of this.chips) {
@@ -356,8 +364,8 @@ export class ConsoleUI extends BaseScriptComponent {
   // ------------------------------------------------------------ build
 
   private start(): void {
-    if (!this.player || !this.audio || !this.font || !this.iconPlay || !this.iconPause || !this.iconRestart || !this.iconSparkle || !this.iconMaterial) {
-      print(`${TAG} ERROR: an input is not wired (player, audio, font, icons, sparkle, icon material)`)
+    if (!this.player || !this.audio || !this.font || !this.iconPlay || !this.iconPause || !this.iconSky || !this.iconSparkle || !this.iconMaterial || !this.sky) {
+      print(`${TAG} ERROR: an input is not wired (player, audio, sky, font, icons, sky dome, sparkle, icon material)`)
       return
     }
     const host = this.getSceneObject()
@@ -366,13 +374,13 @@ export class ConsoleUI extends BaseScriptComponent {
     const statusRow = findChild(host, "StatusRow")
     const controlRow = findChild(host, "ControlRow")
     const presetRow = findChild(host, "PresetRow")
-    const names = ["SceneLabel", "ScrubColumn", "Scrub", "TimeLabel", "PlayPause", "Restart", "ChipOpening", "ChipCelebration"]
+    const names = ["SceneLabel", "ScrubColumn", "Scrub", "TimeLabel", "PlayPause", "Sky", "ChipOpening", "ChipCelebration"]
     const nodes = names.map((n) => findChild(host, n))
     if (!panel || !content || !statusRow || !controlRow || !presetRow || nodes.some((n) => n === null)) {
       print(`${TAG} ERROR: console hosts missing in the scene (Panel, Content, rows, ScrubColumn, controls)`)
       return
     }
-    const [sceneLabelObj, scrubColumnObj, scrubObj, timeLabelObj, playObj, restartObj, chipOpeningObj, chipCelebrationObj] =
+    const [sceneLabelObj, scrubColumnObj, scrubObj, timeLabelObj, playObj, skyObj, chipOpeningObj, chipCelebrationObj] =
       nodes as SceneObject[]
 
     Theme.useFont(this.font)
@@ -396,14 +404,12 @@ export class ConsoleUI extends BaseScriptComponent {
     this.sceneLabel = this.text(sceneLabelObj, "text", CONTENT_W, ROWS.status, HorizontalAlignment.Left)
     statusFlex.addItems([item(sceneLabelObj, CONTENT_W, ROWS.status)])
 
-    // Control row: play/pause, restart, and the scrub column (slider over elapsed / total).
+    // Control row: play/pause, Sky, and the scrub column (slider over elapsed / total).
     const play = this.iconButton(playObj, this.iconPlay, "Primary")
     this.playButton = play.button
     this.playContent = play.content
     play.button.onTriggerUp.add(() => this.press("play/pause", () => this.player.togglePlay()))
-    const restart = this.iconButton(restartObj, this.iconRestart, "Secondary")
-    this.restartButton = restart.button
-    restart.button.onTriggerUp.add(() => this.press("restart", () => this.player.restart()))
+    this.buildSky(skyObj)
     const scrubFlex = flex(scrubColumnObj, FlexDirection.Column, SCRUB.w, ROWS.controls, 0)
     scrubFlex.alignItems = FlexAlign.Stretch
     scrubFlex.justifyContent = FlexJustify.Center
@@ -415,7 +421,7 @@ export class ConsoleUI extends BaseScriptComponent {
     this.buildCompose(composeObj)
     controlFlex.addItems([
       item(playObj, PRIMARY, PRIMARY),
-      item(restartObj, PRIMARY, PRIMARY),
+      item(skyObj, PRIMARY, PRIMARY),
       item(scrubColumnObj, SCRUB.w, ROWS.controls),
       item(composeObj, PRIMARY, PRIMARY),
     ])
@@ -499,7 +505,7 @@ export class ConsoleUI extends BaseScriptComponent {
     print(
       `${TAG} built: frame ${CONSOLE_ZONE.widthCm} x ${CONSOLE_ZONE.heightCm} cm, content ${CONTENT_W} x ${CONTENT_H} cm, ` +
         `rows ${ROWS.status} / ${ROWS.controls} / ${ROWS.presets} cm, ${ROWS.gap} cm apart; ` +
-        `6 targets (play ${PRIMARY} cm, restart ${PRIMARY} cm, slider ${SCRUB.w} cm with a ${SCRUB.knob} cm knob, ` +
+        `6 targets (play ${PRIMARY} cm, Sky ${PRIMARY} cm, slider ${SCRUB.w} cm with a ${SCRUB.knob} cm knob, ` +
         `chips ${CHIP.w.opening} and ${CHIP.w.celebration} x ${CHIP.h} cm, Compose ${PRIMARY} cm); ` +
         `label cap ${Theme.capCm("label", this.eyeDistanceCm).toFixed(3)} cm ` +
         `(${Theme.capDeg("label")} deg at ${this.eyeDistanceCm.toFixed(1)} cm), text size ${Theme.textSize("label", this.eyeDistanceCm).toFixed(1)}`,
@@ -555,20 +561,53 @@ export class ConsoleUI extends BaseScriptComponent {
     button.onTriggerUp.add(() => this.press("compose", () => this.pressCompose()))
     this.composeButton = button
     this.composeObj = obj
-    Theme.renderVectorIcon(this.iconSparkle, SPARKLE.px)
+    this.glyph(obj, "ComposeSparkle", this.iconSparkle, SPARKLE, "cue")
+  }
+
+  /**
+   * Sky (spec section 13, in place of Restart): a round 3 cm Secondary toggle
+   * with the dome glyph in `text`. It is on while the swarm is in the sky.
+   * The press shows the status at once: "Sky view · 230 m away" or "Table view".
+   */
+  private buildSky(obj: SceneObject): void {
+    const button = obj.createComponent(Button.getTypeName()) as Button
+    button.setVariant({theme: "System3", shape: "Round", style: "Secondary"})
+    button.setIsToggleable(true)
+    button.size = new vec3(PRIMARY, PRIMARY, 1)
+    button.initialize()
+    this.wireFeedback(button)
+    button.onTriggerUp.add(() => this.press("sky", () => this.pressSky()))
+    this.skyButton = button
+    this.glyph(obj, "SkyDome", this.iconSky, DOME, "text")
+  }
+
+  private pressSky(): void {
+    this.sky.toggle()
+    this.flashStatus(this.sky.isSky ? Copy.skyView(this.sky.site.audienceDistanceM) : Copy.tableView, "text")
+  }
+
+  /** An original SVG glyph on a round button, drawn to a texture and tinted from a token. */
+  private glyph(
+    obj: SceneObject,
+    name: string,
+    icon: VectorComposite,
+    size: {cm: number; px: number; z: number},
+    token: TokenColorName,
+  ): void {
+    Theme.renderVectorIcon(icon, size.px)
       .then((tex) => {
-        const glyph = createChildSceneObjectWithParentLayer("ComposeSparkle", obj)
-        glyph.getTransform().setLocalPosition(new vec3(0, 0, SPARKLE.z))
+        const glyph = createChildSceneObjectWithParentLayer(name, obj)
+        glyph.getTransform().setLocalPosition(new vec3(0, 0, size.z))
         const visual = glyph.createComponent("Component.RenderMeshVisual") as RenderMeshVisual
-        visual.mesh = quadMesh(SPARKLE.cm)
+        visual.mesh = quadMesh(size.cm)
         const material = this.iconMaterial.clone()
         material.mainPass.baseTex = tex
-        material.mainPass.baseColor = Theme.color("cue")
+        material.mainPass.baseColor = Theme.color(token)
         visual.mainMaterial = material
         // A fade group that already exists must pick up the new glyph.
         this.fade?.refresh()
       })
-      .catch((e) => print(`${TAG} ERROR: sparkle glyph failed: ${e}`))
+      .catch((e) => print(`${TAG} ERROR: ${name} glyph failed: ${e}`))
   }
 
   private chip(obj: SceneObject, label: string, width: number, on: boolean): Button {
@@ -719,7 +758,7 @@ export class ConsoleUI extends BaseScriptComponent {
   }
 
   private applyInputState(): void {
-    for (const e of [this.playButton, this.restartButton, this.slider]) {
+    for (const e of [this.playButton, this.skyButton, this.slider]) {
       if (e) {
         e.inputPaused = this.busy
       }
@@ -800,6 +839,10 @@ export class ConsoleUI extends BaseScriptComponent {
     // group (all-off not allowed) would turn the last chip back on while a dev
     // show that has no chip is loaded.
     // Index loop over a list made once: iterating the Map made an iterator and a pair per chip every frame.
+    // Sky is on while the swarm is in the sky (or on its way); a silent set, like the chips.
+    if (this.skyButton && this.sky && this.skyButton.isOn !== this.sky.isSky) {
+      this.skyButton.isOn = this.sky.isSky
+    }
     const preset = p.presetId
     for (let k = 0; k < this.chipList.length; k++) {
       const chip = this.chipList[k]

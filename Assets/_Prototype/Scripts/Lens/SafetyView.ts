@@ -33,6 +33,18 @@
 // a per-view clone of the BlueprintLine material; their intensity is the
 // clone's baseColor. The card hosts are authored in the scene under
 // Console > SafetyCard and found by name.
+//
+// Sky view (spec section 13): the ring sits at the real issue location in the
+// sky, at its true depth, with a constant visual diameter of about 2 deg
+// (blended from the table size during the lift); the conflict tone moves with
+// it (direction only: AudioCues has the distance effect off). The leader is
+// world-space geometry from the ring at its true depth to the card on the
+// console, tapered so its visual width stays constant (0.047 deg) along its
+// length. Because the ring and the leader are real 3D geometry at the
+// drones' depth, each eye's projection of them matches the drones in that
+// eye: they stay locked in both eyes without any per-eye work. SkyView moves
+// the swarm in LateUpdate and calls followSky() in the same pass, so the ring
+// never lags the drones by a frame. The card and its fix work as on the table.
 
 import {Button} from "UIKit.lspkg/Scripts/Components/Button/Button"
 import {type ElementContent} from "UIKit.lspkg/Scripts/Components/Content/ElementContent"
@@ -42,11 +54,13 @@ import type {CompiledShow} from "../Core/Compiler"
 import {type FixResult, cardAfterFix} from "../Core/Fixes"
 import {type SafetyIssue} from "../Core/Safety"
 import {Copy, Layout, type TokenColorName, smoothstep} from "../Core/Tokens"
+import {Sky, blendedSize} from "../Core/SiteProfile"
 import {CM_PER_M} from "../Core/Venue"
 import {AudioCues} from "./AudioCues"
 import {CONSOLE_ZONE, ConsoleUI} from "./ConsoleUI"
 import {type RaisedIssue, ShowPlayer} from "./ShowPlayer"
 import * as Theme from "./SkycueTheme"
+import {SkyView} from "./SkyView"
 import {START_VIEWPOINT_LOCAL} from "./StagePlacement"
 import {FlexAlign, FlexDirection, brandLabel, findChild, fixedFrame, flex, item} from "./UiLayout"
 import {RibbonMesh} from "./VenueBlueprint"
@@ -82,6 +96,8 @@ const RING = {radiusCm: 1.8, strokeCm: 0.15, segments: 48, pulseScale: 0.12, int
 /** Resolve ripple grows to this scale while fading out. */
 const RIPPLE_SCALE = 2.6
 const LEADER = {widthCm: 0.08, intensity: 0.85}
+/** Sky view leader: segments, spaced so each covers about the same visual angle (distance grows geometrically). */
+const SKY_LEADER_SEGMENTS = 48
 
 @component
 export class SafetyView extends BaseScriptComponent {
@@ -92,6 +108,8 @@ export class SafetyView extends BaseScriptComponent {
   @input swarm: SceneObject
   /** Additive vertex-color line material (BlueprintLine.mat); cloned per element. */
   @input lineMaterial: Material
+  /** Sky view: the ring, leader and tone follow the swarm into the sky (spec section 13). */
+  @input sky: SkyView
 
   @input
   @hint("Assets/_Prototype/Fonts/RethinkSans-Variable.ttf, for the fix button label")
@@ -128,9 +146,18 @@ export class SafetyView extends BaseScriptComponent {
   /** The Partly fixed card: the worst issue left, where the ring stays. */
   private partialIssue: SafetyIssue | null = null
   private ringWorld = new vec3(0, 0, 0)
+  /** Ring and ripple size factor: 1 on the table, a constant visual size in the sky. */
+  private ringK = 1
+  /** Last pulse scale, so a sky follow keeps the pulse. */
+  private pulseNow = 1
+  /** The leader's ends as last drawn, world cm (tests read them). */
+  private leaderFrom = new vec3(0, 0, 0)
+  private leaderTo = new vec3(0, 0, 0)
   private shownAt = -1
   private hideAt = -1
   private rippleAt = -1
+  /** The issue the resolve ripple plays at (it follows the swarm in the sky). */
+  private lastRippleIssue: SafetyIssue | null = null
   private fixes = 0
 
   onAwake(): void {
@@ -178,6 +205,26 @@ export class SafetyView extends BaseScriptComponent {
     return this.fixContent && this.fixObj && this.fixObj.enabled ? this.fixContent.text : ""
   }
 
+  /** The ring's center, world cm (tests read this). */
+  get ringWorldPosition(): vec3 {
+    return this.ringWorld
+  }
+
+  /** The ring's radius as drawn now (without the pulse), world cm (tests read this). */
+  get ringRadiusWorldCm(): number {
+    return RING.radiusCm * this.ringK
+  }
+
+  /** The leader line's ends as last drawn (ring side, card side), world cm (tests read this). */
+  get leaderEnds(): [vec3, vec3] {
+    return [this.leaderFrom, this.leaderTo]
+  }
+
+  /** True while the leader line is drawn (tests read this). */
+  get isLeaderOn(): boolean {
+    return this.leader !== null && this.leader.enabled
+  }
+
   /** Fixes applied from the card since start (tests read this). */
   get fixCount(): number {
     return this.fixes
@@ -216,6 +263,9 @@ export class SafetyView extends BaseScriptComponent {
     this.buildCard(card, panel, content, [headline, value, limit], fixObj)
 
     this.player.onIssue((issue) => (issue ? this.show(issue) : this.hide()))
+    if (this.sky) {
+      this.sky.onPose(() => this.followSky())
+    }
     this.player.onFix((fix, before, raised) => this.resolved(fix, before, raised))
     // The Fixed card leaves on a scrub, restart or preset change.
     this.player.onSeek(() => this.dismissFixed("scrub or restart"))
@@ -386,15 +436,65 @@ export class SafetyView extends BaseScriptComponent {
     if (!this.ring) {
       return
     }
+    this.poseRing(issue)
+    this.ring.getTransform().setLocalScale(this.setScale(this.ringScale, this.ringK))
+    ;(this.ripple as SceneObject).getTransform().setLocalScale(this.setScale(this.rippleScale, this.ringK))
+    this.ring.enabled = true
+  }
+
+  /** Ring and ripple at an issue's location, facing the eye, with the size factor for the sky. */
+  private poseRing(issue: SafetyIssue): void {
     this.ringWorld = this.showToWorld(issue.location)
+    this.ringK = this.ringSizeK(issue)
     const eye = this.eyeWorld()
-    for (const o of [this.ring, this.ripple as SceneObject]) {
+    const facing = quat.lookAt(eye.sub(this.ringWorld).normalize(), vec3.up())
+    for (const o of [this.ring as SceneObject, this.ripple as SceneObject]) {
       const t = o.getTransform()
       t.setWorldPosition(this.ringWorld)
-      t.setWorldRotation(quat.lookAt(eye.sub(this.ringWorld).normalize(), vec3.up()))
-      t.setLocalScale(vec3.one())
+      t.setWorldRotation(facing)
     }
-    this.ring.enabled = true
+  }
+
+  /**
+   * 1 on the table. During the lift and in the sky, the factor that blends the
+   * ring's table visual size into a constant Sky.ringAngleDeg diameter at its
+   * real distance.
+   */
+  private ringSizeK(issue: SafetyIssue): number {
+    const sky = this.sky
+    const u = sky ? sky.progress : 0
+    if (!sky || u <= 0) {
+      return 1
+    }
+    const eye = sky.eyeWorld
+    const local = new vec3(issue.location.x * CM_PER_M, issue.location.y * CM_PER_M, issue.location.z * CM_PER_M)
+    const tableDist = eye.distance(sky.tableWorldPoint(local))
+    const nowDist = eye.distance(this.ringWorld)
+    return blendedSize(2 * RING.radiusCm, tableDist, Sky.ringAngleDeg, nowDist, u) / (2 * RING.radiusCm)
+  }
+
+  /**
+   * SkyView moved the swarm (LateUpdate, before rendering): the ring, the
+   * ripple, the tone and the leader follow in the same pass.
+   */
+  private followSky(): void {
+    const issue = this.ringIssue
+    const rippling = this.rippleAt >= 0
+    if (!issue && !rippling) {
+      return
+    }
+    if (issue) {
+      this.poseRing(issue)
+      this.ring?.getTransform().setLocalScale(this.setScale(this.ringScale, this.pulseNow * this.ringK))
+      this.audio.moveConflictTo(this.ringWorld)
+    } else if (this.ripple && this.lastRippleIssue) {
+      this.ringWorld = this.showToWorld(this.lastRippleIssue.location)
+      this.ringK = this.ringSizeK(this.lastRippleIssue)
+      this.ripple.getTransform().setWorldPosition(this.ringWorld)
+    }
+    if (this.leader && this.leader.enabled) {
+      this.drawLeader()
+    }
   }
 
   /** Hides the Partly fixed card (fade out) with its ring and tone. */
@@ -476,6 +576,7 @@ export class SafetyView extends BaseScriptComponent {
       this.ring.enabled = false
     }
     if (this.ripple && this.rippleMat) {
+      this.lastRippleIssue = raised.shown
       this.ripple.getTransform().setWorldPosition(this.ringWorld)
       this.ripple.enabled = true
       this.rippleAt = getTime()
@@ -502,12 +603,33 @@ export class SafetyView extends BaseScriptComponent {
     const anchorLocalY = CARD.heightCm / 2 - CARD.marginCm - CARD.line / 2
     const anchor = cardW.multiplyPoint(new vec3(-CARD.widthCm / 2, anchorLocalY, CONTENT_Z_LIFT))
     const dir = anchor.sub(this.ringWorld).normalize()
-    const from = this.ringWorld.add(dir.uniformScale(RING.radiusCm * (1 + RING.pulseScale) + 0.2))
+    const from = this.ringWorld.add(dir.uniformScale((RING.radiusCm * (1 + RING.pulseScale) + 0.2) * this.ringK))
+    this.leaderFrom = from
+    this.leaderTo = anchor
     const a = toLocal.multiplyPoint(from)
     const b = toLocal.multiplyPoint(anchor)
-    const viewer = toLocal.multiplyPoint(this.eyeWorld())
+    const eyeW = this.eyeWorld()
+    const viewer = toLocal.multiplyPoint(eyeW)
     const mesh = new RibbonMesh({x: viewer.x, y: viewer.y, z: viewer.z})
-    mesh.segment({x: a.x, y: a.y, z: a.z}, {x: b.x, y: b.y, z: b.z}, LEADER.widthCm, vec4.one())
+    if (!this.sky || this.sky.progress <= 0) {
+      mesh.segment({x: a.x, y: a.y, z: a.z}, {x: b.x, y: b.y, z: b.z}, LEADER.widthCm, vec4.one())
+    } else {
+      // Sky: one world-space line from the ring at its true depth to the card, tapered so every part
+      // keeps the card end's visual width. Segment ends are spaced so their distance from the card grows
+      // geometrically (each segment covers about the same visual angle), from the card (s = 0) to the ring.
+      const cardDist = Math.max(1, viewer.distance(b))
+      const length = a.distance(b)
+      const n = SKY_LEADER_SEGMENTS
+      let prev = b
+      for (let i = 1; i <= n; i++) {
+        const s = cardDist * (Math.pow(1 + length / cardDist, i / n) - 1)
+        const next = b.add(a.sub(b).uniformScale(Math.min(1, s / length)))
+        const mid = prev.add(next).uniformScale(0.5)
+        const w = LEADER.widthCm * (viewer.distance(mid) / cardDist)
+        mesh.segment({x: prev.x, y: prev.y, z: prev.z}, {x: next.x, y: next.y, z: next.z}, w, vec4.one())
+        prev = next
+      }
+    }
     this.leaderVisual.mesh = mesh.finish()
   }
 
@@ -554,13 +676,14 @@ export class SafetyView extends BaseScriptComponent {
       const p = 0.5 - 0.5 * Math.cos(2 * Math.PI * Theme.MotionS.conflictPulseHz * (now - this.shownAt))
       this.ringMat.mainPass.baseColor = Theme.lightInto(this.ringColor, "conflict", RING.intensityMin + (1 - RING.intensityMin) * p)
       const s = 1 + RING.pulseScale * p
-      this.ring.getTransform().setLocalScale(this.setScale(this.ringScale, s))
+      this.pulseNow = s
+      this.ring.getTransform().setLocalScale(this.setScale(this.ringScale, s * this.ringK))
     }
     // Resolve ripple: one green ring growing and fading out over 600 ms; the leader fades with it.
     if (this.rippleAt >= 0 && this.ripple && this.rippleMat) {
       const k = smoothstep((now - this.rippleAt) / Theme.MotionS.resolveRipple)
       const s = 1 + (RIPPLE_SCALE - 1) * k
-      this.ripple.getTransform().setLocalScale(this.setScale(this.rippleScale, s))
+      this.ripple.getTransform().setLocalScale(this.setScale(this.rippleScale, s * this.ringK))
       this.rippleMat.mainPass.baseColor = Theme.lightInto(this.rippleColor, "safe", 1 - k)
       if (this.leaderMat) {
         this.leaderMat.mainPass.baseColor = Theme.lightInto(this.leaderColor, "cue", LEADER.intensity * (1 - k))

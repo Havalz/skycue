@@ -165,6 +165,10 @@ export const Copy = {
   /** Takeoff and landing play at Motion.padPlaybackRate (decision after P5r); the label says so. */
   takeoff: "Takeoff · 4×",
   landing: "Landing · 4×",
+  /** Sky view (spec section 13): flashed on the status row when Sky is pressed. */
+  skyView: (distanceM: number): string => `Sky view · ${formatNumber(distanceM)} m away`,
+  /** Flashed when Sky is pressed again and the swarm returns to the table. */
+  tableView: "Table view",
   composing: "Composing…",
   // Compose chooser on the prompt card (decision after P5r): the next sample, or a typed prompt.
   /** The chooser's top line: which sample "Use sample" sends. */
