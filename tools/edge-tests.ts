@@ -76,6 +76,31 @@ section("Vocabulary and limits match the Lens Core")
   check("colors", JSON.stringify(COLORS) === JSON.stringify(SHOW_COLOR_NAMES))
   check("text charset", TEXT_CHARSET === Core.TEXT_CHARSET)
   check("limits", JSON.stringify(LIMITS) === JSON.stringify(Core.ShowSpecLimits))
+  check("prompt limit", PROMPT_MAX_CHARS === Core.PROMPT_MAX_CHARS && PROMPT_MAX_CHARS === 280)
+  // Typed prompts (decision after P5r): the Lens cleans a prompt exactly as the server does.
+  {
+    const alphabet = ["a", "Z", " ", "  ", "\t", "\n", "\r", "\u0000", "\u001f", "\u007f", "\u0085", "\u009f", "é", "ا", "😀", "…", "“", "!", "2027"]
+    let seed = 7
+    const rnd = (n: number): number => {
+      seed = (seed * 1103515245 + 12345) % 2147483648
+      return seed % n
+    }
+    let same = 0
+    const cases = 400
+    for (let k = 0; k < cases; k++) {
+      let text = ""
+      const len = rnd(360)
+      for (let i = 0; i < len; i++) {
+        text += alphabet[rnd(alphabet.length)]
+      }
+      if (cleanPrompt(text) === Core.cleanPrompt(text) && Core.cleanPrompt(text).length <= 280) {
+        same++
+      }
+    }
+    check(`Lens cleanPrompt = server cleanPrompt on ${cases} random typed prompts`, same === cases, `${same} of ${cases}`)
+    check("non-strings clean to empty on both", Core.cleanPrompt(42) === "" && cleanPrompt(42) === "" && Core.cleanPrompt(null) === "")
+    check("a typed prompt keeps its words", Core.cleanPrompt("  Aurora\nover a lake!  ") === "Aurora over a lake!")
+  }
   check("default model is not a 2.5 model", !DEFAULT_MODEL.includes("2.5"), DEFAULT_MODEL)
   check("fallback model is not a 2.5 model and differs from the default", !FALLBACK_MODEL.includes("2.5") && FALLBACK_MODEL !== DEFAULT_MODEL, FALLBACK_MODEL)
   console.log(`  model ${DEFAULT_MODEL}, thinking ${DEFAULT_THINKING_LEVEL}; fallback ${FALLBACK_MODEL}, thinking from GEMINI_FALLBACK_THINKING_LEVEL (unset: none)`)

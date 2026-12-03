@@ -13,6 +13,7 @@
     - !<own> 115bca00-184e-40d2-b54b-806b3ad50b3d
     - !<own> 4a2ac8c1-5ef0-433e-8651-aae2e307c1bd
     - !<own> 03628486-951b-4563-91bb-bd586ed54f55
+    - !<own> 804f8ccd-d2c5-4841-a4cd-366b3de11f03
   layers: !<Layers/267ee9a7-aff2-4f9d-9a49-f71214747d03>
     userLayers:
       - id: 1
@@ -1862,6 +1863,37 @@
     - !<own> c8ea3d36-e26d-4059-9475-24a9b62dfd0b
   Components:
     []
+- !<SceneObject/804f8ccd-d2c5-4841-a4cd-366b3de11f03>
+  PrefabRemaps:
+    []
+  Name: _DevTest KeyboardProbe
+  Enabled: false
+  Layers: 1
+  LocalTransform: !<TransformEntity>
+    Position: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Rotation: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
+    HasSegmentScaleCompensation: false
+  Children:
+    []
+  Components:
+    - !<own> 810d5bb7-ed2c-41bc-9ef4-2de898a549eb
+- !<ScriptComponent/810d5bb7-ed2c-41bc-9ef4-2de898a549eb>
+  PrefabRemaps:
+    []
+  Name: KeyboardProbe
+  Enabled: true
+  ScriptAsset: !<reference> 608d95e9-4275-4bc8-b6b8-f0a84585401a
+  ScriptInputsDefault:
+    delayS: true
+  ScriptTypesDefault:
+    {}
+  ScriptInputs:
+    "":
+      delayS: !<float> 1.000000
+  ScriptTypes:
+    "":
+      {}
 - !<SceneObject/82559481-a17c-4ba0-aa55-1f1ec10f5ab7>
   PrefabRemaps:
     []

@@ -2,8 +2,8 @@
 // Compose must never leave the user without a show. With the console's DEV
 // flag on, Compose calls a function name that does not exist on Snap Cloud,
 // so the real call fails on the server (an HTTP error status, not a local
-// exception). The scenario pinches Compose (a LEAF interactor)
-// while Celebration is loaded and checks:
+// exception). The scenario pinches Compose, then "Use sample" on the chooser
+// (LEAF interactors) while Celebration is loaded and checks:
 //
 //   while composing  status "Composing…", the first sample prompt on the
 //                    prompt card, the show paused, every control with input
@@ -34,8 +34,7 @@ export class AiFallbackScenario extends Scenario {
     try {
       await hand.press(CONTROL.celebration)
       expect(r.player.presetId).toBe("celebration")
-      const presses = flow.activePrompt === "" ? 0 : SAMPLE_PROMPTS.indexOf(flow.activePrompt) + 1
-      const expectedPrompt = SAMPLE_PROMPTS[presses % SAMPLE_PROMPTS.length]
+      const expectedPrompt = SAMPLE_PROMPTS[flow.nextSampleIndex]
 
       // Watch the composing state every frame while the press and the failed call run.
       const seen = {busy: false, allPaused: false, composing: false, paused: false, prompt: ""}
@@ -56,8 +55,10 @@ export class AiFallbackScenario extends Scenario {
         }
       })()
 
-      const t0 = getTime()
       await hand.press(CONTROL.compose)
+      expect(flow.currentStage).toBe("choosing")
+      const t0 = getTime()
+      await hand.press(CONTROL.useSample)
       for (let waited = 0; waited < 25000 && flow.lastOutcome !== "fallback"; waited += 50) {
         await sleep(50)
       }

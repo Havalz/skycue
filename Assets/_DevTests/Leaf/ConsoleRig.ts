@@ -19,6 +19,9 @@ export const CONTROL = {
   opening: "ChipOpening",
   celebration: "ChipCelebration",
   compose: "Compose",
+  /** The Compose chooser's buttons on the prompt card (decision after P5r). */
+  useSample: "ComposeUseSample",
+  yourIdea: "ComposeYourIdea",
   fix: "CardFix",
 } as const
 

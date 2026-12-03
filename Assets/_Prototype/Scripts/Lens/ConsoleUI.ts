@@ -31,7 +31,11 @@
 // with inputPaused, so only play, restart, scrub and the fix stay live. While
 // the AI composes, every control keeps its look but takes no input
 // (Element.inputPaused). Compose itself is ComposeFlow (P4); the prompt and
-// the AI fallback message show on the PromptCard in the card slot.
+// the AI fallback message show on the PromptCard in the card slot. Compose
+// opens a chooser on that card (decision after P5r: "Use sample" or "Your
+// idea", the typed prompt); while it is up the chips recede and pause, so the
+// live targets are play, restart, scrub, Compose (which closes it) and the
+// two choices: 6.
 //
 // Every press plays the UI tick (on trigger down) and its action changes the
 // status on trigger up. The scrub slider pauses while dragged (isDragging)
@@ -179,11 +183,10 @@ export class ConsoleUI extends BaseScriptComponent {
   private card: PromptCard | null = null
   private busy = false
   private issueOpen = false
-  /** Recede of the chips and Compose while an issue is open: 1 -> 0.5 over the UI fade. */
-  private recede = 1
-  private recedeFrom = 1
-  private recedeTo = 1
-  private recedeStart = 0
+  private choosing = false
+  /** Recede of the chips (issue open or chooser up) and of Compose (issue open): 1 -> 0.5 over the UI fade. */
+  private readonly chipRecede = {level: 1, from: 1, to: 1, start: 0}
+  private readonly composeRecede = {level: 1, from: 1, to: 1, start: 0}
 
   private syncingSlider = false
   private scrubbing = false
@@ -239,9 +242,40 @@ export class ConsoleUI extends BaseScriptComponent {
     return this.tickTimes.slice()
   }
 
-  /** Opacity of the chips and Compose: 1, or 0.5 while an issue is open (tests read this). */
+  /** Opacity of the chips: 1, or 0.5 while an issue is open or the Compose chooser is up (tests read this). */
   get recedeLevel(): number {
-    return this.recede
+    return this.chipRecede.level
+  }
+
+  /** Opacity of Compose: 1, or 0.5 while an issue is open (tests read this). */
+  get composeRecedeLevel(): number {
+    return this.composeRecede.level
+  }
+
+  /** The AI client (tests set its dev mock). */
+  get choreographClient(): ChoreographClient | null {
+    return this.client
+  }
+
+  /**
+   * Every target on the console and the prompt card that takes input now, by
+   * scene object name (tests read this; the safety card's fix button is SafetyView's).
+   */
+  get liveTargets(): string[] {
+    const out: string[] = []
+    const add = (name: string, e: {inputPaused: boolean} | null) => {
+      if (e && !e.inputPaused) {
+        out.push(name)
+      }
+    }
+    add("PlayPause", this.playButton)
+    add("Restart", this.restartButton)
+    add("Scrub", this.slider)
+    add("Compose", this.composeButton)
+    for (const [id, chip] of this.chips) {
+      add(`Chip ${id}`, chip)
+    }
+    return out.concat(this.card ? this.card.liveTargets : [])
   }
 
   /** True while the AI composes and the controls take no input (tests read this). */
@@ -405,16 +439,23 @@ export class ConsoleUI extends BaseScriptComponent {
     presetFlex.addItems(chipItems)
 
     // The prompt card (card slot) and the Compose flow (P4).
-    this.card = new PromptCard(host, CONSOLE_ZONE.widthCm)
+    this.card = new PromptCard(host, CONSOLE_ZONE.widthCm, this, this.font, {tick: () => this.tick(), hover: (on) => this.hover(on)})
     this.card.build()
     this.client = new ChoreographClient(this, CHOREOGRAPH_FUNCTION)
     this.flow = new ComposeFlow(this.player, this.card, this.client, {
       began: () => this.composeListeners.forEach((cb) => cb()),
+      setChoosing: (on) => {
+        this.choosing = on
+        this.applyInputState()
+      },
       setBusy: (b) => this.setBusy(b),
       holdStatus: (t, k) => this.holdStatus(t, k),
       flashStatus: (t, k, q) => this.flashStatus(t, k, q),
       clearStatus: () => this.clearStatus(),
     })
+    const flow = this.flow
+    this.card.onUseSample(() => this.press("use sample", () => this.pressChoice(() => flow.useSample())))
+    this.card.onYourIdea(() => this.press("your idea", () => this.pressChoice(() => flow.yourIdea())))
 
     this.player.onChange(() => this.refresh())
     this.player.onShowStart(() => this.audio.playSwell())
@@ -439,6 +480,8 @@ export class ConsoleUI extends BaseScriptComponent {
     this.player.onIssue((issue) => {
       this.issueOpen = issue !== null
       if (issue) {
+        // The issue card takes the slot: a chooser or keyboard that was up closes.
+        this.flow?.cancel()
         this.card?.hideNow()
       }
       this.applyInputState()
@@ -619,16 +662,24 @@ export class ConsoleUI extends BaseScriptComponent {
     button.onHoverExit.add(() => this.hover(false))
   }
 
-  /** Compose press: the DEV flag picks a missing function name so the real call fails. */
+  /** Compose press: opens (or closes) the chooser on the prompt card. */
   private pressCompose(): void {
-    if (!this.client || !this.flow) {
+    if (!this.flow) {
+      return
+    }
+    this.flow.press()
+  }
+
+  /** A choice that calls the function: the DEV flag picks a missing function name so the real call fails. */
+  private pressChoice(action: () => void): void {
+    if (!this.client) {
       return
     }
     this.client.functionName = this.devForceAiFailure ? CHOREOGRAPH_DEV_MISSING_FUNCTION : CHOREOGRAPH_FUNCTION
     if (this.devForceAiFailure) {
       print(`${TAG} DEV: Compose calls "${this.client.functionName}" to force the AI fallback`)
     }
-    this.flow.press()
+    action()
   }
 
   /** One thin `conflict` tick per issue, at its time on the track (none for a safe show). */
@@ -668,24 +719,28 @@ export class ConsoleUI extends BaseScriptComponent {
   }
 
   private applyInputState(): void {
-    const quiet = this.busy || this.issueOpen
     for (const e of [this.playButton, this.restartButton, this.slider]) {
       if (e) {
         e.inputPaused = this.busy
       }
     }
+    // The chooser keeps Compose live (it closes the chooser) and pauses the chips.
     for (const chip of this.chips.values()) {
-      chip.inputPaused = quiet
+      chip.inputPaused = this.busy || this.issueOpen || this.choosing
     }
     if (this.composeButton) {
-      this.composeButton.inputPaused = quiet
+      this.composeButton.inputPaused = this.busy || this.issueOpen
     }
-    const target = this.issueOpen ? Intensity.consoleDimmed : 1
-    if (target !== this.recedeTo) {
-      this.recedeFrom = this.recede
-      this.recedeTo = target
-      this.recedeStart = getTime()
-      print(`${TAG} chips and Compose ${target < 1 ? "recede" : "return"}`)
+    this.aimRecede(this.chipRecede, this.issueOpen || this.choosing ? Intensity.consoleDimmed : 1, "chips")
+    this.aimRecede(this.composeRecede, this.issueOpen ? Intensity.consoleDimmed : 1, "Compose")
+  }
+
+  private aimRecede(r: {level: number; from: number; to: number; start: number}, target: number, what: string): void {
+    if (target !== r.to) {
+      r.from = r.level
+      r.to = target
+      r.start = getTime()
+      print(`${TAG} ${what} ${target < 1 ? "recede" : "return"}`)
     }
   }
 
@@ -773,20 +828,31 @@ export class ConsoleUI extends BaseScriptComponent {
     this.card?.update()
   }
 
-  /** Chips and Compose: 50 % while an issue is open, through the console's fade group so it composes with the dim. */
+  /**
+   * Chips (issue open or chooser up) and Compose (issue open): 50 %, through
+   * the console's fade group so it composes with the dim.
+   */
   private updateRecede(): void {
-    if (this.recede === this.recedeTo) {
-      return
+    const now = getTime()
+    if (this.stepRecede(this.chipRecede, now)) {
+      const group = this.fadeGroup()
+      for (let k = 0; k < this.chipObjs.length; k++) {
+        group.setOpacityScale(this.chipObjs[k], this.chipRecede.level)
+      }
     }
-    const group = this.fadeGroup()
-    const k = smoothstep((getTime() - this.recedeStart) / Theme.MotionS.uiFade)
-    this.recede = k >= 1 ? this.recedeTo : this.recedeFrom + (this.recedeTo - this.recedeFrom) * k
-    for (let k = 0; k < this.chipObjs.length; k++) {
-      group.setOpacityScale(this.chipObjs[k], this.recede)
+    if (this.stepRecede(this.composeRecede, now) && this.composeObj) {
+      this.fadeGroup().setOpacityScale(this.composeObj, this.composeRecede.level)
     }
-    if (this.composeObj) {
-      group.setOpacityScale(this.composeObj, this.recede)
+  }
+
+  /** Moves one recede toward its target over the UI fade; false when it is already there. */
+  private stepRecede(r: {level: number; from: number; to: number; start: number}, now: number): boolean {
+    if (r.level === r.to) {
+      return false
     }
+    const k = smoothstep((now - r.start) / Theme.MotionS.uiFade)
+    r.level = k >= 1 ? r.to : r.from + (r.to - r.from) * k
+    return true
   }
 
   private fadeGroup(): VisibilityGroup {

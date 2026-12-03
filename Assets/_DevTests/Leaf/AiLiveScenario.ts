@@ -62,7 +62,9 @@ export class AiLiveScenario extends Scenario {
     ;(flow as unknown as {index: number}).index = promptNo - 2
     r.ui.devForceAiFailure = mode === "fail"
     try {
+      // Compose opens the chooser (decision after P5r); "Use sample" sends the sample.
       await hand.press(CONTROL.compose)
+      await hand.press(CONTROL.useSample)
       expect(flow.activePrompt).toBe(SAMPLE_PROMPTS[promptNo - 1])
       const sawComposing = r.ui.statusText === Copy.composing
       for (let waited = 0; waited < 30000 && flow.isBusy; waited += 50) {

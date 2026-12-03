@@ -15,6 +15,7 @@ import {OpeningPlaysScenario} from "./OpeningPlaysScenario"
 import {PartlyFixedScenario} from "./PartlyFixedScenario"
 import {ScrubPausesScenario} from "./ScrubPausesScenario"
 import {SystemEventsScenario} from "./SystemEventsScenario"
+import {TypedPromptScenario} from "./TypedPromptScenario"
 
 @component
 export class LeafIndex extends BaseScriptComponent {
@@ -50,6 +51,11 @@ export class LeafIndex extends BaseScriptComponent {
       id: "partly-fixed",
       typename: PartlyFixedScenario.getTypeName(),
       parameters: {phase: {default: "check", type: "enum", options: ["check", "screenshot"]}},
+    },
+    {
+      id: "typed-prompt",
+      typename: TypedPromptScenario.getTypeName(),
+      parameters: {phase: {default: "check", type: "enum", options: ["check", "chooser", "typing"]}},
     },
   ]
 }

@@ -31,7 +31,15 @@ import {
   compileShowSteps,
   safeDurationS,
 } from "../Assets/_Prototype/Scripts/Core/Compiler"
-import {createShowFrame, evaluate, formatClock, formatClockPair, sceneLabelAt} from "../Assets/_Prototype/Scripts/Core/Evaluate"
+import {
+  advanceShowTime,
+  createShowFrame,
+  evaluate,
+  formatClock,
+  formatClockPair,
+  playbackRateAt,
+  sceneLabelAt,
+} from "../Assets/_Prototype/Scripts/Core/Evaluate"
 import {
   FIX_ALL_KEY,
   applyFix,
@@ -70,7 +78,7 @@ import {
 } from "../Assets/_Prototype/Scripts/Core/Safety"
 import {buildFormation, extentOf} from "../Assets/_Prototype/Scripts/Core/Shapes"
 import {SHAPE_KINDS, SHOW_SPEC_VERSION, type ShapeKind, ShowSpecLimits, TEXT_CHARSET, validateShowSpec} from "../Assets/_Prototype/Scripts/Core/ShowSpec"
-import {Copy, SHOW_COLOR_NAMES, ShowPalette, cardNumbers, formatNumber} from "../Assets/_Prototype/Scripts/Core/Tokens"
+import {Copy, Motion, SHOW_COLOR_NAMES, ShowPalette, cardNumbers, formatNumber} from "../Assets/_Prototype/Scripts/Core/Tokens"
 import {Venue, type Vec3M} from "../Assets/_Prototype/Scripts/Core/Venue"
 import {BAKED_FILE, BAKED_SIZE_LIMIT_BYTES, bakeAll, bakeInputsHash} from "./bake-common"
 import {AI_LIVE2_PROMPT1, AI_LIVE2_PROMPT3, AI_LIVE3_PROMPT2} from "../Assets/_DevTests/Leaf/AiFixtures"
@@ -433,12 +441,72 @@ section("Evaluate: pure function of time")
   const helloHold = show.segments.find((s) => s.kind === "hold" && s.sceneIndex === 2)!
   const landing = show.segments[show.segments.length - 1]
   const sunHold = show.segments.find((s) => s.kind === "hold" && s.sceneIndex === 0)!
-  check("label during takeoff is Takeoff", sceneLabelAt(show, 1) === "Takeoff", sceneLabelAt(show, 1))
+  check("label during takeoff is Takeoff · 4×", sceneLabelAt(show, 1) === "Takeoff · 4×", sceneLabelAt(show, 1))
   check("label during the Sun hold", sceneLabelAt(show, sunHold.t0 + 1) === "Scene 1 of 3 · Sun", sceneLabelAt(show, sunHold.t0 + 1))
   check("label during HELLO hold", sceneLabelAt(show, helloHold.t0 + 1) === "Scene 3 of 3 · HELLO", sceneLabelAt(show, helloHold.t0 + 1))
-  check("label during landing", sceneLabelAt(show, landing.t0 + 1) === "Landing")
+  check("label during landing is Landing · 4×", sceneLabelAt(show, landing.t0 + 1) === "Landing · 4×", sceneLabelAt(show, landing.t0 + 1))
   check("clock format", formatClock(0) === "0:00" && formatClock(44) === "0:44" && formatClock(61.9) === "1:01")
   check("elapsed / total", formatClockPair(31.4, 72) === "0:31 / 1:12", formatClockPair(31.4, 72))
+}
+
+// ---------------------------------------------------------------- 4x takeoff and landing
+section("Playback rate: takeoff and landing at 4x, show time real (decision after P5r)")
+{
+  const show = compileShow(OPENING)
+  const eq = (x: Float32Array, y: Float32Array): boolean => x.every((v, i) => v === y[i])
+  const takeoff = show.segments[0]
+  const landing = show.segments[show.segments.length - 1]
+  const firstMove = show.segments[1]
+  check("the rate token is 4", Motion.padPlaybackRate === 4)
+  check("the labels name the rate", Copy.takeoff === `Takeoff · ${Motion.padPlaybackRate}×` && Copy.landing === `Landing · ${Motion.padPlaybackRate}×`)
+  check("rate 4 in takeoff and landing, 1 in scenes",
+    playbackRateAt(show, 1) === 4 && playbackRateAt(show, landing.t0 + 1) === 4 &&
+      show.segments.filter((g) => g.kind !== "takeoff" && g.kind !== "landing").every((g) => playbackRateAt(show, (g.t0 + g.t1) / 2) === 1))
+  check("1 s of playback in takeoff = 4 s of show time", Math.abs(advanceShowTime(show, 1, 1) - 5) < 1e-9, `${advanceShowTime(show, 1, 1)}`)
+  check("1 s of playback in a scene = 1 s of show time",
+    Math.abs(advanceShowTime(show, firstMove.t0 + 0.5, 1) - (firstMove.t0 + 1.5)) < 1e-9)
+  // A frame that crosses out of takeoff: the takeoff part at 4x, the rest at 1x.
+  const before = takeoff.t1 - 2
+  check("crossing the end of takeoff: 0.5 s at 4x, then 0.5 s at 1x", Math.abs(advanceShowTime(show, before, 1) - (takeoff.t1 + 0.5)) < 1e-9,
+    `${advanceShowTime(show, before, 1).toFixed(6)} vs ${(takeoff.t1 + 0.5).toFixed(6)}`)
+  check("stops at the end of the show", advanceShowTime(show, show.duration - 1, 10) === show.duration)
+  check("no time from 0 or negative dt", advanceShowTime(show, 7, 0) === 7 && advanceShowTime(show, 7, -1) === 7)
+  // Frame-rate independent: 60 fps steps land where one big step does, across the whole show.
+  let t = 0
+  let frames = 0
+  while (t < show.duration && frames < 100000) {
+    t = advanceShowTime(show, t, 1 / 60)
+    frames++
+  }
+  const scenesS = show.segments.filter((g) => g.kind !== "takeoff" && g.kind !== "landing").reduce((a, g) => a + (g.t1 - g.t0), 0)
+  const padS = (takeoff.t1 - takeoff.t0) + (landing.t1 - landing.t0)
+  const expectedReal = scenesS + padS / 4
+  check("whole show at 60 fps takes scenes + (takeoff + landing) / 4 of playback", Math.abs(frames / 60 - expectedReal) <= 1 / 60 + 1e-9,
+    `${(frames / 60).toFixed(3)} s vs ${expectedReal.toFixed(3)} s`)
+  check("show time, duration and evaluate are unchanged by the rate", show.duration === 78 &&
+    eq(evaluate(show, takeoff.t1 / 2).positions, evaluate(compileShow(OPENING), takeoff.t1 / 2).positions))
+  console.log(`  Opening: takeoff ${(takeoff.t1 - takeoff.t0).toFixed(0)} s and landing ${(landing.t1 - landing.t0).toFixed(0)} s of show time play in ` +
+    `${(padS / 4).toFixed(2)} s; whole show ${show.duration} s plays in ${expectedReal.toFixed(2)} s (60 fps steps: ${(frames / 60).toFixed(2)} s)`)
+}
+
+// ---------------------------------------------------------------- typed prompt copy
+section("Typed prompt: card text and chooser copy (decision after P5r)")
+{
+  check("chooser copy", Copy.useSample === "Use sample" && Copy.yourIdea === "Your idea" && Copy.nextSample("Wedding") === "Next: Wedding")
+  const short = "Aurora over a lake, then a star."
+  check("a short prompt shows whole", Copy.promptForCard(short, 72) === short && Copy.promptForCard(short, 56, true) === short)
+  const long = Array.from({length: 40}, (_, i) => `word${i}`).join(" ")
+  const head = Copy.promptForCard(long, 72)
+  const tail = Copy.promptForCard(long, 56, true)
+  check("a long prompt shows its start, at most 72 with …", head.length <= 72 && head.endsWith("…") && long.startsWith(head.slice(0, -1)), head)
+  check("the start is cut at a word", long.charAt(head.length - 1) === " ", head)
+  check("while typing, the end shows, at most 56 with …", tail.length <= 56 && tail.startsWith("…") && long.endsWith(tail.slice(1)), tail)
+  check("the end starts at a word", long.charAt(long.length - tail.length) === " ", tail)
+  const noSpaces = "x".repeat(300)
+  check("no spaces: hard cut", Copy.promptForCard(noSpaces, 72).length === 72 && Copy.promptForCard(noSpaces, 56, true).length === 56)
+  const punct = `${"a".repeat(60)} b, c: ${"d".repeat(40)}`
+  check("no dangling punctuation before …", !/[,.;:!-]…$/.test(Copy.promptForCard(punct, 72)), Copy.promptForCard(punct, 72))
+  console.log(`  280 characters on the card: "${Copy.promptForCard(long, 72)}" | typing: "${tail}"`)
 }
 
 // ---------------------------------------------------------------- safety

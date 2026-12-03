@@ -10,7 +10,7 @@
 // same curve.
 
 import type {CompiledShow, Segment} from "./Compiler"
-import {Copy, smoothstep} from "./Tokens"
+import {Copy, Motion, smoothstep} from "./Tokens"
 
 export interface ShowFrame {
   /** Show time this frame was evaluated at, seconds (clamped to the show). */
@@ -59,6 +59,44 @@ export function segmentIndexAt(show: CompiledShow, t: number): number {
   return lo
 }
 
+/**
+ * Playback rate at show time t: Motion.padPlaybackRate during takeoff and
+ * landing, 1 for the scenes (decision after P5r). It scales only how fast
+ * playback moves through show time; show time itself stays real.
+ */
+export function playbackRateAt(show: CompiledShow, t: number): number {
+  const kind = show.segments[segmentIndexAt(show, t)].kind
+  return kind === "takeoff" || kind === "landing" ? Motion.padPlaybackRate : 1
+}
+
+/**
+ * Show time after `realDt` seconds of playback from t, at each segment's
+ * playback rate: a frame that crosses from takeoff into the first scene plays
+ * the takeoff part at 4x and the rest at 1x, so the result does not depend on
+ * the frame rate. Stops at the show's end. No allocation (called every frame).
+ */
+export function advanceShowTime(show: CompiledShow, t: number, realDt: number): number {
+  const segs = show.segments
+  let time = clampTime(show, t)
+  let remaining = realDt > 0 ? realDt : 0
+  let index = segmentIndexAt(show, time)
+  while (remaining > 0 && time < show.duration) {
+    const seg = segs[index]
+    const kind = seg.kind
+    const rate = kind === "takeoff" || kind === "landing" ? Motion.padPlaybackRate : 1
+    const realLeft = (seg.t1 - time) / rate
+    if (realLeft > remaining || index === segs.length - 1) {
+      time += remaining * rate
+      remaining = 0
+    } else {
+      time = seg.t1
+      remaining -= realLeft
+      index++
+    }
+  }
+  return time < show.duration ? time : show.duration
+}
+
 /** Positions, colors and LED levels of every drone at time t. */
 export function evaluate(show: CompiledShow, t: number, out: ShowFrame = createShowFrame(show)): ShowFrame {
   const time = clampTime(show, t)
@@ -101,8 +139,8 @@ function blendFactor(seg: Segment, t: number): number {
 
 /**
  * The console's scene label at time t (spec copy table): idle copy on the pad,
- * "Takeoff" on the way up, "Scene i of n · Name" while a scene forms or holds,
- * and "Landing" on the way down.
+ * "Takeoff · 4×" on the way up, "Scene i of n · Name" while a scene forms or
+ * holds, and "Landing · 4×" on the way down (both play at Motion.padPlaybackRate).
  */
 export function sceneLabelAt(show: CompiledShow, t: number): string {
   if (!(t > 0) || t >= show.duration) {

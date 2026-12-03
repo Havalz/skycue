@@ -1,8 +1,16 @@
 // ComposeFlow (spec v1, sections 3 and 8, P4).
 //
-// What the Compose button does. Each press takes the next of the three
-// sample prompts (typed prompts come in the full build), shows it on the
-// prompt card, and asks the Edge Function for a show:
+// What the Compose button does (decision after P5r: typed prompt). A press
+// opens the chooser on the prompt card: "Next: <sample>", "Use sample" and
+// "Your idea". The show pauses and the chips pause and recede, so at most 6
+// targets are live (play, restart, scrub, Compose, and the two choices);
+// pressing Compose again closes the chooser and resumes a show that was
+// playing. "Use sample" sends the next of the three sample prompts (they still
+// cycle). "Your idea" opens the system keyboard (PromptKeyboard); the card
+// shows the latest typed words, Done sends the typed text (cleaned like the
+// server does, at most 280 characters) and shows it on the prompt card. Done
+// with nothing typed, or closing the keyboard, goes back to the chooser.
+// Either way the prompt goes to the Edge Function the same way:
 //
 //   Composing   status "Composing…" (warn); the loaded show pauses; every
 //               console control keeps its look but stops taking input
@@ -22,6 +30,7 @@
 import {Copy, type TokenColorName} from "../Core/Tokens"
 import {type ChoreographClient, type ChoreographResult} from "./ChoreographClient"
 import {type PromptCard} from "./PromptCard"
+import {PromptKeyboard} from "./PromptKeyboard"
 import {type ShowPlayer, type StagedResult} from "./ShowPlayer"
 
 const TAG = "[Compose]"
@@ -33,12 +42,17 @@ export const SAMPLE_PROMPTS: readonly string[] = [
   "New Year: a countdown 3, 2, 1, then a starburst and 2027.",
 ]
 
+/** Short titles of the sample prompts, for the chooser's one line ("Next: Wedding"). */
+export const SAMPLE_TITLES: readonly string[] = ["Wedding", "Launch", "New Year"]
+
 /** How long the prompt card and the AI verdict stay after the show starts, seconds. */
 const RESULT_HOLD_S = 3
 
 export interface ComposeHooks {
-  /** A compose began: anything in the card slot (a Fixed card) gives way to the prompt. */
+  /** The chooser opened: anything in the card slot (a Fixed card) gives way to it. */
   began(): void
+  /** The chooser (or the keyboard) is up: the chips pause and recede, so at most 6 targets are live. */
+  setChoosing(on: boolean): void
   /** Pauses (or resumes) input on every console control without changing its look. */
   setBusy(busy: boolean): void
   /** Holds a status until replaced (Composing…). */
@@ -49,11 +63,15 @@ export interface ComposeHooks {
 }
 
 export type ComposeOutcome = "" | "composing" | "ai" | "fallback"
+export type ComposeStage = "idle" | "choosing" | "typing" | "composing"
 
 /** What the latest press did, for tests and the live G5 report. */
 export interface ComposeRun {
-  /** 1-based sample prompt number. */
+  /** 1-based sample prompt number, or 0 for a typed prompt. */
   prompt: number
+  /** The prompt as sent (cleaned). */
+  text: string
+  source: "sample" | "typed"
   /** Press to the AI show (or Opening) playing, seconds; -1 while composing. */
   pressToPlayingS: number
   /** The client's answer (null until the call settles). */
@@ -65,6 +83,10 @@ export interface ComposeRun {
 export class ComposeFlow {
   private index = -1
   private busy = false
+  private stage: ComposeStage = "idle"
+  private resumeOnClose = false
+  private prompt = ""
+  readonly keyboard = new PromptKeyboard()
   private outcome: ComposeOutcome = ""
   private reason = ""
   private pressedAt = 0
@@ -82,9 +104,19 @@ export class ComposeFlow {
     return this.busy
   }
 
-  /** The prompt of the latest press, or "" before the first. */
+  /** The prompt of the latest compose (sample or typed), or "" before the first. */
   get activePrompt(): string {
-    return this.index >= 0 ? SAMPLE_PROMPTS[this.index] : ""
+    return this.prompt
+  }
+
+  /** Where the Compose control is: idle, the chooser, the keyboard, or composing (tests read this). */
+  get currentStage(): ComposeStage {
+    return this.stage
+  }
+
+  /** The sample "Use sample" sends next, 0-based. */
+  get nextSampleIndex(): number {
+    return (this.index + 1) % SAMPLE_PROMPTS.length
   }
 
   /** Where the latest press ended (tests read this). */
@@ -102,23 +134,107 @@ export class ComposeFlow {
     return this.reason
   }
 
+  /** The Compose button: opens the chooser, or closes it (and the keyboard) when it is up. */
   press(): void {
     if (this.busy) {
       return
     }
-    this.index = (this.index + 1) % SAMPLE_PROMPTS.length
-    const prompt = SAMPLE_PROMPTS[this.index]
+    if (this.stage === "choosing" || this.stage === "typing") {
+      this.cancel()
+      return
+    }
+    this.stage = "choosing"
+    this.resumeOnClose = this.player.isPlaying
+    this.player.pause()
+    this.hooks.began()
+    this.hooks.setChoosing(true)
+    this.card.showChooser(SAMPLE_TITLES[this.nextSampleIndex])
+    print(`${TAG} chooser: next sample ${this.nextSampleIndex + 1} of ${SAMPLE_PROMPTS.length}, or your idea`)
+  }
+
+  /** Closes the chooser or the keyboard without composing; a show that was playing plays on. */
+  cancel(): void {
+    if (this.stage !== "choosing" && this.stage !== "typing") {
+      return
+    }
+    const typing = this.stage === "typing"
+    this.stage = "idle"
+    if (typing) {
+      this.keyboard.close()
+    }
+    this.hooks.setChoosing(false)
+    this.card.hideNow()
+    if (this.resumeOnClose && !this.player.activeIssue) {
+      this.player.play()
+    }
+    print(`${TAG} closed without composing`)
+  }
+
+  /** "Use sample": the next of the three sample prompts. */
+  useSample(): void {
+    if (this.stage !== "choosing") {
+      return
+    }
+    this.index = this.nextSampleIndex
+    this.compose(SAMPLE_PROMPTS[this.index], "sample")
+  }
+
+  /** "Your idea": opens the system keyboard; Done sends the typed text. */
+  yourIdea(): void {
+    if (this.stage !== "choosing") {
+      return
+    }
+    this.stage = "typing"
+    this.card.showTyping("")
+    this.keyboard.open({
+      changed: (text) => {
+        if (this.stage === "typing") {
+          this.card.showTyping(text)
+        }
+      },
+      submitted: (text) => {
+        if (this.stage !== "typing") {
+          return
+        }
+        if (text.length === 0) {
+          // Done with nothing typed: back to the choices.
+          this.backToChooser()
+          return
+        }
+        this.compose(text, "typed")
+      },
+      closed: () => {
+        if (this.stage === "typing") {
+          this.backToChooser()
+        }
+      },
+    })
+    print(`${TAG} your idea: keyboard requested`)
+  }
+
+  private backToChooser(): void {
+    this.stage = "choosing"
+    this.card.showChooser(SAMPLE_TITLES[this.nextSampleIndex])
+  }
+
+  private compose(prompt: string, source: "sample" | "typed"): void {
+    this.stage = "composing"
+    this.prompt = prompt
+    this.hooks.setChoosing(false)
     this.busy = true
     this.outcome = "composing"
     this.reason = ""
     this.pressedAt = getTime()
-    this.run = {prompt: this.index + 1, pressToPlayingS: -1, result: null, staged: null}
+    this.run = {prompt: source === "sample" ? this.index + 1 : 0, text: prompt, source, pressToPlayingS: -1, result: null, staged: null}
     this.player.pause()
-    this.hooks.began()
     this.hooks.setBusy(true)
     this.hooks.holdStatus(Copy.composing, "warn")
     this.card.showPrompt(prompt)
-    print(`${TAG} prompt ${this.index + 1} of ${SAMPLE_PROMPTS.length}`)
+    print(
+      source === "sample"
+        ? `${TAG} prompt ${this.index + 1} of ${SAMPLE_PROMPTS.length}`
+        : `${TAG} your idea: ${prompt.length} characters`,
+    )
     this.client
       .compose(prompt, this.droneCount)
       .then((r) => {
@@ -202,6 +318,7 @@ export class ComposeFlow {
 
   private done(outcome: ComposeOutcome): void {
     this.busy = false
+    this.stage = "idle"
     this.outcome = outcome
     this.hooks.clearStatus()
     this.hooks.setBusy(false)

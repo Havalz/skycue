@@ -5,6 +5,10 @@
 // function of t) and hands the result to the SwarmRenderer. Scrubbing is exact
 // because nothing depends on earlier frames.
 //
+// Takeoff and landing play at 4x (decision after P5r, Core advanceShowTime):
+// only the playback clock speeds up. Show time, the clock and scrub track,
+// evaluate(), the safety check and every number stay in real show time.
+//
 // It pauses while the System Menu is open and resumes after, and lowers the
 // swarm's glow cost while the device throttles (SystemEvents). At High
 // throttle it also draws the swarm every second frame; the clock keeps real
@@ -54,7 +58,17 @@
 import {hydrateEntry} from "../Core/Bake"
 import {ChunkPlanner} from "../Core/ChunkPlanner"
 import {type CompiledShow, type CompileOptions, type Steps, compileShowSteps} from "../Core/Compiler"
-import {type ShowFrame, clampTime, createShowFrame, evaluate, formatClockPair, sceneLabelAt, segmentIndexAt} from "../Core/Evaluate"
+import {
+  type ShowFrame,
+  advanceShowTime,
+  clampTime,
+  createShowFrame,
+  evaluate,
+  formatClockPair,
+  playbackRateAt,
+  sceneLabelAt,
+  segmentIndexAt,
+} from "../Core/Evaluate"
 import {FIX_ALL_KEY, type FixResult, applyFixLoopSteps, fixAllSteps, prepareFixesSteps} from "../Core/Fixes"
 import {CROSSFIRE, CROSSFIRE_NAIVE_OPTIONS, CROSSFIRE_OPTIONS, PRESET_IDS, type PresetId} from "../Core/Presets"
 import {BAKED_PRESETS} from "../Core/PresetsBaked"
@@ -86,8 +100,17 @@ const SLOW_FRAME_LOG_MS = 30
 /** Playback holding for the check stops this far before the unchecked part or a broken limit, seconds. */
 const CHECK_HOLD_EPS_S = 1e-3
 
-/** A held playback plays on once the check is this far ahead of it (or done), seconds, so it does not stutter. */
+/**
+ * A held playback plays on once the check is this much playback ahead of it
+ * (or done), seconds, so it does not stutter. Playback time, not show time:
+ * during takeoff and landing (4x) that is 2 s of show time (decision after P5r).
+ */
 const CHECK_RESUME_AHEAD_S = 0.5
+
+/** Show time the check must lead playback by at show time t: CHECK_RESUME_AHEAD_S of playback at the rate there. */
+function checkAheadS(show: CompiledShow, t: number): number {
+  return CHECK_RESUME_AHEAD_S * playbackRateAt(show, t)
+}
 
 /** A long compose prints where it is every few seconds (dev log only). */
 const PROGRESS_EVERY_S = 2
@@ -821,7 +844,7 @@ export class ShowPlayer extends BaseScriptComponent {
 
   /**
    * The compile is done: the show loads (and plays, with autoplay) as soon as
-   * the check covers the first CHECK_RESUME_AHEAD_S of takeoff, a few ms of
+   * the check covers the first CHECK_RESUME_AHEAD_S of takeoff playback (2 s of show time at 4x), a few ms of
    * compute later, so playback does not start with a "Checking…" hold.
    */
   private compiledReady(job: StagedJob, show: CompiledShow): void {
@@ -830,7 +853,7 @@ export class ShowPlayer extends BaseScriptComponent {
     this.library.set(job.id, {show, report: null, fixes: new Map(), source: "compiled", prepareMs: job.computeMs})
     print(
       `${TAG} compiled ${job.id} in ${((getRealTimeNanos() - job.startedAt) / 1e6).toFixed(0)} ms wall (${job.frames} frames so far): ` +
-        `loads once the check covers ${CHECK_RESUME_AHEAD_S} s; the check and the fixes go on during ` +
+        `loads once the check covers ${checkAheadS(show, 0)} s; the check and the fixes go on during ` +
         `${job.autoplay ? "takeoff" : "the pause"} | ${show.duration} s, active ` +
         show.scenes.map((s) => `${s.label} ${s.activeCount}`).join(", ") +
         (show.log.length ? ` | changes: ${show.log.join("; ")}` : ""),
@@ -839,7 +862,7 @@ export class ShowPlayer extends BaseScriptComponent {
 
   /** True once a compiled job's show may load: the check is far enough ahead of 0:00, or done. */
   private readyToLoad(job: StagedJob): boolean {
-    return job.loadPending && job.show !== null && (job.report !== null || job.checkedT >= CHECK_RESUME_AHEAD_S)
+    return job.loadPending && job.show !== null && (job.report !== null || job.checkedT >= checkAheadS(job.show, 0))
   }
 
   /**
@@ -1061,7 +1084,7 @@ export class ShowPlayer extends BaseScriptComponent {
       this.resumeAt = -1
       this.play()
     }
-    if (this.checkHold && this.checkGate() >= this.t + CHECK_RESUME_AHEAD_S) {
+    if (this.checkHold && this.checkGate() >= this.t + checkAheadS(this.show, this.t)) {
       // The check has moved ahead (or is done): play on.
       this.endCheckHold(true)
       this.playing = true
@@ -1069,7 +1092,8 @@ export class ShowPlayer extends BaseScriptComponent {
     }
     if (this.playing) {
       const prev = this.t
-      this.t += getDeltaTime()
+      // Takeoff and landing play at 4x (decision after P5r); show time itself stays real.
+      this.t = advanceShowTime(this.show, this.t, getDeltaTime())
       const gate = this.checkGate()
       const hit = this.t > gate ? null : this.issueBetween(prev, this.t)
       if (this.t > gate) {

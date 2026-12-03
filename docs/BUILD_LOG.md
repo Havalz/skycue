@@ -737,3 +737,67 @@ One entry per session, newest last. Format: date, goal, agents and skills, what 
 **Next step.** Haval reviews the P5r screenshots and the report, decides on the single-chunk spikes (trace, lower budget, or accept as engine pauses), and commits.
 
 **Learned.** Predicting from the worst case looked safe, but one outlier made it the slowest choice: a prediction that forgets lets the job recover. A chunk that is ten times its class average is a pause that no prediction can see coming, so it needs a different guard.
+
+## 2026-12-03 · P5 review decisions (P5t): 4x takeoff and landing, typed prompt "Your idea"
+
+**Goal.** Apply Haval's two decisions after the P5 review, update the spec, stop. (1) Takeoff and landing play at 4x, labeled "Takeoff · 4×" / "Landing · 4×"; the clock, the scrub track, `evaluate()`, the safety check and every number stay in real show time; no new target. (2) Typed prompt, time-boxed: first verify that the Specs system keyboard opens from a Lens and returns text in the Preview; if so, Compose gets "Your idea" (max 280 characters, sent as the prompt and shown on the prompt card), the three samples stay, at most 6 live targets, no Gemini call (prove it with a LEAF scenario and a mocked response).
+
+**Agents and skills.** specs-keyboard (TextInputSystem reference), specs-leaf-write-scenarios, specs-leaf-run-in-preview, editor-api (`save-project-safe`). No agents.
+
+**What changed.**
+- **Feasibility check first:** new dev script `_DevTests/KeyboardProbe/KeyboardProbe.ts` on a new scene object `_DevTest KeyboardProbe` (created through ExecuteEditorCode, saved disabled). In Preview 1 the keyboard opened from the Lens, and "hello haval", typed by Haval on the Mac keyboard, came back key by key through `onTextChanged`; Done fired `onReturnKeyPressed`. The headless preview never opens the keyboard, and MCP-injected key events do not reach it.
+- **Design (Haval's choice, "Chooser on the card"):** Compose opens a chooser in the prompt card slot: `Next: Wedding` and two 14 x 3 cm System3 Capsule Secondary buttons, **Use sample** and **Your idea**. The show pauses, the chips recede to 50 % with `inputPaused`, and exactly 6 targets stay live (play, restart, scrub, Compose, the two choices). Compose again closes it and the show plays on.
+- **Core:**
+  - `Tokens.ts`: `Motion.padPlaybackRate` 4, `Copy.takeoff` / `landing` with " · 4×", chooser and typing copy, and `Copy.promptForCard` (start cut at a word with "…", or the tail while typing).
+  - `Evaluate.ts`: `playbackRateAt` and `advanceShowTime` (piecewise by segment, no allocation).
+  - `ShowSpec.ts`: `PROMPT_MAX_CHARS` 280 and `cleanPrompt`, identical to the Edge Function's.
+  - Presets re-baked (only the hash changed).
+- **Lens:**
+  - `ShowPlayer.ts`: playback uses `advanceShowTime`, and the check-hold gate is 0.5 s of playback × the rate.
+  - New `PromptKeyboard.ts`: the system keyboard wrapper with the test seams `devType` / `devDone`.
+  - `PromptCard.ts`: chooser and typing modes, `liveTargets`. The composing budget is 74 characters, so every sample still shows whole.
+  - `ComposeFlow.ts`: stages idle / choosing / typing / composing; `useSample`, `yourIdea`, `cancel`; typed runs have `source: "typed"`.
+  - `ConsoleUI.ts`: separate recede groups for the chips and Compose; the chips are paused while choosing; `liveTargets`.
+  - `ChoreographClient.ts`: `devMock` (dev seam, no network, passed through the client's own validation).
+- **Tests:**
+  - `tools/core-tests.ts`: the playback rate section and the typed prompt card and copy section.
+  - `tools/edge-tests.ts`: 400 random prompts where the Lens `cleanPrompt` equals the server's.
+  - LEAF:
+    - `ConsoleRig` CONTROL gains `useSample` / `yourIdea`.
+    - `opening-plays` measures the 4x rate.
+    - `console-buttons` uses the new label and a restart threshold for 4x.
+    - `ai-fallback` and `ai-live` press Compose, then Use sample.
+    - New `typed-prompt` (phases `check`, `chooser`, `typing`), registered in `LeafIndex`.
+- **Docs:**
+  - `docs/PROTOTYPE_SPEC.md`: status line and sections 3 (chooser layout, copy rows), 5 (4x playback, the gate in playback time), 8 (Your idea, 280, test seam), 9 (files), 10 (`typed-prompt`) and 12 (only voice stays out of scope).
+  - `docs/prototype/PROTOTYPE_REPORT.md`: P5t decisions table and open issues 13 and 14.
+  - Screenshots `docs/prototype/p5t-chooser.png` and `p5t-typing.png`.
+
+**Verification.**
+- Core tests 508 passed, 0 failed; edge tests 104 passed, 0 failed.
+- LEAF, all 13 scenarios pass with Lens Studio in front (`ai-live` in mode `fail` only, no Gemini).
+  - First-run failures, all fixed or passed on rerun:
+    - `typed-prompt`: the test expected the whole idea on the typing card, which shows the tail by design; the test was fixed.
+    - `console-buttons`: the restart threshold "< 1 s" became too tight at 4x; the test was fixed.
+    - `ai-fallback`: a real product finding. The 72-character card budget cut sample 1 (74 characters); the budget is now 74.
+    - `fix-all` prompts 2 and 3: single chunks of 51.6 and 63.9 ms gave 61.8 and 74.5 ms frames. They passed on 2 reruns each (30.1–34.0 ms). This is open issue 1 again.
+  - `opening-plays`: takeoff rate 4.00x, label "Takeoff · 4×", clock 0:10 / 1:18.
+  - `typed-prompt`:
+    - The chooser has 6 live targets, and Compose closes it.
+    - The keyboard is shown by the system, and a system close goes back to the chooser.
+    - A 65-character idea is sent exactly. The mocked AI show plays 0.62 s after Done.
+    - 320 characters are sent as 280.
+    - 0 Gemini calls.
+- Logger after the final recompile (Preview 1 refresh): 0 errors, 4 distinct warnings, none from project code (UIKit `capitilizationOverride` ×2, depth-format fallback ×4, SceneMaterialBatcher). `start()` blocked 5.6 ms.
+- Saved with `save-project-safe`. 0 AiPreviewAgent objects. All seven `_DevTest` objects (KeyboardProbe included) and `LEAF Plugin Bridge` are disabled. The Preview 1 camera is at the start pose (0, −104, −184), pitch −12°.
+
+**Open issues.**
+- LEAF cannot type into the system keyboard, so it types through the handler seam; real typing was checked once by hand.
+- Text over 280 characters is cut silently, since the keyboard cannot be capped.
+- A sample now takes two presses.
+- Single-chunk spikes in `fix-all` (2 of 7 runs) still need Haval's decision.
+- Feel unproven: the 4x pace and the AR keyboard on device. No live typed call to Gemini was made.
+
+**Next step.** Haval reviews `p5t-chooser.png` and `p5t-typing.png`, tries "Your idea" in Preview 1 with the Mac keyboard, decides on the chunk spikes, and commits.
+
+**Learned.** The keyboard opens in the visible preview but never in the headless one, and injected keys never reach it, so the proof needs one human keystroke plus a seam that calls the very same handlers.

@@ -53,6 +53,13 @@ export class ChoreographClient {
   private readonly project: SupabaseProject = requireAsset("../../../SupabaseProject skycue.supabaseProject") as SupabaseProject
   private client: SupabaseClient | null = null
   private signedIn: Promise<boolean> | null = null
+  /**
+   * DEV and tests only: when set, compose() answers with this instead of
+   * signing in and calling the function (no network, no Gemini). The answer
+   * goes through readResponse, so the client's own validation still runs.
+   * Null in the product.
+   */
+  devMock: ((prompt: string, droneCount: number) => unknown) | null = null
 
   /**
    * @param owner - Hosts the timer events (DelayedCallbackEvent).
@@ -101,6 +108,10 @@ export class ChoreographClient {
     prompt: string,
     droneCount: number,
   ): Promise<CallResult> {
+    if (this.devMock) {
+      print(`${TAG} DEV mock answers (no network)`)
+      return readResponse(this.devMock(prompt, droneCount))
+    }
     if (!(await this.ensureSignedIn())) {
       return failure("not signed in")
     }

@@ -7,6 +7,7 @@ import {Scenario} from "Leaf.lspkg/Scenarios/scenario/Scenario"
 import {findInteractableByName} from "Leaf.lspkg/Interactors/InteractableUtils"
 import {expect} from "Leaf.lspkg/Utils/common/Expect"
 import {sleep} from "Leaf.lspkg/Utils/common/Utils"
+import {Copy, Motion} from "../../_Prototype/Scripts/Core/Tokens"
 import {CONTROL, ConsoleInteractor, ready} from "./ConsoleRig"
 
 @component
@@ -23,11 +24,13 @@ export class ConsoleButtonsScenario extends Scenario {
       presses++
     }
     await sleep(1500)
-    expect(r.player.time).toBeGreaterThan(1)
+    const beforeRestart = r.player.time
+    expect(beforeRestart).toBeGreaterThan(1)
     await hand.press(CONTROL.restart)
     presses++
     expect(r.player.isPlaying).toBe(true)
-    expect(r.player.time < 1).toBe(true)
+    // Back near 0:00: within 1 s of playback, which is 4 s of show time in takeoff (4x, decision after P5r).
+    expect(r.player.time < Math.min(beforeRestart, Motion.padPlaybackRate * 1)).toBe(true)
 
     // Chips: Celebration, then back to Opening.
     await hand.press(CONTROL.celebration)
@@ -36,7 +39,7 @@ export class ConsoleButtonsScenario extends Scenario {
     expect(r.player.presetId).toBe("celebration")
     expect(r.player.isPlaying).toBe(true)
     expect(r.player.duration).toBe(84)
-    expect(r.sceneLabel.text).toBe("Takeoff")
+    expect(r.sceneLabel.text).toBe(Copy.takeoff)
     await hand.press(CONTROL.opening)
     presses++
     await sleep(300)

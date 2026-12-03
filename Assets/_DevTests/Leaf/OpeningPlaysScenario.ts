@@ -5,6 +5,7 @@
 import {Scenario} from "Leaf.lspkg/Scenarios/scenario/Scenario"
 import {expect} from "Leaf.lspkg/Utils/common/Expect"
 import {sleep} from "Leaf.lspkg/Utils/common/Utils"
+import {Copy, Motion} from "../../_Prototype/Scripts/Core/Tokens"
 import {CONTROL, ConsoleInteractor, labelSettled, ready} from "./ConsoleRig"
 
 @component
@@ -23,15 +24,23 @@ export class OpeningPlaysScenario extends Scenario {
 
     await hand.press(CONTROL.play)
     expect(r.player.isPlaying).toBe(true)
-    await sleep(2000)
-    const t1 = r.player.time
-    expect(t1 - t0).toBeGreaterThan(1.5)
-    // Loading Opening shows "Safe · closest pass …" for 3 s first.
-    await labelSettled(r)
-    expect(r.sceneLabel.text).toBe(r.player.label)
-    expect(r.sceneLabel.text).toBe("Takeoff")
+    // Takeoff plays at 4x (decision after P5r): about 1 s of playback is 4 s of show time.
+    const real0 = getTime()
+    const show0 = r.player.time
+    await sleep(1000)
+    const rate = (r.player.time - show0) / (getTime() - real0)
+    expect(r.player.label).toBe(Copy.takeoff)
+    expect(rate).toBeGreaterThan(Motion.padPlaybackRate * 0.85)
+    expect(rate).toBeLessThan(Motion.padPlaybackRate * 1.15)
+    // The clock shows real show time: it ran about 4 s while 1 s passed.
     expect(r.timeLabel.text).toBe(r.player.clock)
     expect(r.timeLabel.text.endsWith(" / 1:18")).toBe(true)
+    const t1 = r.player.time
+    expect(t1 - t0).toBeGreaterThan(3)
+    // Loading Opening shows "Safe · closest pass …" for 3 s first; then the label reads "Takeoff · 4×".
+    await labelSettled(r)
+    expect(r.sceneLabel.text).toBe(r.player.label)
+    expect(r.sceneLabel.text).toBe(Copy.takeoff)
 
     await hand.press(CONTROL.play)
     expect(r.player.isPlaying).toBe(false)
@@ -40,6 +49,9 @@ export class OpeningPlaysScenario extends Scenario {
     expect(r.player.time).toBe(t2)
 
     expect(r.audio.tickCount - ticks0).toBe(2)
-    print(`[LEAF opening-plays] played ${(t2 - t0).toFixed(2)} s, label "${r.sceneLabel.text}", clock ${r.timeLabel.text}, ticks +${r.audio.tickCount - ticks0}`)
+    print(
+      `[LEAF opening-plays] takeoff rate ${rate.toFixed(2)}x of real time, played ${(t2 - t0).toFixed(2)} s of show time, ` +
+        `label "${r.sceneLabel.text}", clock ${r.timeLabel.text}, ticks +${r.audio.tickCount - ticks0}`,
+    )
   }
 }

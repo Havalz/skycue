@@ -12,18 +12,28 @@
 // console's status row at the label size, so it shows here instead, broken at
 // its own separator: "AI unavailable" in `warn`, "playing Opening" muted.
 // The card fades in over the UI fade (0.96 -> 1 scale), holds, and fades out.
-// It is not interactive. It gives way at once when a safety card needs the
-// slot.
+// It gives way at once when a safety card needs the slot.
+//
+// Compose chooser (decision after P5r): pressing Compose shows the chooser
+// here: "Next: <sample title>" on one line, then two 14 x 3 cm buttons, "Use
+// sample" and "Your idea". They are the only targets the card ever has, and
+// they exist only while the chooser is up (the chips are paused then, so at
+// most 6 targets are live). "Your idea" opens the system keyboard; while it is
+// open the card shows "Your idea" and the latest typed words. A typed prompt
+// can be 280 characters, more than the card holds at the label size, so the
+// card shows its start (or, while typing, its end) cut at a word with "…";
+// the whole prompt is what is sent.
 //
 // Built at runtime under the console host; UIKit's Frame draws the plate.
 
+import {Button} from "UIKit.lspkg/Scripts/Components/Button/Button"
 import {VisibilityGroup} from "UIKit.lspkg/Scripts/Utility/VisibilityGroup"
 import {createChildSceneObjectWithParentLayer} from "UIKit.lspkg/Scripts/Utility/SceneUtilities"
 
-import {Layout, type TokenColorName, smoothstep} from "../Core/Tokens"
+import {Copy, Layout, type TokenColorName, smoothstep} from "../Core/Tokens"
 import * as Theme from "./SkycueTheme"
 import {START_VIEWPOINT_LOCAL} from "./StagePlacement"
-import {fixedFrame} from "./UiLayout"
+import {brandLabel, fixedFrame} from "./UiLayout"
 
 const TAG = "[PromptCard]"
 
@@ -36,10 +46,33 @@ export const PROMPT_CARD = {
   headlineCm: 1.7,
   /** Line pitch about 1.0 em: Text.lineSpacing is a multiple of the font's 1.302 em line box. */
   lineSpacing: 0.77,
+  /**
+   * Composing card: a prompt longer than this shows its start with "…". 74 is the longest sample
+   * (prompt 1), measured in P4 to fit 5 label-size lines with its quotes; every sample shows whole.
+   */
+  promptChars: 74,
+  /** Typing card: the latest words under the headline (4 lines). */
+  typingChars: 56,
+  /** Chooser: the top line, then two full-width primary-size buttons. */
+  chooserLineCm: 1.75,
+  buttonCm: Layout.primaryButtonMinHeightCm,
 } as const
 const INNER_W = PROMPT_CARD.widthCm - 2 * PROMPT_CARD.marginCm
 const INNER_H = PROMPT_CARD.heightCm - 2 * PROMPT_CARD.marginCm
 const CONTENT_Z_LIFT = 0.6
+/** Chooser rows share what is left of the inner height: (8.5 - 1.75 - 2 x 3) / 2 = 0.375 cm (at least 0.3). */
+const CHOOSER_GAP = (INNER_H - PROMPT_CARD.chooserLineCm - 2 * PROMPT_CARD.buttonCm) / 2
+
+/** Press and hover feedback for the card's buttons (the console's tick and activity). */
+export interface CardFeedback {
+  tick(): void
+  hover(on: boolean): void
+}
+
+export type PromptCardMode = "hidden" | "prompt" | "message" | "chooser" | "typing"
+
+/** Scene object names of the chooser's buttons (LEAF finds them by name). */
+export const CHOOSER_NAMES = {useSample: "ComposeUseSample", yourIdea: "ComposeYourIdea"} as const
 
 export class PromptCard {
   private card: SceneObject | null = null
@@ -55,14 +88,27 @@ export class PromptCard {
   private hideAt = -1
   private holdUntil = -1
   private distanceCm = 98
+  private mode: PromptCardMode = "hidden"
+  private chooser: SceneObject | null = null
+  private chooserLine: Text | null = null
+  private useSampleButton: Button | null = null
+  private yourIdeaButton: Button | null = null
+  private readonly useSampleListeners: Array<() => void> = []
+  private readonly yourIdeaListeners: Array<() => void> = []
 
   /**
    * @param consoleHost - The console's SceneObject (child of StageRoot); the card is built under it.
    * @param consoleWidthCm - Console width, to dock the card at its right edge.
+   * @param owner - Hosts the label events (brandLabel).
+   * @param font - The UI font for the button labels.
+   * @param feedback - The console's tick and activity for the buttons.
    */
   constructor(
     private readonly consoleHost: SceneObject,
     private readonly consoleWidthCm: number,
+    private readonly owner: BaseScriptComponent,
+    private readonly font: Font,
+    private readonly feedback: CardFeedback,
   ) {}
 
   /** True while the card is shown or fading in (tests read this). */
@@ -70,9 +116,40 @@ export class PromptCard {
     return this.visible
   }
 
-  /** The card's text as shown: [headline, body] (tests read this). */
+  /** The card's text as shown: [headline, body] (tests read this). In the chooser: [top line, ""]. */
   get text(): string[] {
+    if (this.mode === "chooser") {
+      return [this.chooserLine ? this.chooserLine.text : "", ""]
+    }
     return [this.headline ? this.headline.text : "", this.body ? this.body.text : ""]
+  }
+
+  /** What the card shows now (tests read this). */
+  get shownMode(): PromptCardMode {
+    return this.visible ? this.mode : "hidden"
+  }
+
+  /** The chooser's buttons that take input now, by scene object name (tests read this). */
+  get liveTargets(): string[] {
+    if (!this.visible || this.mode !== "chooser") {
+      return []
+    }
+    const out: string[] = []
+    if (this.useSampleButton && !this.useSampleButton.inputPaused) {
+      out.push(CHOOSER_NAMES.useSample)
+    }
+    if (this.yourIdeaButton && !this.yourIdeaButton.inputPaused) {
+      out.push(CHOOSER_NAMES.yourIdea)
+    }
+    return out
+  }
+
+  onUseSample(cb: () => void): void {
+    this.useSampleListeners.push(cb)
+  }
+
+  onYourIdea(cb: () => void): void {
+    this.yourIdeaListeners.push(cb)
   }
 
   build(): void {
@@ -104,9 +181,11 @@ export class PromptCard {
     this.body.horizontalAlignment = HorizontalAlignment.Left
     this.body.verticalAlignment = VerticalAlignment.Top
     this.body.horizontalOverflow = HorizontalOverflow.Wrap
-    this.body.verticalOverflow = VerticalOverflow.Overflow
+    // A long typed prompt is cut to fit before it is set; Truncate is the safety net, so text never leaves the card.
+    this.body.verticalOverflow = VerticalOverflow.Truncate
     this.body.lineSpacing = PROMPT_CARD.lineSpacing
     this.layoutBody(false)
+    this.buildChooser(content)
     this.logFit()
     print(
       `${TAG} built: ${PROMPT_CARD.widthCm} x ${PROMPT_CARD.heightCm} cm (inner ${INNER_W} x ${INNER_H}), docked ` +
@@ -116,14 +195,38 @@ export class PromptCard {
 
   /** The active prompt, quoted, while the AI composes. Stays until hideAfter or hideNow. */
   showPrompt(prompt: string): void {
-    this.setText("", `“${prompt}”`, "warn", false)
+    this.setMode("prompt")
+    this.setText("", `“${Copy.promptForCard(prompt, PROMPT_CARD.promptChars)}”`, "warn", false)
     this.holdUntil = Infinity
     this.appear()
   }
 
   /** A two-line message (the AI fallback): headline in `token`, the rest muted. */
   showMessage(headline: string, detail: string, token: TokenColorName): void {
+    this.setMode("message")
     this.setText(headline, detail, token, true)
+    this.holdUntil = Infinity
+    this.appear()
+  }
+
+  /** The Compose chooser: the next sample's title, "Use sample" and "Your idea". Stays until replaced or hidden. */
+  showChooser(sampleTitle: string): void {
+    this.setMode("chooser")
+    if (this.chooserLine) {
+      this.chooserLine.text = Copy.nextSample(sampleTitle)
+    }
+    this.group?.refresh()
+    this.holdUntil = Infinity
+    this.appear()
+  }
+
+  /** While the keyboard is open: "Your idea" in `cue`, then the latest typed words (or the hint). */
+  showTyping(text: string): void {
+    if (this.mode !== "typing") {
+      this.setMode("typing")
+    }
+    const body = text.length > 0 ? `“${Copy.promptForCard(text, PROMPT_CARD.typingChars, true)}”` : Copy.typeHint
+    this.setText(Copy.yourIdea, body, "cue", text.length > 0 ? "text" : "textMuted")
     this.holdUntil = Infinity
     this.appear()
   }
@@ -143,6 +246,8 @@ export class PromptCard {
     this.visible = false
     this.holdUntil = -1
     this.hideAt = getTime()
+    // The chooser's buttons stop taking input at once; they fade with the card.
+    this.pauseButtons(true)
   }
 
   /** Per frame, from the owner's UpdateEvent. */
@@ -172,9 +277,12 @@ export class PromptCard {
       this.scale.y = s
       this.card.getTransform().setLocalScale(this.scale)
     }
-    // Built enabled so UIKit can initialize the Frame; hidden once ready.
+    // Built enabled so UIKit can initialize the Frame and the buttons; hidden once ready.
     if (this.ready && !this.visible && this.hideAt < 0 && this.shownAt < 0 && this.card.enabled) {
       this.card.enabled = false
+      if (this.chooser && this.mode !== "chooser") {
+        this.chooser.enabled = false
+      }
     }
   }
 
@@ -195,18 +303,88 @@ export class PromptCard {
     this.hideAt = -1
   }
 
-  private setText(headline: string, body: string, token: TokenColorName, withHeadline: boolean): void {
+  /** Text rows for the prompt, message and typing modes; the chooser rows for the chooser. */
+  private setMode(mode: PromptCardMode): void {
+    this.mode = mode
+    const chooser = mode === "chooser"
+    if (this.chooser) {
+      this.chooser.enabled = chooser
+    }
+    if (this.headline && this.body) {
+      this.headline.getSceneObject().enabled = !chooser
+      this.body.getSceneObject().enabled = !chooser
+    }
+    this.pauseButtons(!chooser)
+    // The fade group must pick up what was just enabled.
+    this.group?.refresh()
+  }
+
+  private pauseButtons(paused: boolean): void {
+    if (this.useSampleButton) {
+      this.useSampleButton.inputPaused = paused
+    }
+    if (this.yourIdeaButton) {
+      this.yourIdeaButton.inputPaused = paused
+    }
+  }
+
+  /**
+   * The chooser: "Next: <title>" (label size, one line), then "Use sample" and
+   * "Your idea", each 14 x 3 cm (primary size), 0.375 cm apart. UIKit System 3
+   * Secondary capsules, so the fix button stays the only Primary on a card.
+   */
+  private buildChooser(content: SceneObject): void {
+    const root = createChildSceneObjectWithParentLayer("PromptChooser", content)
+    const lineObj = createChildSceneObjectWithParentLayer("ChooserNext", root)
+    const line = lineObj.createComponent("Component.Text") as Text
+    Theme.styleTextAt(line, "label", "textMuted", this.distanceCm)
+    line.horizontalAlignment = HorizontalAlignment.Left
+    line.verticalAlignment = VerticalAlignment.Center
+    line.horizontalOverflow = HorizontalOverflow.Truncate
+    line.verticalOverflow = VerticalOverflow.Overflow
+    const top = INNER_H / 2
+    line.layoutRect = Rect.create(-INNER_W / 2, INNER_W / 2, top - PROMPT_CARD.chooserLineCm, top)
+    this.chooserLine = line
+
+    const buttonY = (row: number): number =>
+      top - PROMPT_CARD.chooserLineCm - CHOOSER_GAP - PROMPT_CARD.buttonCm / 2 - row * (PROMPT_CARD.buttonCm + CHOOSER_GAP)
+    this.useSampleButton = this.chooserButton(root, CHOOSER_NAMES.useSample, Copy.useSample, buttonY(0), this.useSampleListeners)
+    this.yourIdeaButton = this.chooserButton(root, CHOOSER_NAMES.yourIdea, Copy.yourIdea, buttonY(1), this.yourIdeaListeners)
+    this.chooser = root
+  }
+
+  private chooserButton(parent: SceneObject, name: string, label: string, y: number, listeners: Array<() => void>): Button {
+    const obj = createChildSceneObjectWithParentLayer(name, parent)
+    obj.getTransform().setLocalPosition(new vec3(0, y, 0))
+    const button = obj.createComponent(Button.getTypeName()) as Button
+    button.setVariant({theme: "System3", shape: "Capsule", style: "Secondary"})
+    button.size = new vec3(INNER_W, PROMPT_CARD.buttonCm, 1)
+    button.initialize()
+    brandLabel(this.owner, obj, label, Theme.textSize("label", this.distanceCm), this.font, Theme.fontWeight("label"))
+    button.onTriggerDown.add(() => this.feedback.tick())
+    button.onHoverEnter.add(() => this.feedback.hover(true))
+    button.onHoverExit.add(() => this.feedback.hover(false))
+    button.onTriggerUp.add(() => {
+      if (this.visible && this.mode === "chooser") {
+        listeners.forEach((cb) => cb())
+      }
+    })
+    button.inputPaused = true
+    return button
+  }
+
+  private setText(headline: string, body: string, token: TokenColorName, withHeadline: boolean | "text" | "textMuted"): void {
     if (!this.headline || !this.body) {
       return
     }
     this.headline.text = headline
     this.body.text = body
-    this.body.textFill.color = Theme.color(withHeadline ? "textMuted" : "text")
+    this.body.textFill.color = Theme.color(withHeadline === true ? "textMuted" : withHeadline === false ? "text" : withHeadline)
     if (this.headlineToken !== token) {
       this.headlineToken = token
       this.headline.textFill.color = Theme.color(token)
     }
-    this.layoutBody(withHeadline)
+    this.layoutBody(withHeadline !== false)
     // The fade group replays the colors it captured; rebaseline after a tint change.
     this.group?.refresh()
   }

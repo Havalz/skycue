@@ -136,6 +136,11 @@ export const Motion = {
   twinkleHzMax: 1.2,
   conflictPulseHz: 1.2,
   resolveRippleMs: 600,
+  /**
+   * Playback rate during takeoff and landing (decision after P5r): they play 4x faster than real time.
+   * Only the playback clock changes; show time, evaluate(), the safety check and every number stay in real time.
+   */
+  padPlaybackRate: 4,
   consoleDimDelayMs: 4000,
   /** How long a status verdict ("Safe · …", "Composed by AI · …") holds on the status row before the scene label returns. */
   statusHoldMs: 3000,
@@ -157,9 +162,36 @@ export const Copy = {
   idle: (droneCount: number): string => `${droneCount} drones ready`,
   playing: (sceneIndex: number, sceneCount: number, sceneName: string): string =>
     `Scene ${sceneIndex} of ${sceneCount} · ${sceneName}`,
-  takeoff: "Takeoff",
-  landing: "Landing",
+  /** Takeoff and landing play at Motion.padPlaybackRate (decision after P5r); the label says so. */
+  takeoff: "Takeoff · 4×",
+  landing: "Landing · 4×",
   composing: "Composing…",
+  // Compose chooser on the prompt card (decision after P5r): the next sample, or a typed prompt.
+  /** The chooser's top line: which sample "Use sample" sends. */
+  nextSample: (title: string): string => `Next: ${title}`,
+  useSample: "Use sample",
+  yourIdea: "Your idea",
+  /** The prompt card while the keyboard is open and nothing is typed yet. */
+  typeHint: "Type your show, then Done",
+  /**
+   * A prompt as the card shows it, at most `maxChars`: the start, cut at a
+   * word with "…" (composing), or with `fromEnd` the end, so the latest
+   * words stay in view while typing. The full prompt is what is sent.
+   */
+  promptForCard: (text: string, maxChars: number, fromEnd: boolean = false): string => {
+    if (text.length <= maxChars) {
+      return text
+    }
+    const keep = maxChars - 1
+    if (fromEnd) {
+      const tail = text.slice(text.length - keep)
+      const space = tail.indexOf(" ")
+      return `…${space > 0 && space < keep / 3 ? tail.slice(space + 1) : tail}`
+    }
+    const head = text.slice(0, keep)
+    const space = head.lastIndexOf(" ")
+    return `${(space > (keep * 2) / 3 ? head.slice(0, space) : head).replace(/[\s,.;:!-]+$/, "")}…`
+  },
   aiSuccess: (seconds: number): string => `Composed by AI · ${formatNumber(seconds)} s`,
   aiFallback: "AI unavailable · playing Opening",
   /**

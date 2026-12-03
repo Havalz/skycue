@@ -88,6 +88,27 @@ export const ShowSpecLimits = {
   titleMaxChars: 40,
 } as const
 
+/** A prompt sent to the choreograph function is at most this long (spec section 8). */
+export const PROMPT_MAX_CHARS = 280
+
+/**
+ * A typed prompt as it is sent and shown (decision after P5r): control
+ * characters become spaces, whitespace collapses, at most PROMPT_MAX_CHARS.
+ * The same rule as the Edge Function's cleanPrompt (edge tests keep them equal),
+ * so the prompt card shows exactly what the server reads.
+ */
+export function cleanPrompt(value: unknown): string {
+  if (typeof value !== "string") {
+    return ""
+  }
+  return value
+    .replace(/[\u0000-\u001f\u007f-\u009f]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, PROMPT_MAX_CHARS)
+    .trim()
+}
+
 // ---------------------------------------------------------------- validation
 
 /** Defaults used when a field is missing or unreadable. */
