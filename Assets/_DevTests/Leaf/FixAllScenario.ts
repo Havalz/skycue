@@ -5,9 +5,13 @@
 // specs as tools/fixtures/) through ShowPlayer.compileStaged, the exact path
 // a live AI show takes after the Edge Function answers, then:
 //
-//   compose     reports the staged compile: frames, chunks, compute, the
-//               longest frame (compute in one frame, must stay under 50 ms),
-//               the longest single chunk and the longest real frame.
+//   compose     composes with autoplay on, as a live AI show does: the show
+//               plays as soon as the compile is done, and the check and Fix
+//               all go on during takeoff. Reports compose to playing, to the
+//               report and to the end of the job, any "Checking…" holds,
+//               frames, chunks, compute, the longest frame (compute in one
+//               frame, must stay under 50 ms), the longest single chunk and
+//               the longest real frame.
 //   before      plays into the first issue: playback stops, the card shows
 //               the issue and one button, "Fix all · N" (N issue groups).
 //   after       (phase "after" only) pinches Fix all with a LEAF interactor:
@@ -47,9 +51,22 @@ export class FixAllScenario extends Scenario {
 
     // Compose: the same staged compile, check and fix preparation as a live AI show.
     let staged: StagedResult | null = null
-    r.player.compileStaged("ai", spec, {}, false, (res) => {
-      staged = res
-    })
+    let playing: StagedResult | null = null
+    let playingWithoutReport = false
+    r.player.compileStaged(
+      "ai",
+      spec,
+      {},
+      true,
+      (res) => {
+        staged = res
+      },
+      (res) => {
+        playing = res
+        // Playback starts before the check: no report and no ticks yet.
+        playingWithoutReport = r.player.isPlaying && r.player.safety === null && r.ui.issueTickTimes.length === 0
+      },
+    )
     let waited = 0
     for (; waited < COMPOSE_WAIT_MS && staged === null; waited += 50) {
       await sleep(50)
@@ -60,6 +77,15 @@ export class FixAllScenario extends Scenario {
     }
     expect(s !== null && s.ok).toBe(true)
     const st = s as StagedResult
+    const pl = playing as StagedResult | null
+    expect(pl !== null).toBe(true)
+    expect(playingWithoutReport).toBe(true)
+    const holds = r.player.checkHoldStats
+    print(
+      `${TAG} prompt ${promptNo} compose to playing ${st.playingMs.toFixed(0)} ms (${pl!.frames} frames, longest frame ` +
+        `${pl!.longestFrameMs.toFixed(1)} ms), to the report ${st.checkMs.toFixed(0)} ms, to Fix all ready ${st.wallMs.toFixed(0)} ms; ` +
+        `show time at the end ${r.player.time.toFixed(2)} s; "Checking…" holds ${holds.count} (${holds.totalS.toFixed(2)} s)`,
+    )
     print(
       `${TAG} prompt ${promptNo} compose: ${st.frames} frames, ${st.chunks} chunks, compute ${st.computeMs.toFixed(0)} ms, ` +
         `longest frame ${st.longestFrameMs.toFixed(1)} ms (${st.longestFrameStage}), longest chunk ${st.longestStepMs.toFixed(1)} ms ` +

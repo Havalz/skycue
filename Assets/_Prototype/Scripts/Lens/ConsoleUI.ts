@@ -416,11 +416,19 @@ export class ConsoleUI extends BaseScriptComponent {
     this.player.onChange(() => this.refresh())
     this.player.onShowStart(() => this.audio.playSwell())
     this.player.onLoad((report) => {
+      // A runtime show loads before its check is done: no ticks and no verdict until its report arrives.
       this.setTicks(report)
-      if (report.issues.length === 0) {
+      if (report && report.issues.length === 0) {
         this.flashStatus(Copy.safe(report.closestPassM), "safe")
       } else {
         this.clearStatus()
+      }
+    })
+    // The report of a show that plays while it is checked: ticks now, and the verdict after any status on the row.
+    this.player.onReport((report) => {
+      this.setTicks(report)
+      if (report.issues.length === 0) {
+        this.flashStatus(Copy.safe(report.closestPassM), "safe", true)
       }
     })
     // The card says "Fixed" with the result and its cost; the track loses its ticks.
@@ -621,7 +629,7 @@ export class ConsoleUI extends BaseScriptComponent {
   }
 
   /** One thin `conflict` tick per issue, at its time on the track (none for a safe show). */
-  private setTicks(report: SafetyReport): void {
+  private setTicks(report: SafetyReport | null): void {
     if (!this.tickRoot || !this.slider) {
       return
     }
@@ -630,7 +638,7 @@ export class ConsoleUI extends BaseScriptComponent {
     }
     this.ticks = []
     const duration = this.player.duration
-    this.tickTimes = duration > 0 ? report.issues.map((i) => i.time) : []
+    this.tickTimes = duration > 0 && report ? report.issues.map((i) => i.time) : []
     // Same mapping as the knob: value v sits at (v - 0.5) * (track - knob).
     const travel = SCRUB.w - SCRUB.knob
     for (const time of this.tickTimes) {
@@ -708,8 +716,9 @@ export class ConsoleUI extends BaseScriptComponent {
       const next = this.statusQueue.shift()
       this.status = next ? {...next, until: getTime() + Theme.MotionS.statusHold} : null
     }
-    const text = this.status ? this.status.text : p.label
-    const token: TokenColorName = this.status ? this.status.token : "text"
+    // Held for the safety check: that comes first, it explains why the show stopped.
+    const text = p.isWaitingForCheck ? Copy.checking : this.status ? this.status.text : p.label
+    const token: TokenColorName = p.isWaitingForCheck ? "warn" : this.status ? this.status.token : "text"
     if (this.sceneLabel) {
       if (this.sceneLabel.text !== text) {
         this.sceneLabel.text = text

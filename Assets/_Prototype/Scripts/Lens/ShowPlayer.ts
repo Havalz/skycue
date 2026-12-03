@@ -19,6 +19,14 @@
 // blocks for long while composing (P4 review: at most 50 ms). The longest
 // frame, the longest single chunk and the longest real frame are logged.
 //
+// Play while checking (decision after the P4 review): a runtime show loads
+// and plays as soon as its compile is done. The safety check and the fix
+// preparation go on in the same budgeted chunks during takeoff. The check
+// reports its progress sample by sample (Safety.CheckProgress), and playback
+// never passes the part it has checked, nor a limit it found broken, before
+// the report is ready: it holds there ("Checking…" on the console) and plays
+// on when the check has moved ahead. Ticks and the card appear when ready.
+//
 // Safety (P3): when playback reaches an issue, the player pauses there and
 // raises it (the SafetyView shows the ring, leader line and card). Issues
 // with the same cause (Safety.groupIssues) form one group: the card shows
@@ -28,8 +36,10 @@
 // time (baked, or during the staged compile), so the press only swaps the
 // show; a fix that was not prepared (an issue left in an already fixed show)
 // is computed under the same per-frame budget while the card is up. After a fix the show plays on once the
-// resolve ripple has finished. Loading a show restores the original, unfixed
-// version so the demo can be repeated.
+// resolve ripple has finished. A fix that leaves issues makes the show "partly
+// fixed": the card says so (SafetyView), and the issues left no longer stop
+// playback. Loading a show restores the original, unfixed version so the demo
+// can be repeated.
 //
 // Crossfire is dev only: it loads only when `devPresets` is on (compiled on
 // first use, staged) and never appears in the console.
@@ -40,7 +50,15 @@ import {type ShowFrame, clampTime, createShowFrame, evaluate, formatClockPair, s
 import {FIX_ALL_KEY, type FixResult, applyFixSteps, fixAllSteps, prepareFixesSteps} from "../Core/Fixes"
 import {CROSSFIRE, CROSSFIRE_NAIVE_OPTIONS, CROSSFIRE_OPTIONS, PRESET_IDS, type PresetId} from "../Core/Presets"
 import {BAKED_PRESETS} from "../Core/PresetsBaked"
-import {type SafetyIssue, type SafetyReport, checkShowSteps, groupIssues, issueGroupKey, warmSafetyGrid} from "../Core/Safety"
+import {
+  type CheckProgress,
+  type SafetyIssue,
+  type SafetyReport,
+  checkShowSteps,
+  groupIssues,
+  issueGroupKey,
+  warmSafetyGrid,
+} from "../Core/Safety"
 import type {ShowSpec} from "../Core/ShowSpec"
 import * as Theme from "./SkycueTheme"
 import {PowerMode, SwarmRenderer} from "./SwarmRenderer"
@@ -54,6 +72,14 @@ const TAG = "[ShowPlayer]"
  * chunk (a few ms), well under the 50 ms limit (P4 review).
  */
 export const COMPOSE_FRAME_BUDGET_MS = 20
+/** A compose frame longer than this is logged with its chunk time and the time outside the chunks. */
+const SLOW_FRAME_LOG_MS = 30
+
+/** Playback holding for the check stops this far before the unchecked part or a broken limit, seconds. */
+const CHECK_HOLD_EPS_S = 1e-3
+
+/** A held playback plays on once the check is this far ahead of it (or done), seconds, so it does not stutter. */
+const CHECK_RESUME_AHEAD_S = 0.5
 
 /** A long compose prints where it is every few seconds (dev log only). */
 const PROGRESS_EVERY_S = 2
@@ -119,7 +145,8 @@ const DEV_SHOWS: Record<DevShowId, {spec: ShowSpec; options: CompileOptions}> = 
 
 interface LibraryEntry {
   show: CompiledShow
-  report: SafetyReport
+  /** Null while a runtime show plays before its check is done. */
+  report: SafetyReport | null
   /** Prepared fixes for the original show, by issue group key. */
   fixes: Map<string, FixResult>
   /** Baked presets are hydrated; AI and dev shows are compiled at runtime. */
@@ -146,8 +173,12 @@ export interface StagedResult {
   chunks: number
   /** Longest real frame (getDeltaTime) while the job ran, ms: compute plus everything else the frame did. */
   longestDeltaMs: number
-  /** Wall time from the request to the loaded show, ms. */
+  /** Wall time from the request to the end of the whole job (compile, check, fixes), ms. */
   wallMs: number
+  /** Wall time from the request to the show loaded (and playing, with autoplay), ms; -1 if it never loaded. */
+  playingMs: number
+  /** Wall time from the request to the safety report (ticks), ms; -1 before. */
+  checkMs: number
   /** Slowest chunk per stage class, and where the compute went (dev log). */
   slowestStages: string
   heaviestStages: string
@@ -160,6 +191,19 @@ interface StagedJob {
   steps: Steps<{show: CompiledShow; report: SafetyReport; fixes: Map<string, FixResult>}>
   autoplay: boolean
   done: (result: StagedResult) => void
+  /** Runs once when the compiled show is loaded (and playing, with autoplay), before its check is done. */
+  playing: ((result: StagedResult) => void) | null
+  /** The compiled show, once compiled; its report, once checked. */
+  show: CompiledShow | null
+  report: SafetyReport | null
+  /** Show time up to which the check has run (the start of the first unchecked part). */
+  checkedT: number
+  /** Show times where the check found a limit broken (the report has the exact issues). */
+  violations: number[]
+  playingMs: number
+  checkMs: number
+  /** Compiled, waiting for the check to cover the start of takeoff before it loads. */
+  loadPending: boolean
   frames: number
   computeMs: number
   longestFrameMs: number
@@ -214,8 +258,19 @@ export class ShowPlayer extends BaseScriptComponent {
   private pendingFixSteps: Steps<FixResult | null> | null = null
   private pendingFixMs = 0
   private pendingFixStats = new ChunkStats()
+  /** The raised issue's fix is being prepared by the staged job of this show: it arrives when the job ends. */
+  private awaitingJobFix = false
+  /** The prepared-fix key of the raised issue (its group, or Fix all). */
+  private raisedFixKey = ""
   /** Fix pressed while its staged computation still runs: it applies as soon as it is ready. */
   private applyWhenReady = false
+  /** A fix left issues: the show is partly fixed, and the issues left do not stop playback again. */
+  private partial = false
+  /** Playback is held until the check has moved ahead ("Checking…"). */
+  private checkHold = false
+  private checkHoldAt = 0
+  private checkHolds = 0
+  private checkHoldTotalS = 0
   private lastFixResult: FixResult | null = null
   private resumeAt = -1
   private job: StagedJob | null = null
@@ -225,7 +280,8 @@ export class ShowPlayer extends BaseScriptComponent {
   private readonly startListeners: Array<() => void> = []
   private readonly issueListeners: Array<(issue: RaisedIssue | null) => void> = []
   private readonly fixListeners: Array<(fix: FixResult, before: CompiledShow, raised: RaisedIssue) => void> = []
-  private readonly loadListeners: Array<(report: SafetyReport) => void> = []
+  private readonly loadListeners: Array<(report: SafetyReport | null) => void> = []
+  private readonly reportListeners: Array<(report: SafetyReport) => void> = []
   private readonly seekListeners: Array<() => void> = []
 
   onAwake(): void {
@@ -244,9 +300,24 @@ export class ShowPlayer extends BaseScriptComponent {
     return this.show
   }
 
-  /** Safety report of the loaded show (after any fix). */
+  /** Safety report of the loaded show (after any fix); null while its check is still running. */
   get safety(): SafetyReport | null {
     return this.report
+  }
+
+  /** True while playback is held for the safety check ("Checking…" on the console). */
+  get isWaitingForCheck(): boolean {
+    return this.checkHold
+  }
+
+  /** Holds for the check since the show was loaded, and their total length, seconds (tests read this). */
+  get checkHoldStats(): {count: number; totalS: number} {
+    return {count: this.checkHolds, totalS: this.checkHoldTotalS + (this.checkHold ? getTime() - this.checkHoldAt : 0)}
+  }
+
+  /** True after a fix that left issues (the card says "Partly fixed"). */
+  get isPartlyFixed(): boolean {
+    return this.partial
   }
 
   /** The issue currently raised (ring and card visible), or null. */
@@ -331,9 +402,14 @@ export class ShowPlayer extends BaseScriptComponent {
     this.fixListeners.push(cb)
   }
 
-  /** Runs after a show is loaded, with its safety report. */
-  onLoad(cb: (report: SafetyReport) => void): void {
+  /** Runs after a show is loaded, with its safety report, or null while a runtime show is still being checked. */
+  onLoad(cb: (report: SafetyReport | null) => void): void {
     this.loadListeners.push(cb)
+  }
+
+  /** Runs when the loaded show's safety report arrives after the show was loaded (play while checking). */
+  onReport(cb: (report: SafetyReport) => void): void {
+    this.reportListeners.push(cb)
   }
 
   /** Runs when the clock jumps: a seek (scrub) or a restart. */
@@ -369,22 +445,46 @@ export class ShowPlayer extends BaseScriptComponent {
    * until the new one is ready. `done` runs once, with ok false if anything
    * threw (the caller falls back to Opening).
    */
-  compileStaged(id: ShowId, spec: unknown, options: CompileOptions, autoplay: boolean, done: (result: StagedResult) => void): void {
+  compileStaged(
+    id: ShowId,
+    spec: unknown,
+    options: CompileOptions,
+    autoplay: boolean,
+    done: (result: StagedResult) => void,
+    playing: ((result: StagedResult) => void) | null = null,
+  ): void {
     if (this.job) {
       print(`${TAG} staged compile of ${this.job.id} replaced by ${id}`)
       this.finishJob(this.job, null, "replaced by a newer request")
     }
+    // The generator body runs on the first chunk, after `job` is set below.
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
+    const player = this
+    let job: StagedJob
     const steps = (function* (): Steps<{show: CompiledShow; report: SafetyReport; fixes: Map<string, FixResult>}> {
       const show = yield* compileShowSteps(spec, options)
-      const report = yield* checkShowSteps(show)
+      // Play now; the check and the fixes go on in the same budgeted chunks (decision after the P4 review).
+      player.compiledReady(job, show)
+      yield "compiled"
+      const report = yield* checkShowSteps(show, undefined, undefined, undefined, player.progressOf(job, show))
+      player.reportReady(job, show, report)
+      yield "checked"
       const prepared = yield* prepareFixesSteps(show, report)
       return {show, report, fixes: new Map(prepared.map((p) => [p.key, p.fix]))}
     })()
-    this.job = {
+    job = {
       id,
       steps,
       autoplay,
       done,
+      playing,
+      show: null,
+      report: null,
+      checkedT: 0,
+      violations: [],
+      playingMs: -1,
+      checkMs: -1,
+      loadPending: false,
       frames: 0,
       computeMs: 0,
       longestFrameMs: 0,
@@ -397,6 +497,7 @@ export class ShowPlayer extends BaseScriptComponent {
       nextProgressS: PROGRESS_EVERY_S,
       stats: new ChunkStats(),
     }
+    this.job = job
   }
 
   play(): void {
@@ -417,6 +518,7 @@ export class ShowPlayer extends BaseScriptComponent {
 
   pause(): void {
     this.resumeAt = -1
+    this.endCheckHold(false)
     if (!this.playing) {
       return
     }
@@ -456,9 +558,9 @@ export class ShowPlayer extends BaseScriptComponent {
     this.changed()
   }
 
-  /** True while the raised issue's fix is still being computed (it was not prepared). */
+  /** True while the raised issue's fix is still being computed (not prepared yet, or still in the staged job). */
   get isFixComputing(): boolean {
-    return this.pendingFixSteps !== null
+    return this.pendingFixSteps !== null || this.awaitingJobFix
   }
 
   /**
@@ -474,7 +576,7 @@ export class ShowPlayer extends BaseScriptComponent {
       return null
     }
     const fix = this.pendingFix
-    if (!fix && this.pendingFixSteps) {
+    if (!fix && (this.pendingFixSteps || this.awaitingJobFix)) {
       // Pressed before the staged fix finished: it applies when ready, still under the frame budget.
       this.applyWhenReady = true
       print(`${TAG} fix pressed while it is still computing (${this.pendingFixMs.toFixed(0)} ms so far): applies when ready`)
@@ -491,6 +593,8 @@ export class ShowPlayer extends BaseScriptComponent {
     this.t = clampTime(fix.show, seg.t0 + raised.trigger.u * (seg.t1 - seg.t0))
     this.dirty = true
     this.lastFixResult = fix
+    // Issues left: never "Fixed" (decision after the P4 review). They no longer stop playback.
+    this.partial = fix.report.issues.length > 0
     // Fixes were prepared for the original show only.
     this.fixes = new Map()
     print(
@@ -567,7 +671,29 @@ export class ShowPlayer extends BaseScriptComponent {
     const frameStart = getRealTimeNanos()
     let frameMs = 0
     let label = ""
+    let chunkSumMs = 0
+    let chunkCount = 0
+    let worstChunkMs = 0
     for (;;) {
+      if (this.readyToLoad(job)) {
+        if (frameMs > 0) {
+          // Ready mid-frame: the load opens the next frame instead of adding to this one.
+          break
+        }
+        // The load is a step of its own at the start of a frame, measured into it, then the frame ends.
+        const l0 = getRealTimeNanos()
+        this.loadCompiled(job)
+        const now = getRealTimeNanos()
+        const ms = (now - l0) / 1e6
+        frameMs = (now - frameStart) / 1e6
+        if (ms > job.longestStepMs) {
+          job.longestStepMs = ms
+          job.longestStep = "load"
+        }
+        label = "load"
+        print(`${TAG} loaded ${job.id} as its own step: ${ms.toFixed(1)} ms (frame so far ${frameMs.toFixed(1)} ms)`)
+        break
+      }
       const t0 = getRealTimeNanos()
       let result: IteratorResult<string, {show: CompiledShow; report: SafetyReport; fixes: Map<string, FixResult>}>
       try {
@@ -579,6 +705,9 @@ export class ShowPlayer extends BaseScriptComponent {
       const now = getRealTimeNanos()
       const ms = (now - t0) / 1e6
       frameMs = (now - frameStart) / 1e6
+      chunkSumMs += ms
+      chunkCount++
+      worstChunkMs = Math.max(worstChunkMs, ms)
       job.chunks++
       // Not narrowed by `done` in this tsconfig: a stage label is a string while not done.
       label = result.done ? "done" : (result.value as string)
@@ -598,6 +727,13 @@ export class ShowPlayer extends BaseScriptComponent {
       }
     }
     this.noteJobFrame(job, frameMs, label)
+    if (frameMs > SLOW_FRAME_LOG_MS) {
+      // Tells compose work apart from a pause between chunks (time the chunks did not spend).
+      print(
+        `${TAG} slow compose frame ${frameMs.toFixed(1)} ms at "${label}": ${chunkCount} chunks summing ${chunkSumMs.toFixed(1)} ms ` +
+          `(worst ${worstChunkMs.toFixed(1)} ms), ${(frameMs - chunkSumMs).toFixed(1)} ms outside the chunks`,
+      )
+    }
     const wallS = (getRealTimeNanos() - job.startedAt) / 1e9
     if (wallS >= job.nextProgressS) {
       job.nextProgressS = wallS + PROGRESS_EVERY_S
@@ -614,13 +750,11 @@ export class ShowPlayer extends BaseScriptComponent {
     }
   }
 
-  private finishJob(job: StagedJob, value: {show: CompiledShow; report: SafetyReport; fixes: Map<string, FixResult>} | null, error: string): void {
-    if (this.job === job) {
-      this.job = null
-    }
+  /** The job's numbers so far. */
+  private resultOf(job: StagedJob, ok: boolean, error: string, show: CompiledShow | null, report: SafetyReport | null): StagedResult {
     const wallMs = (getRealTimeNanos() - job.startedAt) / 1e6
-    const result: StagedResult = {
-      ok: value !== null,
+    return {
+      ok,
       error,
       frames: job.frames,
       computeMs: job.computeMs,
@@ -631,13 +765,99 @@ export class ShowPlayer extends BaseScriptComponent {
       chunks: job.chunks,
       longestDeltaMs: job.longestDeltaMs,
       wallMs,
+      playingMs: job.playingMs,
+      checkMs: job.checkMs,
       slowestStages: job.stats.slowest(5),
       heaviestStages: job.stats.heaviest(5),
-      show: value ? value.show : null,
-      report: value ? value.report : null,
+      show,
+      report,
     }
+  }
+
+  /**
+   * The compile is done: the show loads (and plays, with autoplay) as soon as
+   * the check covers the first CHECK_RESUME_AHEAD_S of takeoff, a few ms of
+   * compute later, so playback does not start with a "Checking…" hold.
+   */
+  private compiledReady(job: StagedJob, show: CompiledShow): void {
+    job.show = show
+    job.loadPending = true
+    this.library.set(job.id, {show, report: null, fixes: new Map(), source: "compiled", prepareMs: job.computeMs})
+    print(
+      `${TAG} compiled ${job.id} in ${((getRealTimeNanos() - job.startedAt) / 1e6).toFixed(0)} ms wall (${job.frames} frames so far): ` +
+        `loads once the check covers ${CHECK_RESUME_AHEAD_S} s; the check and the fixes go on during ` +
+        `${job.autoplay ? "takeoff" : "the pause"} | ${show.duration} s, active ` +
+        show.scenes.map((s) => `${s.label} ${s.activeCount}`).join(", ") +
+        (show.log.length ? ` | changes: ${show.log.join("; ")}` : ""),
+    )
+  }
+
+  /** True once a compiled job's show may load: the check is far enough ahead of 0:00, or done. */
+  private readyToLoad(job: StagedJob): boolean {
+    return job.loadPending && job.show !== null && (job.report !== null || job.checkedT >= CHECK_RESUME_AHEAD_S)
+  }
+
+  /**
+   * Loads a compiled job's show. Runs as a step of its own between chunks
+   * (stepJob), so its cost (the swell cue, the listeners) never inflates the
+   * chunk predictions, and the frame takes no more chunks after it.
+   */
+  private loadCompiled(job: StagedJob): void {
+    job.loadPending = false
+    job.playingMs = (getRealTimeNanos() - job.startedAt) / 1e6
+    this.loadShow(job.id, job.autoplay)
+    job.playing?.(this.resultOf(job, true, "", job.show as CompiledShow, job.report))
+  }
+
+  /** Check progress of a job's show: how far playback may go before the report is ready. */
+  private progressOf(job: StagedJob, show: CompiledShow): CheckProgress {
+    const timeAt = (seg: number, u: number) => {
+      const g = show.segments[seg]
+      return g.t0 + u * (g.t1 - g.t0)
+    }
+    return {
+      checked: (seg, u) => {
+        job.checkedT = Math.max(job.checkedT, timeAt(seg, u))
+      },
+      violation: (seg, u) => {
+        job.violations.push(timeAt(seg, u))
+      },
+      done: (seg) => {
+        job.checkedT = Math.max(job.checkedT, show.segments[seg].t1)
+      },
+    }
+  }
+
+  /** The check of a job's show is done: the report, ticks and verdict arrive; playback may pass any point. */
+  private reportReady(job: StagedJob, show: CompiledShow, report: SafetyReport): void {
+    job.report = report
+    job.checkMs = (getRealTimeNanos() - job.startedAt) / 1e6
+    const entry = this.library.get(job.id)
+    if (entry && entry.show === show) {
+      entry.report = report
+    }
+    print(`${TAG} checked ${job.id} in ${job.checkMs.toFixed(0)} ms wall | ${describe(report)}`)
+    // A show too short to cover the start before its check ends loads now, with its report (stepJob).
+    if (this.show === show) {
+      this.report = report
+      for (const cb of this.reportListeners) {
+        cb(report)
+      }
+    }
+  }
+
+  private finishJob(job: StagedJob, value: {show: CompiledShow; report: SafetyReport; fixes: Map<string, FixResult>} | null, error: string): void {
+    if (this.job === job) {
+      this.job = null
+    }
+    const result = this.resultOf(job, value !== null, error, value ? value.show : null, value ? value.report : null)
+    const wallMs = result.wallMs
     if (value) {
-      this.library.set(job.id, {show: value.show, report: value.report, fixes: value.fixes, source: "compiled", prepareMs: job.computeMs})
+      const entry = this.library.get(job.id)
+      if (entry && entry.show === value.show) {
+        entry.fixes = value.fixes
+        entry.prepareMs = job.computeMs
+      }
       print(
         `${TAG} compiled ${job.id} (staged, budget ${COMPOSE_FRAME_BUDGET_MS} ms per frame): ${job.frames} frames, ${job.chunks} chunks, ` +
           `compute ${job.computeMs.toFixed(1)} ms, longest frame ${job.longestFrameMs.toFixed(1)} ms (${job.longestFrameStage}), ` +
@@ -645,12 +865,30 @@ export class ShowPlayer extends BaseScriptComponent {
           `wall ${wallMs.toFixed(0)} ms | slowest chunks: ${job.stats.slowest(5)} | compute by stage: ${job.stats.heaviest(5)} | ` +
           `${value.show.duration} s, active ` +
           value.show.scenes.map((s) => `${s.label} ${s.activeCount}`).join(", ") +
-          ` | ${describe(value.report)} | ${value.fixes.size} prepared fixes` +
+          ` | ${describe(value.report)} | ${value.fixes.size} prepared fixes | playing after ${job.playingMs.toFixed(0)} ms, ` +
+          `report after ${job.checkMs.toFixed(0)} ms` +
           (value.show.log.length ? ` | changes: ${value.show.log.join("; ")}` : ""),
       )
-      this.loadShow(job.id, job.autoplay)
+      if (this.show === value.show) {
+        // Still the loaded, unfixed show: the card's button can use these now.
+        this.fixes = value.fixes
+        if (this.raised && this.awaitingJobFix) {
+          this.awaitingJobFix = false
+          this.pendingFix = value.fixes.get(this.raisedFixKey) ?? null
+          print(`${TAG} fix ready from the staged job: ${this.pendingFix ? this.pendingFix.change : "none"}`)
+          if (this.applyWhenReady) {
+            this.applyWhenReady = false
+            this.applyActiveFix()
+          }
+        }
+      }
     } else {
       print(`${TAG} staged compile of ${job.id} failed after ${job.frames} frames: ${error}`)
+      // A show loaded before its check failed is never kept: the caller falls back.
+      const entry = this.library.get(job.id)
+      if (entry && entry.report === null) {
+        this.library.delete(job.id)
+      }
     }
     job.done(result)
   }
@@ -667,11 +905,18 @@ export class ShowPlayer extends BaseScriptComponent {
     this.fixes = entry.fixes
     this.frame = createShowFrame(entry.show)
     this.lastFixResult = null
+    this.partial = false
+    this.endCheckHold(false)
+    this.checkHolds = 0
+    this.checkHoldTotalS = 0
     this.resumeAt = -1
     this.rewind(0)
     this.playing = autoplay
     this.pausedBySystem = false
-    print(`${TAG} loaded ${entry.show.title} (${entry.show.duration} s)${autoplay ? ", playing" : ""} | ${describe(entry.report)}`)
+    print(
+      `${TAG} loaded ${entry.show.title} (${entry.show.duration} s)${autoplay ? ", playing" : ""} | ` +
+        (entry.report ? describe(entry.report) : "safety check running"),
+    )
     for (const cb of this.loadListeners) {
       cb(entry.report)
     }
@@ -699,11 +944,24 @@ export class ShowPlayer extends BaseScriptComponent {
       this.resumeAt = -1
       this.play()
     }
+    if (this.checkHold && this.checkGate() >= this.t + CHECK_RESUME_AHEAD_S) {
+      // The check has moved ahead (or is done): play on.
+      this.endCheckHold(true)
+      this.playing = true
+      this.changed()
+    }
     if (this.playing) {
       const prev = this.t
       this.t += getDeltaTime()
-      const hit = this.issueBetween(prev, this.t)
-      if (hit) {
+      const gate = this.checkGate()
+      const hit = this.t > gate ? null : this.issueBetween(prev, this.t)
+      if (this.t > gate) {
+        // Not checked this far yet, or a broken limit whose card is not ready: hold here.
+        this.t = Math.max(prev, gate)
+        this.playing = false
+        this.startCheckHold(gate)
+        this.changed()
+      } else if (hit) {
         this.t = hit.time
         this.playing = false
         this.raise(hit)
@@ -735,7 +993,8 @@ export class ShowPlayer extends BaseScriptComponent {
 
   /** First unacknowledged issue with prev < time <= now. Issues are sorted by time. */
   private issueBetween(prev: number, now: number): SafetyIssue | null {
-    if (!this.report) {
+    if (!this.report || this.partial) {
+      // Partly fixed: the issues left are on the card and do not stop playback again.
       return null
     }
     for (const issue of this.report.issues) {
@@ -767,10 +1026,15 @@ export class ShowPlayer extends BaseScriptComponent {
     this.pendingFixMs = 0
     this.pendingFixStats = new ChunkStats()
     this.applyWhenReady = false
+    this.awaitingJobFix = false
+    this.raisedFixKey = all ? FIX_ALL_KEY : key
     if (shown.fix !== null) {
-      const prepared = this.fixes.get(all ? FIX_ALL_KEY : key)
+      const prepared = this.fixes.get(this.raisedFixKey)
       if (prepared) {
         this.pendingFix = prepared
+      } else if (this.job && this.job.show === this.show && this.job.report === this.report) {
+        // The staged job of this show is still preparing its fixes: take its result when it ends.
+        this.awaitingJobFix = true
       } else if (this.show) {
         // Not prepared (only after an earlier fix): compute it under the frame budget while the card is up.
         this.pendingFixSteps = all ? fixAllSteps(this.show, report) : applyFixSteps(this.show, report, shown)
@@ -780,7 +1044,7 @@ export class ShowPlayer extends BaseScriptComponent {
       `${TAG} issue at ${this.clock}: ${shown.type} ${shown.value.toFixed(2)} (limit ${shown.limit}) in ${shown.segmentKind} ` +
         `segment ${shown.segmentIndex}, location (${shown.location.x.toFixed(1)}, ${shown.location.y.toFixed(1)}, ` +
         `${shown.location.z.toFixed(1)}) m, group of ${group.length}, ${groups.length} groups in the show, ` +
-        `fix ${all ? `all (${this.pendingFix ? "prepared" : "computing"})` : (shown.fix ?? "none")} -> paused`,
+        `fix ${all ? "all" : (shown.fix ?? "none")} (${this.pendingFix ? "prepared" : this.awaitingJobFix ? "in the staged job" : "computing"}) -> paused`,
     )
     for (const cb of this.issueListeners) {
       cb(this.raised)
@@ -821,6 +1085,7 @@ export class ShowPlayer extends BaseScriptComponent {
   private clearRaised(): void {
     this.pendingFix = null
     this.pendingFixSteps = null
+    this.awaitingJobFix = false
     this.applyWhenReady = false
     if (!this.raised) {
       return
@@ -829,6 +1094,50 @@ export class ShowPlayer extends BaseScriptComponent {
     for (const cb of this.issueListeners) {
       cb(null)
     }
+  }
+
+  /**
+   * How far playback may go while the loaded show's check runs: just before
+   * the first unchecked part or the first broken limit ahead (its card needs
+   * the report). Infinity once the report is ready.
+   */
+  private checkGate(): number {
+    if (!this.show || this.report) {
+      return Infinity
+    }
+    const job = this.job
+    if (!job || job.show !== this.show) {
+      // A show without a report and without a running check never plays (it is replaced by the caller).
+      return this.t
+    }
+    let gate = job.checkedT
+    for (const v of job.violations) {
+      if (v > this.t + CHECK_HOLD_EPS_S / 2 && v < gate + CHECK_HOLD_EPS_S) {
+        gate = v
+      }
+    }
+    return gate - CHECK_HOLD_EPS_S
+  }
+
+  private startCheckHold(gate: number): void {
+    if (this.checkHold) {
+      return
+    }
+    this.checkHold = true
+    this.checkHoldAt = getTime()
+    this.checkHolds++
+    print(`${TAG} checking: playback held at ${this.clock} (checked to ${gate.toFixed(2)} s)`)
+  }
+
+  /** Ends a hold for the check; `resumed` when the check moved ahead (not a pause or a load). */
+  private endCheckHold(resumed: boolean): void {
+    if (!this.checkHold) {
+      return
+    }
+    this.checkHold = false
+    const held = getTime() - this.checkHoldAt
+    this.checkHoldTotalS += held
+    print(`${TAG} checking: ${resumed ? "playing on" : "hold ended"} after ${held.toFixed(2)} s at ${this.clock}`)
   }
 
   private started(): void {
@@ -844,7 +1153,7 @@ export class ShowPlayer extends BaseScriptComponent {
   }
 
   private onSystemPause(): void {
-    if (this.playing) {
+    if (this.playing || this.checkHold) {
       this.pausedBySystem = true
       this.pause()
     }

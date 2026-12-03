@@ -1,6 +1,6 @@
 # SKYCUE prototype spec (v1)
 
-Status: approved by Haval for prototyping, Nov 23, 2026. Last updated after the P4 review, Dec 3, 2026 (sections 3, 5, 6, 9, 10: Fix all, Respace for a move, the per-frame compose budget).
+Status: approved by Haval for prototyping, Nov 23, 2026. Last updated after the P4 review decisions, Dec 3, 2026 (sections 3, 5, 6, 10: "Fixed" only with zero issues and the Partly fixed card, Respace for a move turning drones off, play while checking).
 Scope: a feasibility prototype. This spec authorizes work in `Assets/_Prototype/`, `Assets/_DevTests/`, `tools/`, `supabase/functions/` and `docs/`. The product brief comes later from plan-lens (`devpost/design-brief.md`) and this spec does not replace it. All project rules in `docs/PROJECT_RULES.md` apply.
 
 ---
@@ -99,13 +99,15 @@ English, calm and short.
 | Playing | `Scene 2 of 4 · Heart` |
 | Takeoff / landing | `Takeoff` / `Landing` |
 | Composing | `Composing…` |
+| Checking | `Checking…` (in `warn`), while playback waits for the safety check of the part it reached (section 5) |
 | AI success | `Composed by AI · 6.2 s` |
 | AI fallback | `AI unavailable · playing Opening` |
 | Safe | `Safe · closest pass 2.1 m` |
 | Density issue | Card: `Too dense` (in `conflict`), then `0.1 m apart · min 1.5 m`, with the button **Respace** |
 | Speed issue | Card: `Too fast` (in `conflict`), then `60 m/s · max 5 m/s`, with the button **Slow down** |
 | Several issues | When the show has more than one issue group, the card shows the issue that stopped playback and its single button reads **Fix all · N**, where N counts issue groups (issues with one cause and one fix count once, so Celebration's three density issues stay one **Respace**). Still one button. |
-| Resolved | The same card turns to `Fixed` (in `safe`), then the result and its cost: `Closest 1.6 m · 69 of 300 lit` after Respace, `Peak 4.8 m/s · show +23 s` after Slow down. After Fix all it states the total cost: `Closest 1.6 m · show +22 s`, or `Show +22 s · 69 of 300 lit` when drones were also turned off. No button. It stays until the next scene begins, or until a scrub or preset change. |
+| Resolved | The same card turns to `Fixed` (in `safe`), then the result and its cost: `Closest 1.6 m · 69 of 300 lit` after Respace, `Peak 4.8 m/s · show +23 s` after Slow down. After Fix all it states the total cost: `Closest 1.6 m · show +22 s`, or `Show +22 s · 69 of 300 lit` when drones were also turned off. No button. It stays until the next scene begins, or until a scrub or preset change. "Fixed" appears only when the show has zero issues. |
+| Partly fixed | When a fix leaves issues, the same card turns to `Partly fixed` (in `warn`), then `N issues left · <worst value>` (for example `2 issues left · 0.2 m apart`; density below 0.1 m keeps two decimals). No button, no ripple and no chime. The ring moves to the worst issue left (furthest over its limit) and keeps pulsing, with its tone from there. The issues left no longer stop playback, and the ticks stay for them. The card stays until another show loads or Compose is pressed. |
 
 ### Interaction rules
 - Every press gives a pressed state, a tick sound and a status change within 100 ms. No silent no-ops: in Kiln & Wheel, a control that looked dead was usually a no-op handler.
@@ -172,7 +174,7 @@ English, calm and short.
 ### Baked presets (added after P3)
 Presets do not compile at runtime. `tools/bake-presets.ts` runs the same Core code at build time and writes `Scripts/Core/PresetsBaked.ts`: each preset's CompiledShow, its safety report and its prepared fixes, with positions rounded to 1 mm. The file is generated, starts with a do-not-edit header and stores a hash of its inputs (the Core source and the preset specs). A core test recompiles every preset and requires an exact match after the same rounding and the same hash, so the baked data can never drift from the code. Keep the file under about 300 KB.
 
-The runtime compiler runs only for AI shows. It compiles, checks and prepares fixes (Fix all when the show has more than one issue group) during the Composing state, so nothing heavy runs during playback. Every stage is a chunk of a resumable computation, and no frame may block more than 50 ms while composing (P4 review). Each frame runs chunks for a budget of 20 ms and stops early when the next chunk, predicted from the slowest chunk of its stage so far, would not fit. A fix that was not prepared (only after an earlier fix) is computed the same way while its card is up; pressing it early applies it once ready, never in one blocking frame. Report the longest frame.
+The runtime compiler runs only for AI shows. Playback starts as soon as the compile is done and the check covers the first 0.5 s of takeoff (a few ms later, so playback never opens with a hold); the safety check and the fix preparation (Fix all when the show has more than one issue group) continue in the same frame-budgeted chunks during takeoff (P4 review decision). The check runs in show order and reports its progress sample by sample, and playback never passes the part it has checked, nor a broken limit it has found, before the report is ready: it holds there with the status `Checking…` and plays on once the check is at least 0.5 s ahead or done. Ticks and the card appear when the report is ready; an issue raised before its fix is prepared shows its card at once, and pressing the button applies the fix when ready. Every stage is a chunk of a resumable computation, and no frame may block more than 50 ms while composing or checking (P4 review). Loading the show is a step of its own at the start of a frame, and the show-start swell is a LowLatency voice warmed at start, so starting playback costs about 10 to 20 ms. Each frame runs chunks for a budget of 20 ms and stops early when the next chunk, predicted from the slowest chunk of its stage so far, would not fit. A fix that was not prepared (only after an earlier fix) is computed the same way while its card is up; pressing it early applies it once ready, never in one blocking frame. Report the longest frame.
 
 ### Text font
 Design an original single-stroke geometric font on a 4 x 6 grid, covering A to Z, 0 to 9, space, `!`, `.` and `-`, and tune it so it reads well as drone dots. Do not copy glyph data from existing fonts.
@@ -199,9 +201,9 @@ This appears only when an issue exists.
 
 ### Fixes (deterministic)
 - **Respace:** scale the formation about its center by the needed factor plus 5 %, within bounds. If bounds stop it, turn off active drones evenly until the spacing passes.
-- **Respace (move)** (P4 review): when both ends of a transition are well spaced but the paths pass too close, scale both formations at the ends of the transition by the needed factor plus 5 %, within bounds (80 m and the envelope), then check again; repeat while it helps. The scaled formation is an exact scaled copy with the same drone count (outline spacing scales with the size). The button reads **Respace**.
+- **Respace (move)** (P4 review): when both ends of a transition are well spaced but the paths pass too close, scale both formations at the ends of the transition by the needed factor plus 5 %, within bounds (80 m and the envelope), then check again; repeat while it helps. The scaled formation is an exact scaled copy with the same drone count (outline spacing scales with the size). When the bounds stop the scale and the paths still pass too close, turn drones off evenly on both end formations (each keeps the same share lit: count / (needed factor + 5 %) per round, spread evenly along the outline) until the move passes, as the hold Respace does. If turning drones off does not clear the move, undo it and keep the scaled result, so the show never pays a lit cost for nothing. The button reads **Respace**.
 - **Slow down:** set `transitionS = ceil(1.5 * maxDistance / maxSpeed + 0.5)`.
-- **Fix all** (P4 review): when the show has more than one issue group, the one button applies the matching fix to every issue group (Respace first, then Slow down), checks the whole show again, and repeats until the show is safe or a round makes no progress (at most 4 rounds). It keeps the best result. If issues remain, the log reports each one it could not fix.
+- **Fix all** (P4 review): when the show has more than one issue group, the one button applies the matching fix to every issue group (Respace first, then Slow down), checks the whole show again, and repeats until the show is safe or a round makes no progress (at most 4 rounds). It keeps the best result. If issues remain, the log reports each one it could not fix and the card shows the Partly fixed state (section 3), never "Fixed".
 
 After a fix, recompile only the affected parts, check again, then play the green ripple and the chime.
 
@@ -344,6 +346,8 @@ No show logic in this phase.
   - `crossfire-slowdown`
   - `ai-fallback`
   - `fix-all` (both live test 2 fixtures: Fix all · N, zero issues, the Fixed card, and the longest compose frame under 50 ms)
+  - `check-hold` (play while checking: `Checking…` hold ahead of the check, then the card exactly at the first issue)
+  - `partly-fixed` (a fix that leaves issues: the Partly fixed card, the ring on the worst issue left, no stop again)
 - A perf trace and a final Design QA.
 - `docs/prototype/PROTOTYPE_REPORT.md`, with:
   - the gate table and its numbers,

@@ -195,6 +195,23 @@ export const Copy = {
     }
     return `Closest ${closestText(closestPassM)} · ${time}`
   },
+  /**
+   * The card after a fix that could not clear every issue (decision after the
+   * P4 review: never "Fixed" unless the show has zero issues). Headline in
+   * `warn`, then how many issues are left and the worst one's value. No button.
+   */
+  partlyFixedHeadline: "Partly fixed",
+  partlyFixed: (left: number, worstValue: string): string => `${left} issue${left === 1 ? "" : "s"} left · ${worstValue}`,
+  /** The value part of an issue, for the Partly fixed card: "1.4 m apart", "5.9 m/s", "2 m out". */
+  issueValue: (type: "density" | "speed" | "bounds", value: number): string =>
+    type === "density"
+      ? // Below 0.1 m one decimal would read "0 m apart": show two, at least 0.01.
+        `${value < 0.095 ? Math.max(value, 0.01).toFixed(2) : formatNumber(value)} m apart`
+      : type === "speed"
+        ? `${formatNumber(value)} m/s`
+        : `${formatNumber(value)} m out`,
+  /** Status while playback waits for the safety check of the part it reached (decision after the P4 review). */
+  checking: "Checking…",
   /** Splits card copy at its separators into display lines. */
   cardLines: (text: string): string[] => text.split(" · "),
   /** Elapsed and total time, "0:31 / 1:12". */

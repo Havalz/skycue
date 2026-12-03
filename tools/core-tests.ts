@@ -33,6 +33,7 @@ import {createShowFrame, evaluate, formatClock, formatClockPair, sceneLabelAt} f
 import {
   FIX_ALL_KEY,
   applyFix,
+  cardAfterFix,
   fixAll,
   fixAllSteps,
   fixButtonFor,
@@ -42,6 +43,7 @@ import {
   respace,
   respaceMove,
   slowDown,
+  worstIssue,
 } from "../Assets/_Prototype/Scripts/Core/Fixes"
 import {
   BENCHMARK_FIVE_SCENES,
@@ -759,6 +761,119 @@ function drainSteps<T>(steps: Generator<string, T, void>): T {
   for (;;) {
     const r = steps.next()
     if (r.done) return r.value
+  }
+}
+
+section("Partly fixed, and the move Respace turning drones off (decision after the P4 review)")
+{
+  // Crossfire with the assignment off: Fix all cannot clear it, so the card must never say Fixed.
+  const naive = compileShow(CROSSFIRE, CROSSFIRE_NAIVE_OPTIONS)
+  const rn = checkShow(naive)
+  const fx = prepareFixes(naive, rn)[0].fix
+  const card = cardAfterFix(naive, rn.issues[0], fx)
+  const worst = worstIssue(fx.report)
+  const over = (i: {type: string; value: number; limit: number}) =>
+    i.type === "density" ? (i.limit - i.value) / i.limit : i.type === "speed" ? (i.value - i.limit) / i.value : 1
+  check("issues left: the card says Partly fixed, never Fixed", fx.report.issues.length > 0 && card.partial && card.headline === "Partly fixed")
+  check("Partly fixed detail: N issues left · the worst value",
+    worst !== null && card.detail === `${fx.report.issues.length} issues left · ${Copy.issueValue(worst.type, worst.value)}`, card.detail)
+  check("the ring goes to the worst remaining issue (furthest over its limit)",
+    card.worst === worst && fx.report.issues.every((i) => over(i) <= over(worst!)))
+  console.log(`  Crossfire, assignment off: card "${[card.headline, ...Copy.cardLines(card.detail)].join(" / ")}"`)
+  const cel = hydrateEntry(BAKED_PRESETS.entries[1])
+  const celCard = cardAfterFix(cel.show, groupIssues(cel.report)[0].worst, cel.fixes[0].fix)
+  check("a fix that clears every issue still says Fixed", !celCard.partial && celCard.headline === Copy.fixedHeadline && celCard.worst === null)
+  check("Partly fixed copy", Copy.partlyFixed(2, "1.4 m apart") === "2 issues left · 1.4 m apart" && Copy.partlyFixed(1, "5.9 m/s") === "1 issue left · 5.9 m/s")
+  check("Partly fixed card lines", Copy.cardLines(Copy.partlyFixed(2, Copy.issueValue("density", 1.38))).join("|") === "2 issues left|1.4 m apart")
+  check("issue values", Copy.issueValue("speed", 5.89) === "5.9 m/s" && Copy.issueValue("bounds", 2) === "2 m out")
+  check("density below 0.1 m keeps two decimals", Copy.issueValue("density", 0.03) === "0.03 m apart" &&
+    Copy.issueValue("density", 0.001) === "0.01 m apart" && Copy.issueValue("density", 1.38) === "1.4 m apart", Copy.issueValue("density", 0.03))
+  check("turning drones off that does not clear the move is undone (no lit cost for nothing)",
+    fx.show.scenes.every((sc, s) => sc.activeCount === naive.scenes[s].activeCount) && fx.change.includes("all drones kept"), fx.change)
+  check("checking status", Copy.checking === "Checking…")
+  check("worstIssue of a safe report is null", worstIssue(checkShow(compileShow(OPENING))) === null)
+
+  // 80 random AI-like shows (300 drones, 2 to 6 scenes, no forced counts), the same generator and
+  // seed as the P4 review study, where Fix all left 10 of 79 with issues before the move Respace
+  // could turn drones off.
+  const rand = rng(4242)
+  const pick = <T,>(a: readonly T[]): T => a[Math.floor(rand() * a.length)]
+  let withIssues = 0
+  let left = 0
+  let disagree = 0
+  let withoutFix = 0
+  let thinnedShows = 0
+  let worstShare = 1
+  let unevenMoves = 0
+  const stuck: string[] = []
+  for (let k = 0; k < 80; k++) {
+    const scenes = Array.from({length: 2 + Math.floor(rand() * 5)}, () => {
+      const shape = pick(SHAPE_KINDS)
+      const sc: Record<string, unknown> = {shape, color: pick(SHOW_COLOR_NAMES), sizeM: 20 + rand() * 60, holdS: 2 + rand() * 8, transitionS: 2 + rand() * 10}
+      if (shape === "text") sc.text = Array.from({length: 1 + Math.floor(rand() * 8)}, () => pick(TEXT_CHARSET.split(""))).join("").trim() || "A"
+      return sc
+    })
+    const show = compileShow({version: SHOW_SPEC_VERSION, title: `R${k}`, droneCount: 300, scenes})
+    const report = checkShow(show)
+    if (report.issues.length === 0) continue
+    withIssues++
+    withoutFix += report.issues.filter((i) => i.fix === null).length
+    const fix = prepareFixes(show, report)[0].fix
+    if (checkShow(fix.show).issues.length !== fix.report.issues.length) disagree++
+    if (fix.report.issues.length > 0) {
+      left++
+      stuck.push(`R${k}: ${fmtIssues(fix.report)}`)
+    }
+    const shares = fix.show.scenes.map((sc, s) => sc.activeCount / show.scenes[s].activeCount)
+    if (Math.min(...shares) < 1) {
+      thinnedShows++
+      worstShare = Math.min(worstShare, ...shares)
+    }
+    // A single move Respace that turned drones off keeps the same share lit on both ends (floor rounding aside).
+    if (!fix.all && fix.change.includes("turning drones off")) {
+      const ends = fix.show.scenes.map((sc, s) => ({s, share: sc.activeCount / show.scenes[s].activeCount})).filter((e) => e.share < 1)
+      const tol = Math.max(...ends.map((e) => 3 / show.scenes[e.s].activeCount))
+      if (ends.length === 2 && Math.abs(ends[0].share - ends[1].share) > tol) unevenMoves++
+    }
+  }
+  check("80 AI-like shows: every issue has a fix button", withoutFix === 0, `${withoutFix}`)
+  check("80 AI-like shows: one press leaves zero issues on every show", left === 0, stuck.join("; "))
+  check("80 AI-like shows: a full check of every fixed show agrees", disagree === 0, `${disagree}`)
+  check("a single move Respace turns drones off evenly on both ends", unevenMoves === 0, `${unevenMoves}`)
+  console.log(`  80 AI-like shows: ${withIssues} with issues, ${left} left with issues after one press; ` +
+    `${thinnedShows} turned drones off, the worst scene keeps ${(worstShare * 100).toFixed(0)} % lit`)
+}
+
+section("Staged check progress: playback may start before the check ends (decision after the P4 review)")
+{
+  const load = (name: string): unknown => JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), "utf8"))
+  for (const [name, spec] of [["prompt 1", load("ai-live2-prompt1")], ["prompt 3", load("ai-live2-prompt3")], ["Celebration", CELEBRATION]] as const) {
+    const show = compileShow(spec)
+    const events: Array<{kind: "checked" | "violation" | "done"; seg: number; u: number}> = []
+    const report = drainSteps(checkShowSteps(show, undefined, undefined, undefined, {
+      checked: (seg, u) => events.push({kind: "checked", seg, u}),
+      violation: (seg, u) => events.push({kind: "violation", seg, u}),
+      done: (seg) => events.push({kind: "done", seg, u: 1}),
+    }))
+    check(`${name}: progress does not change the report`, JSON.stringify(serializeReport(report)) === JSON.stringify(serializeReport(checkShow(show))))
+    // Progress moves forward through the show: segments in order, u rising within a segment.
+    let ordered = true
+    let last = {seg: 0, u: -1}
+    for (const e of events) {
+      if (e.kind === "violation") continue
+      if (e.seg < last.seg || (e.seg === last.seg && e.u < last.u)) ordered = false
+      last = {seg: e.seg, u: e.kind === "done" ? Infinity : e.u}
+      if (e.kind === "done") last = {seg: e.seg + 1, u: -1}
+    }
+    check(`${name}: progress runs forward through the show`, ordered && events.filter((e) => e.kind === "done").length === show.segments.length)
+    // Every issue is announced (a violation at or before it) before progress passes it.
+    let late = 0
+    for (const issue of report.issues) {
+      const passed = events.findIndex((e) => e.seg === issue.segmentIndex && (e.kind === "done" || (e.kind === "checked" && e.u >= issue.u)))
+      const warned = events.findIndex((e) => e.kind === "violation" && e.seg === issue.segmentIndex && e.u <= issue.u + 1e-12)
+      if (passed < 0 || warned < 0 || warned > passed) late++
+    }
+    check(`${name}: every issue is announced before progress passes it (${report.issues.length} issues)`, late === 0, `${late} late`)
   }
 }
 

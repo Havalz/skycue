@@ -483,3 +483,37 @@ One entry per session, newest last. Format: date, goal, agents and skills, what 
 **Next step.** Haval reviews the screenshots and decides on the partial Fix all card and on the G5 time margin, then P5.
 
 **Learned.** The Lens preview runs this JS 20–140× slower than Node, and the spread comes from macOS throttling a background Lens Studio as much as from the code. Measure with Lens Studio in front, and keep every chunk small enough that even a slow frame stays under the limit.
+
+## 2026-12-03 — P4 review decisions: "Fixed" only at zero issues, play while checking, model secrets
+
+**Goal.** Apply Haval's three decisions after the Fix all commit: (1) never say "Fixed" unless the show has zero issues: Respace for a move turns drones off when the 80 m cap stops it, then a "Partly fixed" card for anything left; (2) start playback as soon as the compile is done, check and prepare fixes during takeoff, hold with "Checking…" when playback reaches an unchecked part, and measure compose-to-playing for both AI fixtures with Lens Studio in front; (3) read the Edge Function and give the secret values for gemini-3.5-flash-lite as primary and gemini-3.8-flash as fallback (no edit, no Gemini call).
+
+**Agents and skills.** No agents. Skill `ls-clad:specs-audio` (playback modes). LEAF MCP tools (new `check-hold` and `partly-fixed`, `fix-all`, the 8 regressions), Lens Studio MCP (recompile, logs, scene-graphql, camera, editor save), Node `npx tsx` for the core and edge tests and the scratchpad study of 80 random shows.
+
+**What changed.**
+- `Core/Fixes.ts`: move Respace thins both end formations evenly (count / (needed factor + 5 %) per round, at most 6 rounds) when the bounds stop the scale; the thinning is undone if it does not clear the move. `cardAfterFix` and `worstIssue` (largest excess over its limit) give the Partly fixed card; the Fixed card is used only at zero issues.
+- `Core/Tokens.ts`: `Copy.partlyFixedHeadline`, `partlyFixed`, `issueValue` (two decimals below 0.1 m), `checking`.
+- `Core/Safety.ts`: optional `CheckProgress` (checked, violation, done) on the staged check; the speed issue is computed before the samples so it is announced before playback reaches it. Same reports as before.
+- `Lens/ShowPlayer.ts`: the staged job compiles, then loads the show as a step of its own at the start of a frame once the check covers 0.5 s, then checks and prepares fixes while it plays. Playback holds before the checked point or a found violation until the report is ready (`isWaitingForCheck`, resumes 0.5 s ahead). A pressed fix still being prepared applies when ready. Partly fixed issues do not stop playback again. Slow compose frames (over 30 ms) are logged with their chunk time and the time outside the chunks.
+- `Lens/AudioCues.ts`: the swell is LowLatency and warmed silently at start. In LowPower its first `play()` blocked the script 48–160 ms.
+- `Lens/SafetyView.ts`: Partly fixed card in warn, no button, ring on the worst issue left, no chime or ripple. `ConsoleUI.ts`: ticks and the Safe verdict when the report arrives, "Checking…" in warn. `ComposeFlow.ts`: done at playing, callbacks guarded per run.
+- LEAF: `CheckHoldScenario.ts` (`check-hold`), `PartlyFixedScenario.ts` (`partly-fixed`); `FixAllScenario.ts` and `AiLiveScenario.ts` report compose-to-playing and report time.
+- Spec: status line, sections 3, 5, 6, 10. Presets re-baked (data identical, hash only).
+
+**How it was verified.**
+- Core tests 445 passed, 0 failed; edge tests 91 passed, 0 failed.
+- 80 random AI-like shows (seed 4242): 79 with issues, **0 left after one press** (was 10); full recheck agrees; 13 shows turn drones off, worst scene keeps 16 % lit. Other samples: seed 99 leaves 1 of 78; the wider generator leaves 2 of 75 (a single-group fix that creates a new issue).
+- Compose-to-playing, Lens Studio in front: prompt 3 **1.38–1.54 s** (report 1.62–1.83 s, Fix all ready 4.5–5.0 s, 0 holds after the load deferral); prompt 1 **0.56–0.65 s** (report 0.84 s and 2.62 s in two runs, Fix all ready 1.1 s and 5.9 s).
+- LEAF, all PASSED in the final runs: fix-all prompt 3 and prompt 1 (after), check-hold (held at 35.000 s with "Checking…", card exactly at 36.00 s, "Fix all · 6", 6 ticks, Fixed after), partly-fixed ("Partly fixed / 2 issues left / 0.2 m apart", ring on density 0.20 @53.73 s, no chime, played past it), opening-plays, scrub-pauses, console-buttons, console-reach-ik, system-events, celebration-conflict-respace, crossfire-slowdown, ai-fallback.
+- Logger after the final recompile: 0 errors; warnings only UIKit `capitilizationOverride` ×2, depth-format fallback ×8, SceneMaterialBatcher ×2. Startup: start() blocked 5.4 ms, swell warmed in 21.2 ms.
+- Saved: 0 AiPreviewAgent objects, every `_DevTest` and `LEAF Plugin Bridge` disabled, Preview 1 camera reset and set to pitch −12°. `Scene.scene` unchanged on disk.
+
+**Open issues.**
+- 50 ms rule: our chunks now stay ≤ 21 ms (the load step 10–21 ms), but 2 of 6 measured AI composes still had one frame over 50 ms (77.1 ms, 55.7 ms). The diagnostic shows 25 chunks summing 15.3 ms plus **40.5 ms outside any chunk**: a pause in the engine or preview host (likely garbage collection now that the show plays during the check), not compose work. One fix-all run FAILED on it before the final passing runs; check-hold has no frame assertion.
+- A single-group fix can create a new issue (seeds above); Fix all handles it, one fix does not.
+- Decision 3 needs a code change for the fallback's thinking level: the fallback request sends no thinking config, so gemini-3.8-flash would run at its own default. A new optional secret `GEMINI_FALLBACK_THINKING_LEVEL` would fix it.
+- Feel unproven on SPECS hardware: all timings are from the preview.
+
+**Next step.** Haval decides on the outside-chunk pauses (trace them with a Perfetto capture, or cut allocations during playback) and on the fallback thinking secret, then P5.
+
+**Learned.** A "frame budget" only covers what the loop measures: audio `play()` in LowPower and engine pauses between chunks can each break 50 ms on their own, so log the time outside the chunks as well as the chunks.

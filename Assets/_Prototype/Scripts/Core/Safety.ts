@@ -129,12 +129,26 @@ export function checkShow(
   return drain(checkShowSteps(show, limits, previous, recheck))
 }
 
+/**
+ * Progress of a staged check, for a player that plays while the check runs
+ * (decision after the P4 review). Segments are checked in show order.
+ */
+export interface CheckProgress {
+  /** Segment `segment` is checked up to `u` (0..1): no limit is broken before it that was not reported. */
+  checked(segment: number, u: number): void
+  /** A limit is broken at `u` of segment `segment`; its issue may end up at a worse sample of the same segment. */
+  violation(segment: number, u: number): void
+  /** Segment `segment` is complete, with its result. */
+  done(segment: number, result: SegmentSafety): void
+}
+
 /** checkShow, one stage per evaluated segment. */
 export function* checkShowSteps(
   show: CompiledShow,
   limits: SafetyLimits = DEFAULT_SAFETY_LIMITS,
   previous?: SafetyReport,
   recheck?: readonly number[],
+  progress?: CheckProgress,
 ): Steps<SafetyReport> {
   const N = show.droneCount
   const scratch = new Float32Array(N * 3)
@@ -151,11 +165,13 @@ export function* checkShowSteps(
     if (reuse) {
       // Copies, so re-timing them below never changes the previous report.
       segs.push({...reuse, issues: reuse.issues.map((issue) => ({...issue}))})
+      progress?.done(i, segs[i])
       continue
     }
-    const r = yield* checkSegmentSteps(show, i, limits, sep, scratch)
+    const r = yield* checkSegmentSteps(show, i, limits, sep, scratch, progress)
     samples += r.samples
     segs.push(r.result)
+    progress?.done(i, r.result)
     yield `check segment ${i}`
   }
 
@@ -242,6 +258,7 @@ function* checkSegmentSteps(
   limits: SafetyLimits,
   grid: SeparationGrid,
   scratch: Float32Array,
+  progress?: CheckProgress,
 ): Steps<{result: SegmentSafety; samples: number}> {
   const seg = show.segments[index]
   const N = show.droneCount
@@ -252,6 +269,40 @@ function* checkSegmentSteps(
   const groundAllowed = seg.kind === "takeoff" || seg.kind === "landing"
   const us = isMove ? Array.from({length: MOVE_SAMPLES}, (_, j) => (j + 0.5) / MOVE_SAMPLES) : [0]
 
+  // The speed check needs only the two keyframes, so it runs before the sampling.
+  const base = {segmentIndex: index, segmentKind: seg.kind, sceneIndex: seg.sceneIndex, time: 0}
+  let speedIssue: SafetyIssue | null = null
+  if (isMove) {
+    // Exact peak speed per drone: smoothstep peaks at the middle of the move.
+    const T = seg.t1 - seg.t0
+    let fastest = -1
+    let dMax = 0
+    for (let i = 0; i < N; i++) {
+      const d = Math.hypot(b[i * 3] - a[i * 3], b[i * 3 + 1] - a[i * 3 + 1], b[i * 3 + 2] - a[i * 3 + 2])
+      if (d > dMax) {
+        dMax = d
+        fastest = i
+      }
+    }
+    const peak = (Motion.smoothstepPeakSpeedFactor * dMax) / T
+    if (peak > limits.maxSpeedMps + 1e-9) {
+      const f = fastest
+      speedIssue = {
+        ...base,
+        type: "speed",
+        u: 0.5,
+        location: {x: (a[f * 3] + b[f * 3]) / 2, y: (a[f * 3 + 1] + b[f * 3 + 1]) / 2, z: (a[f * 3 + 2] + b[f * 3 + 2]) / 2},
+        value: peak,
+        limit: limits.maxSpeedMps,
+        drones: [f],
+        // Takeoff and landing are computed safe; only authored transitions get the button.
+        fix: seg.kind === "transition" ? "slowDown" : null,
+        fixSceneIndex: seg.kind === "transition" ? seg.sceneIndex : -1,
+      }
+      // Known before any sample: a player stops before the middle of this move until the check is done.
+      progress?.violation(index, 0.5)
+    }
+  }
   let closest = {d: Infinity, i: -1, j: -1, u: 0, mid: {x: 0, y: 0, z: 0}}
   let worstBounds = {excess: 0, drone: -1, u: 0, at: {x: 0, y: 0, z: 0}}
   for (let n = 0; n < us.length; n++) {
@@ -264,6 +315,7 @@ function* checkSegmentSteps(
       scratch[k] = a[k] + (b[k] - a[k]) * e
     }
     const c = grid.closest(scratch, N)
+    let broken = c.d < limits.minSeparationM
     if (c.d < closest.d) {
       closest = {
         d: c.d,
@@ -288,11 +340,15 @@ function* checkSegmentSteps(
       if (excess > worstBounds.excess + 1e-6) {
         worstBounds = {excess, drone: i, u, at: {x, y, z}}
       }
+      broken = broken || excess > 1e-6
     }
+    if (broken) {
+      progress?.violation(index, u)
+    }
+    progress?.checked(index, u)
   }
 
   const issues: SafetyIssue[] = []
-  const base = {segmentIndex: index, segmentKind: seg.kind, sceneIndex: seg.sceneIndex, time: 0}
   if (closest.d < limits.minSeparationM) {
     const dense = denseScene(show, index, limits)
     // Both ends well spaced: the paths pass too close, and Respace scales the move's scene ends.
@@ -309,34 +365,8 @@ function* checkSegmentSteps(
       fixSceneIndex: fixScene,
     })
   }
-  if (isMove) {
-    // Exact peak speed per drone: smoothstep peaks at the middle of the move.
-    const T = seg.t1 - seg.t0
-    let fastest = -1
-    let dMax = 0
-    for (let i = 0; i < N; i++) {
-      const d = Math.hypot(b[i * 3] - a[i * 3], b[i * 3 + 1] - a[i * 3 + 1], b[i * 3 + 2] - a[i * 3 + 2])
-      if (d > dMax) {
-        dMax = d
-        fastest = i
-      }
-    }
-    const peak = (Motion.smoothstepPeakSpeedFactor * dMax) / T
-    if (peak > limits.maxSpeedMps + 1e-9) {
-      const f = fastest
-      issues.push({
-        ...base,
-        type: "speed",
-        u: 0.5,
-        location: {x: (a[f * 3] + b[f * 3]) / 2, y: (a[f * 3 + 1] + b[f * 3 + 1]) / 2, z: (a[f * 3 + 2] + b[f * 3 + 2]) / 2},
-        value: peak,
-        limit: limits.maxSpeedMps,
-        drones: [f],
-        // Takeoff and landing are computed safe; only authored transitions get the button.
-        fix: seg.kind === "transition" ? "slowDown" : null,
-        fixSceneIndex: seg.kind === "transition" ? seg.sceneIndex : -1,
-      })
-    }
+  if (speedIssue) {
+    issues.push(speedIssue)
   }
   if (worstBounds.drone >= 0) {
     issues.push({

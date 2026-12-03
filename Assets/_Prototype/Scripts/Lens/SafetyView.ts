@@ -23,6 +23,12 @@
 // "Closest 1.5 m · show +31 s") and no button. It stays until the
 // next scene begins, or until a scrub, restart or preset change.
 //
+// "Fixed" only when the show has zero issues (decision after the P4 review).
+// A fix that leaves issues turns the card to "Partly fixed" (in `warn`), then
+// "N issues left · <worst value>", with no button; there is no ripple and no
+// chime, and the ring moves to the worst issue left and keeps pulsing, with
+// its tone from there. That card stays until another show loads or Compose.
+//
 // The ring and the leader line are additive vertex-color ribbons drawn with
 // a per-view clone of the BlueprintLine material; their intensity is the
 // clone's baseColor. The card hosts are authored in the scene under
@@ -33,7 +39,7 @@ import {type ElementContent} from "UIKit.lspkg/Scripts/Components/Content/Elemen
 import {VisibilityGroup} from "UIKit.lspkg/Scripts/Utility/VisibilityGroup"
 
 import type {CompiledShow} from "../Core/Compiler"
-import {type FixResult, fixedCardCopy} from "../Core/Fixes"
+import {type FixResult, cardAfterFix} from "../Core/Fixes"
 import {type SafetyIssue} from "../Core/Safety"
 import {Copy, Layout, type TokenColorName, smoothstep} from "../Core/Tokens"
 import {CM_PER_M} from "../Core/Venue"
@@ -109,6 +115,8 @@ export class SafetyView extends BaseScriptComponent {
   private shown: RaisedIssue | null = null
   /** The Fixed card: scene index it belongs to (it hides when another scene begins). */
   private fixedScene: number | null = null
+  /** The Partly fixed card: the worst issue left, where the ring stays. */
+  private partialIssue: SafetyIssue | null = null
   private ringWorld = new vec3(0, 0, 0)
   private shownAt = -1
   private hideAt = -1
@@ -128,6 +136,21 @@ export class SafetyView extends BaseScriptComponent {
   /** True while the card shows the Fixed state (tests read this). */
   get isFixedCard(): boolean {
     return this.fixedScene !== null
+  }
+
+  /** True while the card shows the Partly fixed state (tests read this). */
+  get isPartlyFixedCard(): boolean {
+    return this.partialIssue !== null
+  }
+
+  /** True while the conflict ring is on (tests read this). */
+  get isRingOn(): boolean {
+    return this.ring !== null && this.ring.enabled
+  }
+
+  /** The ring's place in show meters while it is on, or null (tests read this). */
+  get ringIssue(): SafetyIssue | null {
+    return this.partialIssue ?? (this.shown ? this.shown.shown : null)
   }
 
   /** The issue on the card, or null (tests read this). */
@@ -186,9 +209,15 @@ export class SafetyView extends BaseScriptComponent {
     this.player.onFix((fix, before, raised) => this.resolved(fix, before, raised))
     // The Fixed card leaves on a scrub, restart or preset change.
     this.player.onSeek(() => this.dismissFixed("scrub or restart"))
-    this.player.onLoad(() => this.dismissFixed("show loaded"))
+    this.player.onLoad(() => {
+      this.dismissFixed("show loaded")
+      this.dismissPartial("show loaded")
+    })
     // ...and when Compose begins, so the prompt card has the slot.
-    this.console.onComposeStart(() => this.dismissFixed("Compose pressed"))
+    this.console.onComposeStart(() => {
+      this.dismissFixed("Compose pressed")
+      this.dismissPartial("Compose pressed")
+    })
     print(
       `${TAG} ready: ring ${RING.radiusCm} cm at ${Theme.MotionS.conflictPulseHz} Hz, card ${CARD.widthCm} x ${CARD.heightCm} cm ` +
         `docked ${CARD.gapCm} cm right of the console, card text for ${this.cardDistanceCm.toFixed(1)} cm`,
@@ -299,15 +328,8 @@ export class SafetyView extends BaseScriptComponent {
     const issue = raised.shown
     this.shown = raised
     this.fixedScene = null
-    this.ringWorld = this.showToWorld(issue.location)
-    const eye = this.eyeWorld()
-    for (const o of [this.ring, this.ripple as SceneObject]) {
-      const t = o.getTransform()
-      t.setWorldPosition(this.ringWorld)
-      t.setWorldRotation(quat.lookAt(eye.sub(this.ringWorld).normalize(), vec3.up()))
-      t.setLocalScale(vec3.one())
-    }
-    this.ring.enabled = true
+    this.partialIssue = null
+    this.placeRing(issue)
 
     // Card copy: the headline, the detail on two lines, and one fix button matching the issue type.
     const [headline, detail] =
@@ -349,6 +371,36 @@ export class SafetyView extends BaseScriptComponent {
     this.hideAt = getTime()
   }
 
+  /** Puts the ring (and the ripple) at an issue's location, facing the eye, and turns it on. */
+  private placeRing(issue: SafetyIssue): void {
+    if (!this.ring) {
+      return
+    }
+    this.ringWorld = this.showToWorld(issue.location)
+    const eye = this.eyeWorld()
+    for (const o of [this.ring, this.ripple as SceneObject]) {
+      const t = o.getTransform()
+      t.setWorldPosition(this.ringWorld)
+      t.setWorldRotation(quat.lookAt(eye.sub(this.ringWorld).normalize(), vec3.up()))
+      t.setLocalScale(vec3.one())
+    }
+    this.ring.enabled = true
+  }
+
+  /** Hides the Partly fixed card (fade out) with its ring and tone. */
+  private dismissPartial(why: string): void {
+    if (this.partialIssue === null) {
+      return
+    }
+    this.partialIssue = null
+    this.audio.stopConflict()
+    if (this.ring) {
+      this.ring.enabled = false
+    }
+    this.hideAt = getTime()
+    print(`${TAG} Partly fixed card hidden: ${why}`)
+  }
+
   /** Hides the Fixed card (fade out). */
   private dismissFixed(why: string): void {
     if (this.fixedScene === null) {
@@ -383,8 +435,6 @@ export class SafetyView extends BaseScriptComponent {
     }
     if (!fix) {
       print(`${TAG} ERROR: fix pressed, but the issue has no fix`)
-    } else if (fix.report.issues.length > 0) {
-      print(`${TAG} ERROR: the fix left ${fix.report.issues.length} issues it could not clear: ${fix.change}`)
     }
   }
 
@@ -393,6 +443,25 @@ export class SafetyView extends BaseScriptComponent {
     // The issue is still raised here; ShowPlayer clears it right after (hide() then sees no issue).
     this.shown = null
     this.audio.stopConflict()
+    const card = cardAfterFix(before, raised.shown, fix)
+    if (card.partial && card.worst) {
+      // Issues left: never "Fixed". No ripple and no chime; the ring moves to the worst issue left.
+      const copy = [card.headline, ...Copy.cardLines(card.detail)]
+      this.setLines(copy, "warn")
+      if (this.fixObj) {
+        this.fixObj.enabled = false
+      }
+      this.partialIssue = card.worst
+      this.placeRing(card.worst)
+      this.drawLeader()
+      this.audio.playConflictAt(this.ringWorld)
+      this.hideAt = -1
+      print(
+        `${TAG} partly fixed: ${fix.change}; card "${copy.join(" / ")}", no button; ring on the worst issue left ` +
+          `(${card.worst.type} ${card.worst.value.toFixed(2)} at ${card.worst.time.toFixed(2)} s)`,
+      )
+      return
+    }
     if (this.ring) {
       this.ring.enabled = false
     }
@@ -403,7 +472,7 @@ export class SafetyView extends BaseScriptComponent {
     }
     this.audio.playChime()
     // The same card turns to Fixed, with the result and its cost, and no button.
-    const copy = [Copy.fixedHeadline, ...Copy.cardLines(fixedCardCopy(before, raised.shown, fix))]
+    const copy = [card.headline, ...Copy.cardLines(card.detail)]
     this.setLines(copy, "safe")
     if (this.fixObj) {
       this.fixObj.enabled = false
@@ -441,7 +510,7 @@ export class SafetyView extends BaseScriptComponent {
     // Card and leader: fade in over the UI fade with a 0.96 -> 1 scale; fade out on hide.
     if (this.card && this.cardGroup) {
       let k = -1
-      if ((this.shown || this.fixedScene !== null) && this.shownAt >= 0) {
+      if ((this.shown || this.fixedScene !== null || this.partialIssue) && this.shownAt >= 0) {
         k = smoothstep((now - this.shownAt) / Theme.MotionS.uiFade)
       } else if (this.hideAt >= 0) {
         k = 1 - smoothstep((now - this.hideAt) / Theme.MotionS.uiFade)
@@ -462,8 +531,8 @@ export class SafetyView extends BaseScriptComponent {
         }
       }
     }
-    // Ring pulse: 1.2 Hz in intensity and scale.
-    if (this.shown && this.ring && this.ringMat) {
+    // Ring pulse: 1.2 Hz in intensity and scale (on a raised issue, or the worst issue a fix left).
+    if ((this.shown || this.partialIssue) && this.ring && this.ringMat) {
       const p = 0.5 - 0.5 * Math.cos(2 * Math.PI * Theme.MotionS.conflictPulseHz * (now - this.shownAt))
       this.ringMat.mainPass.baseColor = Theme.light("conflict", RING.intensityMin + (1 - RING.intensityMin) * p)
       const s = 1 + RING.pulseScale * p
@@ -487,7 +556,16 @@ export class SafetyView extends BaseScriptComponent {
       }
     }
     // The card is built enabled so UIKit can initialize it; hide it once ready.
-    if (this.cardReady && !this.shown && this.fixedScene === null && this.hideAt < 0 && this.card && this.card.enabled && this.shownAt < 0) {
+    if (
+      this.cardReady &&
+      !this.shown &&
+      this.fixedScene === null &&
+      !this.partialIssue &&
+      this.hideAt < 0 &&
+      this.card &&
+      this.card.enabled &&
+      this.shownAt < 0
+    ) {
       this.card.enabled = false
     }
   }

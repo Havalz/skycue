@@ -7,9 +7,12 @@
 //   Composing   status "Composing…" (warn); the loaded show pauses; every
 //               console control keeps its look but stops taking input
 //               (Element.inputPaused).
-//   AI show     the spec is compiled at runtime, one stage per frame
-//               (ShowPlayer.compileStaged), then plays. Status "Composed by
-//               AI · 6.2 s" (press to playing), then the safety verdict.
+//   AI show     the spec is compiled at runtime in budgeted chunks
+//               (ShowPlayer.compileStaged) and plays as soon as the compile
+//               is done; the safety check and fixes go on during takeoff
+//               (decision after the P4 review). Status "Composed by AI ·
+//               6.2 s" (press to playing), then the safety verdict when the
+//               check is done (ConsoleUI, ShowPlayer.onReport).
 //   Fallback    on any failure (network, sign-in, function, timeout, an
 //               unreadable answer, a compile error) Opening plays and the
 //               card says "AI unavailable / playing Opening".
@@ -123,7 +126,24 @@ export class ComposeFlow {
           this.run.result = r
         }
         if (r.ok && r.spec) {
-          this.player.compileStaged("ai", r.spec, {}, true, (staged) => this.compiled(staged))
+          // Compose unlocks once the show plays, so a later press can replace this job: only the latest run counts.
+          const run = this.run
+          this.player.compileStaged(
+            "ai",
+            r.spec,
+            {},
+            true,
+            (staged) => {
+              if (run === this.run) {
+                this.checked(staged)
+              }
+            },
+            (staged) => {
+              if (run === this.run) {
+                this.playing(staged)
+              }
+            },
+          )
         } else {
           this.fallback(r.reason)
         }
@@ -131,27 +151,38 @@ export class ComposeFlow {
       .catch((e) => this.fallback(`thrown: ${e}`))
   }
 
-  private compiled(staged: StagedResult): void {
-    if (this.run) {
-      this.run.staged = staged
-    }
-    if (!staged.ok || !staged.report) {
-      this.fallback(`compile failed: ${staged.error}`)
-      return
-    }
+  /** The compile is done and the AI show plays; its check goes on. */
+  private playing(staged: StagedResult): void {
     const seconds = getTime() - this.pressedAt
     if (this.run) {
       this.run.pressToPlayingS = seconds
     }
     this.done("ai")
     this.hooks.flashStatus(Copy.aiSuccess(seconds), "cue", false)
-    if (staged.report.issues.length === 0) {
+    if (staged.report && staged.report.issues.length === 0) {
+      // A show whose check ended before it loaded: its verdict follows (otherwise ConsoleUI queues it on the report).
       this.hooks.flashStatus(Copy.safe(staged.report.closestPassM), "safe", true)
     }
     this.card.hideAfter(RESULT_HOLD_S)
     print(
-      `${TAG} AI show playing ${seconds.toFixed(1)} s after the press (staged compile: ${staged.frames} frames, longest ` +
-        `frame ${staged.longestFrameMs.toFixed(1)} ms)`,
+      `${TAG} AI show playing ${seconds.toFixed(1)} s after the press (compile ${staged.playingMs.toFixed(0)} ms wall, ` +
+        `${staged.frames} frames, longest frame ${staged.longestFrameMs.toFixed(1)} ms); safety check running`,
+    )
+  }
+
+  /** The whole staged job ended: compile, check and fixes (or a failure at any stage). */
+  private checked(staged: StagedResult): void {
+    if (this.run) {
+      this.run.staged = staged
+    }
+    if (!staged.ok || !staged.report) {
+      // Before playing, or a check that failed after the show began: either way Opening plays.
+      this.fallback(`compile failed: ${staged.error}`)
+      return
+    }
+    print(
+      `${TAG} AI show checked: report ${staged.checkMs.toFixed(0)} ms and fixes ${staged.wallMs.toFixed(0)} ms after the ` +
+        `request, longest frame ${staged.longestFrameMs.toFixed(1)} ms`,
     )
   }
 

@@ -5,12 +5,14 @@ import {scenariosIndex} from "Leaf.lspkg/Scenarios/decorator/ScenarioIndexDecora
 import {ScenarioMetadata} from "Leaf.lspkg/Scenarios/scenario/ScenarioMetadata"
 import {AiFallbackScenario} from "./AiFallbackScenario"
 import {AiLiveScenario} from "./AiLiveScenario"
+import {CheckHoldScenario} from "./CheckHoldScenario"
 import {CelebrationConflictRespaceScenario} from "./CelebrationConflictRespaceScenario"
 import {ConsoleButtonsScenario} from "./ConsoleButtonsScenario"
 import {CrossfireSlowdownScenario} from "./CrossfireSlowdownScenario"
 import {FixAllScenario} from "./FixAllScenario"
 import {ConsoleReachIKScenario} from "./ConsoleReachIKScenario"
 import {OpeningPlaysScenario} from "./OpeningPlaysScenario"
+import {PartlyFixedScenario} from "./PartlyFixedScenario"
 import {ScrubPausesScenario} from "./ScrubPausesScenario"
 import {SystemEventsScenario} from "./SystemEventsScenario"
 
@@ -41,6 +43,12 @@ export class LeafIndex extends BaseScriptComponent {
         prompt: {default: "3", type: "enum", options: ["1", "3"]},
         phase: {default: "after", type: "enum", options: ["before", "after"]},
       },
+    },
+    {id: "check-hold", typename: CheckHoldScenario.getTypeName()},
+    {
+      id: "partly-fixed",
+      typename: PartlyFixedScenario.getTypeName(),
+      parameters: {phase: {default: "check", type: "enum", options: ["check", "screenshot"]}},
     },
   ]
 }

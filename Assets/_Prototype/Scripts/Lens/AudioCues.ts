@@ -10,8 +10,11 @@
 //   chime     soft resolve chime after a fix
 //
 // Five voices in total, under the spec limit of 6 sources at once. Button
-// feedback (tick, chime) uses LowLatency; the swell and the conflict tone
-// keep the Specs default LowPower, where a few tens of ms do not matter.
+// feedback (tick, chime) and the swell use LowLatency; the conflict tone
+// keeps the Specs default LowPower, where a few tens of ms do not matter.
+// The swell moved to LowLatency after the P4 review decisions: in LowPower,
+// play() blocked the script for 48 to 160 ms in the preview, and an AI show
+// now starts while its safety check still runs under the 50 ms frame limit.
 // Specs settings (playbackMode, spatial audio) are written in OnStart.
 
 const TAG = "[AudioCues]"
@@ -42,6 +45,7 @@ export class AudioCues extends BaseScriptComponent {
   private conflictVoice: AudioComponent | null = null
   private conflictObject: SceneObject | null = null
   private next = 0
+  private lastSwellMs = 0
   private readonly counts = {tick: 0, swell: 0, conflict: 0, chime: 0}
 
   onAwake(): void {
@@ -65,12 +69,22 @@ export class AudioCues extends BaseScriptComponent {
         v.playbackMode = Audio.PlaybackMode.LowLatency
       }
       ;(this.chimeVoice as AudioComponent).playbackMode = Audio.PlaybackMode.LowLatency
+      ;(this.swellVoice as AudioComponent).playbackMode = Audio.PlaybackMode.LowLatency
       const spatial = (this.conflictVoice as AudioComponent).spatialAudio
       spatial.enabled = true
       spatial.positionEffect.enabled = true
       spatial.distanceEffect.enabled = false
       spatial.directivityEffect.enabled = false
-      print(`${TAG} ${this.voices.length + 3} voices: ${this.voices.length} ticks + chime LowLatency, swell, conflict tone spatial`)
+      print(`${TAG} ${this.voices.length + 3} voices: ${this.voices.length} ticks + chime + swell LowLatency, conflict tone spatial`)
+      // The first play() of the swell blocked the script for about 45 ms in the preview. Warm it now,
+      // silent, while nothing time-critical runs, so a show start never pays it inside a frame budget.
+      const sw = this.swellVoice as AudioComponent
+      const w0 = getRealTimeNanos()
+      sw.volume = 0
+      sw.play(1)
+      sw.stop(false)
+      sw.volume = this.swellVolume
+      print(`${TAG} swell warmed in ${((getRealTimeNanos() - w0) / 1e6).toFixed(1)} ms`)
     })
   }
 
@@ -88,9 +102,16 @@ export class AudioCues extends BaseScriptComponent {
   /** Gentle swell when a show starts. */
   playSwell(): void {
     if (this.swellVoice) {
+      const t0 = getRealTimeNanos()
       restart(this.swellVoice)
       this.counts.swell++
+      this.lastSwellMs = (getRealTimeNanos() - t0) / 1e6
     }
+  }
+
+  /** How long the last swell play() call took, ms (for the frame-budget report). */
+  get lastSwellPlayMs(): number {
+    return this.lastSwellMs
   }
 
   /** Low two-note tone from a world position (cm), the conflict location. */

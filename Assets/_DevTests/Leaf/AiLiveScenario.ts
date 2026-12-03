@@ -78,6 +78,13 @@ export class AiLiveScenario extends Scenario {
         card.hideAfter(60)
       }
       expect(outcome).toBe("ai")
+      // The show plays before its check is done (decision after the P4 review): wait for the whole staged job.
+      for (let waited = 0; waited < 300000 && run.staged === null; waited += 50) {
+        await sleep(50)
+      }
+      expect(run.staged !== null).toBe(true)
+      expect(r.player.presetId).toBe("ai")
+      const playingAfterCheck = r.player.isPlaying || r.player.activeIssue !== null
       const spec = res!.spec!
       const staged = run.staged!
       const report = staged.report!
@@ -98,11 +105,12 @@ export class AiLiveScenario extends Scenario {
           `compiled ${show.duration.toFixed(1)} s (takeoff ${show.takeoffS} s, landing ${show.landingS} s), ` +
           `staged ${staged.frames} frames, longest frame ${staged.longestFrameMs.toFixed(1)} ms (${staged.longestFrameStage}), ` +
           `longest chunk ${staged.longestStepMs.toFixed(1)} ms, longest real frame ${staged.longestDeltaMs.toFixed(1)} ms, ` +
-          `compute ${staged.computeMs.toFixed(0)} ms, wall ${staged.wallMs.toFixed(0)} ms | ` +
+          `compute ${staged.computeMs.toFixed(0)} ms, playing after ${staged.playingMs.toFixed(0)} ms, report after ` +
+          `${staged.checkMs.toFixed(0)} ms, wall ${staged.wallMs.toFixed(0)} ms | ` +
           `compile log ${clamps.length}${clamps.length ? ` [${clamps.join("; ")}]` : ""} | safety: ${verdict}`,
       )
-      expect(r.player.presetId).toBe("ai")
-      expect(r.player.isPlaying).toBe(true)
+      // Playing, or already stopped at an issue it reached during the check.
+      expect(playingAfterCheck).toBe(true)
 
       // Leave a frame worth a screenshot.
       if (report.issues.length > 0) {

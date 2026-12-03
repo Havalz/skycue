@@ -11,7 +11,10 @@
 //              are well spaced, scale the formations at both ends of the move
 //              (only the scene end for takeoff and landing; the pad is fixed)
 //              by the needed factor plus 5 %, within bounds, keeping each
-//              scene's drone count, then check again (P4 review).
+//              scene's drone count, then check again (P4 review). When the
+//              bounds stop it, turn drones off evenly on both ends until the
+//              move passes; undone if that does not clear it (P4 review
+//              decision).
 //   Slow down: set the transition to ceil(1.5 * maxDistance / maxSpeed + 0.5).
 //   Fix all:   when a show has more than one issue group, one button applies
 //              the matching fix to every group (Respace first, then Slow
@@ -112,25 +115,73 @@ export function fixButtonFor(report: SafetyReport): {all: boolean; groups: numbe
  * down the move's new peak speed and how much longer the show got.
  */
 export function fixedCardCopy(before: CompiledShow, issue: SafetyIssue, fix: FixResult): string {
+  const {lit, litBefore} = litCost(before, fix.show)
   if (fix.all) {
     // The total cost: time added or saved, and the scene that lost the most lit drones.
-    let lit = 0
-    let litBefore = 0
-    before.scenes.forEach((sc, s) => {
-      const after = fix.show.scenes[s].activeCount
-      if (after < sc.activeCount && (litBefore === 0 || after / sc.activeCount < lit / litBefore)) {
-        lit = after
-        litBefore = sc.activeCount
-      }
-    })
     return Copy.fixedAll(fix.report.closestPassM, fix.show.duration - before.duration, lit, litBefore)
   }
   if (issue.fix === "slowDown") {
     const seg = fix.show.segments[issue.segmentIndex]
     return Copy.slowedDown(seg.peakSpeedMps, fix.show.duration - before.duration)
   }
-  const s = issue.fixSceneIndex
-  return Copy.respaced(fix.report.closestPassM, fix.show.scenes[s].activeCount, before.scenes[s].activeCount)
+  if (litBefore === 0) {
+    // No scene lost drones: report the fixed scene's own count (the "lit" part is then left out).
+    const s = issue.fixSceneIndex
+    return Copy.respaced(fix.report.closestPassM, fix.show.scenes[s].activeCount, before.scenes[s].activeCount)
+  }
+  // Respace (a hold, or both ends of a move): the scene that lost the most lit drones.
+  return Copy.respaced(fix.report.closestPassM, lit, litBefore)
+}
+
+/**
+ * The card after a fix: "Fixed" (in `safe`) with the result and its cost when
+ * the show has zero issues, otherwise "Partly fixed" (in `warn`) with how many
+ * issues are left and the worst one's value (decision after the P4 review).
+ * `worst` is the issue the ring stays on when some are left.
+ */
+export function cardAfterFix(
+  before: CompiledShow,
+  issue: SafetyIssue,
+  fix: FixResult,
+): {partial: boolean; headline: string; detail: string; worst: SafetyIssue | null} {
+  const worst = worstIssue(fix.report)
+  if (worst) {
+    return {
+      partial: true,
+      headline: Copy.partlyFixedHeadline,
+      detail: Copy.partlyFixed(fix.report.issues.length, Copy.issueValue(worst.type, worst.value)),
+      worst,
+    }
+  }
+  return {partial: false, headline: Copy.fixedHeadline, detail: fixedCardCopy(before, issue, fix), worst: null}
+}
+
+/** The issue furthest over its limit (relative excess; bounds issues first), or null for a safe report. */
+export function worstIssue(report: SafetyReport): SafetyIssue | null {
+  let worst: SafetyIssue | null = null
+  let worstOver = -Infinity
+  for (const i of report.issues) {
+    const over = excessOf(i)
+    if (over > worstOver) {
+      worst = i
+      worstOver = over
+    }
+  }
+  return worst
+}
+
+/** The scene that lost the largest share of its lit drones: its count after and before (0 and 0 if none lost any). */
+function litCost(before: CompiledShow, after: CompiledShow): {lit: number; litBefore: number} {
+  let lit = 0
+  let litBefore = 0
+  before.scenes.forEach((sc, s) => {
+    const now = after.scenes[s].activeCount
+    if (now < sc.activeCount && (litBefore === 0 || now / sc.activeCount < lit / litBefore)) {
+      lit = now
+      litBefore = sc.activeCount
+    }
+  })
+  return {lit, litBefore}
 }
 
 /** A fix prepared for one issue group (Safety.groupIssues), keyed by the group key. */
@@ -235,14 +286,21 @@ export function* fixAllSteps(show: CompiledShow, report: SafetyReport, limits: S
 function score(report: SafetyReport): number {
   let excess = 0
   for (const i of report.issues) {
-    const over = i.type === "density" ? (i.limit - i.value) / i.limit : i.type === "speed" ? (i.value - i.limit) / i.value : 1
-    excess += Math.max(0, Math.min(over, 1))
+    excess += Math.max(0, Math.min(excessOf(i), 1))
   }
   return report.issues.length + excess / (report.issues.length + 1)
 }
 
+/** How far an issue is over its limit, relative: density and speed in 0..1, bounds 1. */
+function excessOf(i: SafetyIssue): number {
+  return i.type === "density" ? (i.limit - i.value) / i.limit : i.type === "speed" ? (i.value - i.limit) / i.value : 1
+}
+
 /** Most Respace rounds: a first scale, then follow-ups for moves that still dip. */
 export const RESPACE_MAX_ROUNDS = 4
+
+/** Most rounds of the move Respace turning drones off after the scale stopped short. */
+export const RESPACE_THIN_MAX_ROUNDS = 6
 
 /**
  * Respace scene `s`. A formation spaced just above the minimum can still dip
@@ -380,14 +438,58 @@ export function* respaceMoveSteps(
     d = worstIn(result.report, segIndex)
   }
 
+  // The scale stopped short (the 80 m cap or the envelope): turn drones off evenly on both end
+  // formations until the paths pass, as the hold Respace does (decision after the P4 review).
+  // Each round keeps the same share of lit drones on every end, count / (needed factor + 5 %),
+  // spread evenly along the outline; the turned-off drones join the reserve layer.
+  // Turning drones off is kept only when it clears the move: otherwise the show would pay the
+  // lit cost for nothing (Crossfire with the assignment off went down to 1 lit drone and its
+  // takeoff got worse), so the scaled result stands and the issue stays in the report.
+  const litBefore = ends.map((e) => show.scenes[e].activeCount)
+  const scaled = {result, d}
+  let thinRounds = 0
+  while (thinRounds < RESPACE_THIN_MAX_ROUNDS && d < minSep) {
+    thinRounds++
+    const factor = (minSep / Math.max(d, 1e-3)) * (1 + RESPACE_MARGIN)
+    const changes: Array<[number, SceneSpec]> = []
+    for (const e of ends) {
+      const sc = result.show.scenes[e]
+      const drones = Math.max(1, Math.min(sc.activeCount - 1, Math.floor(sc.activeCount / factor)))
+      if (drones < sc.activeCount) {
+        changes.push([e, {...sc.spec, drones}])
+      }
+    }
+    if (changes.length === 0) {
+      break
+    }
+    yield "respace count"
+    const fixed = yield* recompileScenesSteps(result.show, changes, "")
+    result = {show: fixed, report: yield* checkShowSteps(fixed, limits, result.report, rechecked)}
+    d = worstIn(result.report, segIndex)
+  }
+  const thinFailed = thinRounds > 0 && d < minSep
+  if (thinFailed) {
+    result = scaled.result
+    d = scaled.d
+  }
+
   const detail = ends
-    .map((e, n) => `${result.show.scenes[e].label} ${round1(sizesBefore[n])} m -> ${round1(result.show.scenes[e].spec.sizeM)} m`)
+    .map((e, n) => {
+      const sc = result.show.scenes[e]
+      const lit = sc.activeCount !== litBefore[n] ? `, lit drones ${litBefore[n]} -> ${sc.activeCount}` : ""
+      return `${sc.label} ${round1(sizesBefore[n])} m -> ${round1(sc.spec.sizeM)} m${lit}`
+    })
     .join(", ")
   const change =
     `Respace ${seg.kind} ${segIndex} (${ends.map((e) => show.scenes[e].label).join(" -> ")}): ${detail}; ` +
     `closest ${round2(closestBefore)} m before, ${Number.isFinite(d) ? `${round2(d)} m` : "over 3 m"} after` +
     (rounds > 1 ? `, ${rounds} rounds` : "") +
-    (bounded ? " (bounds stop it)" : "")
+    (bounded ? " (bounds stop it)" : "") +
+    (thinRounds > 0
+      ? thinFailed
+        ? `; turning drones off did not clear it in ${thinRounds} round${thinRounds === 1 ? "" : "s"}, all drones kept`
+        : `, ${thinRounds} round${thinRounds === 1 ? "" : "s"} turning drones off`
+      : "")
   const finalShow = {...result.show, log: [...show.log, change]}
   return {show: finalShow, report: result.report, change, rechecked}
 }
