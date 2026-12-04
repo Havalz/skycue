@@ -79,7 +79,7 @@ import {
   segmentIndexAt,
 } from "../Core/Evaluate"
 import {FIX_ALL_KEY, type FixResult, applyFixLoopSteps, fixAllSteps, prepareFixesSteps} from "../Core/Fixes"
-import {CROSSFIRE, CROSSFIRE_NAIVE_OPTIONS, CROSSFIRE_OPTIONS, PRESET_IDS, type PresetId} from "../Core/Presets"
+import {CROSSFIRE, CROSSFIRE_NAIVE_OPTIONS, CROSSFIRE_OPTIONS, PRESETS, PRESET_IDS, type PresetId} from "../Core/Presets"
 import {BAKED_PRESETS} from "../Core/PresetsBaked"
 import {
   type CheckProgress,
@@ -133,8 +133,8 @@ const WARM_GRID_AFTER_S = 1
 
 /** Dev shows (DEV flag only): Crossfire, and Crossfire with the optimal assignment turned off. */
 export type DevShowId = "crossfire" | "crossfireNaive"
-/** "ai": the show composed by the Edge Function (P4). */
-export type ShowId = PresetId | DevShowId | "ai"
+/** "ai": the show composed by the Edge Function (P4). "logo": the current show with a client logo as its finale (L1). */
+export type ShowId = PresetId | DevShowId | "ai" | "logo"
 
 const DEV_SHOWS: Record<DevShowId, {spec: ShowSpec; options: CompileOptions}> = {
   crossfire: {spec: CROSSFIRE, options: CROSSFIRE_OPTIONS},
@@ -280,6 +280,8 @@ export class ShowPlayer extends BaseScriptComponent {
   @input devPresets: boolean = false
 
   private readonly library = new Map<ShowId, LibraryEntry>()
+  /** The spec each runtime show was compiled from (AI, logo, dev), as given to compileStaged (L1: a logo is applied to it). */
+  private readonly authored = new Map<ShowId, unknown>()
   private current: ShowId = "opening"
   private show: CompiledShow | null = null
   private report: SafetyReport | null = null
@@ -453,6 +455,22 @@ export class ShowPlayer extends BaseScriptComponent {
     return this.library.get(id)?.prepareMs ?? -1
   }
 
+  /**
+   * The spec a show was authored from, before compile and fixes: the preset,
+   * the dev show, or what a runtime show was compiled from. Null for a
+   * runtime show not compiled yet. A logo (L1) is applied to this, so the new
+   * show is compiled, checked and fixed from scratch like any show.
+   */
+  authoredSpec(id: ShowId): unknown {
+    if (id === "opening" || id === "celebration") {
+      return PRESETS[id]
+    }
+    if (id === "crossfire" || id === "crossfireNaive") {
+      return DEV_SHOWS[id].spec
+    }
+    return this.authored.get(id) ?? null
+  }
+
   /** "baked" or "compiled", or "" when the show is not in the library. */
   sourceOf(id: ShowId): string {
     return this.library.get(id)?.source ?? ""
@@ -549,6 +567,7 @@ export class ShowPlayer extends BaseScriptComponent {
     done: (result: StagedResult) => void,
     playing: ((result: StagedResult) => void) | null = null,
   ): void {
+    this.authored.set(id, spec)
     if (this.job) {
       print(`${TAG} staged compile of ${this.job.id} replaced by ${id}`)
       this.finishJob(this.job, null, "replaced by a newer request")

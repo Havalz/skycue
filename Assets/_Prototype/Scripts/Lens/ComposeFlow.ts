@@ -1,9 +1,10 @@
 // ComposeFlow (spec v1, sections 3 and 8, P4).
 //
 // What the Compose button does (decision after P5r: typed prompt). A press
-// opens the chooser on the prompt card: "Next: <sample>", "Use sample" and
-// "Your idea". The show pauses and the chips pause and recede, so at most 6
-// targets are live (play, restart, scrub, Compose, and the two choices);
+// opens the chooser on the prompt card: "Next: <sample>", "Use sample",
+// "Your idea" and "Logos" (L1). The show pauses and the chips and the scrub
+// pause and recede, so at most 6 targets are live (play, Sky, Compose, and the
+// three choices);
 // pressing Compose again closes the chooser and resumes a show that was
 // playing. "Use sample" sends the next of the three sample prompts (they still
 // cycle). "Your idea" opens the system keyboard (PromptKeyboard); the card
@@ -26,10 +27,28 @@
 //               unreadable answer, a compile error) Opening plays and the
 //               card says "AI unavailable / playing Opening".
 //
+// Logos (L1): the chooser's third choice. "Logos" opens the Logos card and
+// lists the bucket (LogoLibrary): up to 4 tiles, or "No logos yet". While it
+// is up the chips, Compose, play and scrub recede, so the live targets are
+// Sky, the tiles and Back (at most 6); Back returns to the chooser. Picking a
+// valid logo applies it to the authored spec of the loaded show (applyLogo:
+// it replaces the show's logo scene, or adds one before landing), then the
+// new show compiles, plays, is checked and gets its fixes like an AI show:
+// status "Logo · <name>" (warn) while it compiles, then "Logo · <name> · N
+// drones" (cue) with N the logo scene's lit drones, then the safety verdict;
+// issues raise the usual card and Fix all. A rejected file shows "Logo
+// rejected · <reason>" on the card for 3 s, then the tiles again. If the
+// bucket cannot be listed, the card says "Logos unavailable · the show plays
+// on" and the show plays on: no network is ever needed for the demo.
+//
 // Owned by ConsoleUI, which provides the status row and the input pause.
 
+import {LogoReject, fitLogoName} from "../Core/SvgLogo"
+import {OPENING} from "../Core/Presets"
+import {type LogoApplied, applyLogo, validateShowSpec} from "../Core/ShowSpec"
 import {Copy, type TokenColorName} from "../Core/Tokens"
 import {type ChoreographClient, type ChoreographResult} from "./ChoreographClient"
+import {type LogoEntry, type LogoLibrary} from "./LogoLibrary"
 import {type PromptCard} from "./PromptCard"
 import {PromptKeyboard} from "./PromptKeyboard"
 import {type ShowPlayer, type StagedResult} from "./ShowPlayer"
@@ -49,11 +68,22 @@ export const SAMPLE_TITLES: readonly string[] = ["Wedding", "Launch", "New Year"
 /** How long the prompt card and the AI verdict stay after the show starts, seconds. */
 const RESULT_HOLD_S = 3
 
+/**
+ * What the card slot asks of the console (at most 6 live targets): "chooser"
+ * (chips and scrub recede), "typing" (chips recede), "logos" (chips, Compose,
+ * play and scrub recede), or "none".
+ */
+export type ChooseMode = "none" | "chooser" | "typing" | "logos"
+
 export interface ComposeHooks {
   /** The chooser opened: anything in the card slot (a Fixed card) gives way to it. */
   began(): void
-  /** The chooser (or the keyboard) is up: the chips pause and recede, so at most 6 targets are live. */
-  setChoosing(on: boolean): void
+  /** The chooser, the keyboard or the Logos card is up: controls recede and pause so at most 6 targets are live. */
+  setChoosing(mode: ChooseMode): void
+  /** Runs `fn` after `seconds` (a DelayedCallbackEvent on the owner). */
+  delay(seconds: number, fn: () => void): void
+  /** The status row's width and label cap height, cm, to fit a logo's name (L1). */
+  statusFit(): {widthCm: number; capCm: number}
   /** Pauses (or resumes) input on every console control without changing its look. */
   setBusy(busy: boolean): void
   /** Holds a status until replaced (Composing…). */
@@ -63,8 +93,22 @@ export interface ComposeHooks {
   clearStatus(): void
 }
 
-export type ComposeOutcome = "" | "composing" | "ai" | "fallback"
-export type ComposeStage = "idle" | "choosing" | "typing" | "composing"
+export type ComposeOutcome = "" | "composing" | "ai" | "fallback" | "logo" | "logo rejected" | "logos unavailable"
+/** "logoMessage": a "Logo rejected" or "Logos unavailable" message is on the card. */
+export type ComposeStage = "idle" | "choosing" | "typing" | "composing" | "logos" | "logoMessage"
+
+/** The latest logo picked (L1), for tests and the log. */
+export interface LogoRun {
+  id: string
+  /** As shown on the status row. */
+  name: string
+  applied: LogoApplied
+  /** Lit drones of the logo scene once compiled; -1 before. */
+  drones: number
+  /** The status row copy once it plays, "" before. */
+  status: string
+  staged: StagedResult | null
+}
 
 /** What the latest press did, for tests and the live G5 report. */
 export interface ComposeRun {
@@ -92,14 +136,29 @@ export class ComposeFlow {
   private reason = ""
   private pressedAt = 0
   private run: ComposeRun | null = null
+  private logoEntries: LogoEntry[] = []
+  /** Bumped whenever the Logos card closes, so a late listing is ignored. */
+  private logoTicket = 0
+  private logoRun: LogoRun | null = null
 
   constructor(
     private readonly player: ShowPlayer,
     private readonly card: PromptCard,
     private readonly client: ChoreographClient,
     private readonly hooks: ComposeHooks,
+    readonly library: LogoLibrary,
     private readonly droneCount: number = 300,
   ) {}
+
+  /** The latest logo picked, or null (tests read this). */
+  get lastLogo(): LogoRun | null {
+    return this.logoRun
+  }
+
+  /** The listed logos on the Logos card (tests read this). */
+  get logoList(): readonly LogoEntry[] {
+    return this.logoEntries
+  }
 
   get isBusy(): boolean {
     return this.busy
@@ -140,7 +199,7 @@ export class ComposeFlow {
     if (this.busy) {
       return
     }
-    if (this.stage === "choosing" || this.stage === "typing") {
+    if (this.stage === "choosing" || this.stage === "typing" || this.stage === "logos" || this.stage === "logoMessage") {
       this.cancel()
       return
     }
@@ -148,22 +207,23 @@ export class ComposeFlow {
     this.resumeOnClose = this.player.isPlaying
     this.player.pause()
     this.hooks.began()
-    this.hooks.setChoosing(true)
+    this.hooks.setChoosing("chooser")
     this.card.showChooser(SAMPLE_TITLES[this.nextSampleIndex])
     print(`${TAG} chooser: next sample ${this.nextSampleIndex + 1} of ${SAMPLE_PROMPTS.length}, or your idea`)
   }
 
   /** Closes the chooser or the keyboard without composing; a show that was playing plays on. */
   cancel(): void {
-    if (this.stage !== "choosing" && this.stage !== "typing") {
+    if (this.stage !== "choosing" && this.stage !== "typing" && this.stage !== "logos" && this.stage !== "logoMessage") {
       return
     }
     const typing = this.stage === "typing"
     this.stage = "idle"
+    this.logoTicket++
     if (typing) {
       this.keyboard.close()
     }
-    this.hooks.setChoosing(false)
+    this.hooks.setChoosing("none")
     this.card.hideNow()
     if (this.resumeOnClose && !this.player.activeIssue) {
       this.player.play()
@@ -186,6 +246,7 @@ export class ComposeFlow {
       return
     }
     this.stage = "typing"
+    this.hooks.setChoosing("typing")
     this.card.showTyping("", 0)
     this.keyboard.open({
       changed: (text, chars) => {
@@ -215,13 +276,167 @@ export class ComposeFlow {
 
   private backToChooser(): void {
     this.stage = "choosing"
+    this.hooks.setChoosing("chooser")
     this.card.showChooser(SAMPLE_TITLES[this.nextSampleIndex])
+  }
+
+  // ------------------------------------------------------------ logos (L1)
+
+  /** "Logos": the Logos card, loading, then the listed tiles (or "No logos yet", or "Logos unavailable"). */
+  logos(): void {
+    if (this.stage !== "choosing") {
+      return
+    }
+    this.stage = "logos"
+    this.hooks.setChoosing("logos")
+    this.logoEntries = []
+    this.card.showLogos("loading", [])
+    const ticket = ++this.logoTicket
+    print(`${TAG} logos: listing`)
+    this.library.list().then((r) => {
+      if (ticket !== this.logoTicket || this.stage !== "logos") {
+        return
+      }
+      if (!r.ok) {
+        this.logosUnavailable(r.reason)
+        return
+      }
+      this.logoEntries = r.entries
+      this.card.showLogos(r.entries.length > 0 ? "list" : "empty", r.entries)
+    })
+  }
+
+  /** Back on the Logos card: the chooser again. */
+  logosBack(): void {
+    if (this.stage !== "logos") {
+      return
+    }
+    this.logoTicket++
+    this.backToChooser()
+  }
+
+  /** A tile: a rejected file shows its reason; a valid logo becomes the show's finale. */
+  pickLogo(index: number): void {
+    if (this.stage !== "logos" || index < 0 || index >= this.logoEntries.length) {
+      return
+    }
+    const entry = this.logoEntries[index]
+    if (!entry.result.ok || !entry.result.logo) {
+      this.logoRejected(entry)
+      return
+    }
+    this.applyPicked(entry)
+  }
+
+  private logoRejected(entry: LogoEntry): void {
+    this.stage = "logoMessage"
+    this.outcome = "logo rejected"
+    this.reason = entry.result.detail
+    const [headline, detail] = Copy.cardLines(Copy.logoRejected(entry.result.reason))
+    this.card.showMessage(headline, detail, "warn")
+    const ticket = this.logoTicket
+    print(`${TAG} logo rejected: ${entry.id} (${entry.result.detail})`)
+    this.hooks.delay(RESULT_HOLD_S, () => {
+      if (ticket === this.logoTicket && this.stage === "logoMessage") {
+        this.stage = "logos"
+        this.card.showLogos("list", this.logoEntries)
+      }
+    })
+  }
+
+  private logosUnavailable(reason: string): void {
+    // Nothing to pick: the flow closes and a show that was playing plays on, as the card says.
+    this.stage = "idle"
+    this.logoTicket++
+    this.outcome = "logos unavailable"
+    this.reason = reason
+    this.hooks.setChoosing("none")
+    const [headline, detail] = Copy.cardLines(Copy.logosUnavailable)
+    this.card.showMessage(headline, detail, "warn")
+    this.card.hideAfter(RESULT_HOLD_S)
+    if (this.resumeOnClose && !this.player.activeIssue) {
+      this.player.play()
+    }
+    print(`${TAG} logos unavailable (${reason})`)
+  }
+
+  /** Applies the logo to the loaded show's authored spec and compiles it like an AI show. */
+  private applyPicked(entry: LogoEntry): void {
+    const raw = this.player.authoredSpec(this.player.presetId)
+    const base = validateShowSpec(raw ?? OPENING).spec
+    const applied = applyLogo(base, entry.id)
+    const fit = this.hooks.statusFit()
+    const pendingName = fitLogoName(entry.id, (n) => Copy.logoPending(n), fit.widthCm, fit.capCm)
+    const run: LogoRun = {
+      id: entry.id,
+      name: fitLogoName(entry.id, (n) => Copy.logoStatus(n, 300), fit.widthCm, fit.capCm),
+      applied,
+      drones: -1,
+      status: "",
+      staged: null,
+    }
+    this.logoRun = run
+    this.stage = "composing"
+    this.logoTicket++
+    this.busy = true
+    this.outcome = "composing"
+    this.reason = ""
+    this.pressedAt = getTime()
+    this.hooks.setChoosing("none")
+    this.hooks.setBusy(true)
+    this.hooks.holdStatus(Copy.logoPending(pendingName), "warn")
+    this.card.hideNow()
+    print(`${TAG} logo ${entry.id} on ${this.player.presetId}: ${applied.change}`)
+    this.player.compileStaged(
+      "logo",
+      applied.spec,
+      {},
+      true,
+      (staged) => {
+        if (run === this.logoRun) {
+          this.logoChecked(run, staged)
+        }
+      },
+      (staged) => {
+        if (run === this.logoRun) {
+          this.logoPlaying(run, staged)
+        }
+      },
+    )
+  }
+
+  private logoPlaying(run: LogoRun, staged: StagedResult): void {
+    const show = staged.show ?? this.player.compiled
+    run.drones = show && show.scenes[run.applied.sceneIndex] ? show.scenes[run.applied.sceneIndex].activeCount : 0
+    run.status = Copy.logoStatus(run.name, run.drones)
+    this.done("logo")
+    this.hooks.flashStatus(run.status, "cue", false)
+    if (staged.report && staged.report.issues.length === 0) {
+      this.hooks.flashStatus(Copy.safe(staged.report.closestPassM, staged.report.limits.minSeparationM), "safe", true)
+    }
+    print(`${TAG} logo show playing ${(getTime() - this.pressedAt).toFixed(1)} s after the pick: "${run.status}"; safety check running`)
+  }
+
+  private logoChecked(run: LogoRun, staged: StagedResult): void {
+    run.staged = staged
+    if (!staged.ok || !staged.report) {
+      // Never expected (the logo passed its checks); Opening plays, like the AI fallback.
+      this.reason = `logo compile failed: ${staged.error}`
+      this.done("logo rejected")
+      this.player.load("opening", true)
+      const [headline, detail] = Copy.cardLines(Copy.logoRejected(LogoReject.cannotFly))
+      this.card.showMessage(headline, detail, "warn")
+      this.card.hideAfter(RESULT_HOLD_S)
+      print(`${TAG} ${this.reason}`)
+      return
+    }
+    print(`${TAG} logo show checked: ${staged.report.issues.length} issues, report ${staged.checkMs.toFixed(0)} ms`)
   }
 
   private compose(prompt: string, source: "sample" | "typed"): void {
     this.stage = "composing"
     this.prompt = prompt
-    this.hooks.setChoosing(false)
+    this.hooks.setChoosing("none")
     this.busy = true
     this.outcome = "composing"
     this.reason = ""

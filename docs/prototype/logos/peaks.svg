@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SKYCUE test logo "peaks" (L1): an original client-style mark, made for testing only.
+     Two peaks, a sun disc and a base line, single strokes, no letters, no brand. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="280" viewBox="0 10 200 140" fill="none" stroke="#FFC24D" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M10 120 L70 40 L100 80 L125 55 L190 120"/>
+  <path d="M145 20 C153.28 20 160 26.72 160 35 S153.28 50 145 50 C136.72 50 130 43.28 130 35 s6.72 -15 15 -15 Z"/>
+  <path d="M10 134 h180"/>
+</svg>

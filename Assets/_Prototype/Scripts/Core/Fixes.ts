@@ -613,6 +613,7 @@ function formationSeparation(show: CompiledShow, s: number, spec: SceneSpec, dro
     shape: spec.shape,
     sizeM: spec.sizeM,
     text: spec.text,
+    logoId: spec.logoId,
     spacingM: show.options.spacingM,
     minSeparationM: show.options.minSeparationM,
     maxPoints: show.droneCount,

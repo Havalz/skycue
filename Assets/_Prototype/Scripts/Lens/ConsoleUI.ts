@@ -36,9 +36,12 @@
 // (Element.inputPaused). Compose itself is ComposeFlow (P4); the prompt and
 // the AI fallback message show on the PromptCard in the card slot. Compose
 // opens a chooser on that card (decision after P5r: "Use sample" or "Your
-// idea", the typed prompt); while it is up the chips recede and pause, so the
-// live targets are play, Sky, scrub, Compose (which closes it) and the
-// two choices: 6.
+// idea", the typed prompt; and "Logos", L1). While the chooser is up the
+// chips and the scrub recede and pause, so the live targets are play, Sky,
+// Compose (which closes it) and the three choices: 6. While typing, the chips
+// recede (play, Sky, scrub and Compose stay). The Logos card (L1) takes the
+// most room: chips, Compose, play and scrub recede, leaving Sky, up to four
+// logo tiles and Back: 6.
 //
 // Every press plays the UI tick (on trigger down) and its action changes the
 // status on trigger up. The scrub slider pauses while dragged (isDragging)
@@ -71,7 +74,8 @@ import {Copy, Intensity, Layout, type TokenColorName, smoothstep} from "../Core/
 import {Venue, toCm} from "../Core/Venue"
 import {AudioCues} from "./AudioCues"
 import {CHOREOGRAPH_DEV_MISSING_FUNCTION, CHOREOGRAPH_FUNCTION, ChoreographClient} from "./ChoreographClient"
-import {ComposeFlow} from "./ComposeFlow"
+import {type ChooseMode, ComposeFlow} from "./ComposeFlow"
+import {LogoLibrary} from "./LogoLibrary"
 import {PromptCard} from "./PromptCard"
 import {ShowPlayer} from "./ShowPlayer"
 import * as Theme from "./SkycueTheme"
@@ -189,12 +193,20 @@ export class ConsoleUI extends BaseScriptComponent {
   private client: ChoreographClient | null = null
   private readonly composeListeners: Array<() => void> = []
   private card: PromptCard | null = null
+  private library: LogoLibrary | null = null
   private busy = false
   private issueOpen = false
-  private choosing = false
-  /** Recede of the chips (issue open or chooser up) and of Compose (issue open): 1 -> 0.5 over the UI fade. */
+  private chooseMode: ChooseMode = "none"
+  /**
+   * Recede (1 -> 0.5 over the UI fade, with inputPaused): the chips (issue open or anything in the card slot),
+   * Compose (issue open, Logos card), the scrub column (chooser, Logos card) and play (Logos card).
+   */
   private readonly chipRecede = {level: 1, from: 1, to: 1, start: 0}
   private readonly composeRecede = {level: 1, from: 1, to: 1, start: 0}
+  private readonly scrubRecede = {level: 1, from: 1, to: 1, start: 0}
+  private readonly playRecede = {level: 1, from: 1, to: 1, start: 0}
+  private playObj: SceneObject | null = null
+  private scrubColumnObj: SceneObject | null = null
 
   private syncingSlider = false
   private scrubbing = false
@@ -255,9 +267,24 @@ export class ConsoleUI extends BaseScriptComponent {
     return this.chipRecede.level
   }
 
-  /** Opacity of Compose: 1, or 0.5 while an issue is open (tests read this). */
+  /** Opacity of Compose: 1, or 0.5 while an issue is open or the Logos card is up (tests read this). */
   get composeRecedeLevel(): number {
     return this.composeRecede.level
+  }
+
+  /** Opacity of the scrub column: 1, or 0.5 while the chooser or the Logos card is up (tests read this). */
+  get scrubRecedeLevel(): number {
+    return this.scrubRecede.level
+  }
+
+  /** Opacity of play: 1, or 0.5 while the Logos card is up (tests read this). */
+  get playRecedeLevel(): number {
+    return this.playRecede.level
+  }
+
+  /** The logo library (tests set its dev mock). */
+  get logoLibrary(): LogoLibrary | null {
+    return this.library
   }
 
   /** The AI client (tests set its dev mock). */
@@ -382,6 +409,8 @@ export class ConsoleUI extends BaseScriptComponent {
     }
     const [sceneLabelObj, scrubColumnObj, scrubObj, timeLabelObj, playObj, skyObj, chipOpeningObj, chipCelebrationObj] =
       nodes as SceneObject[]
+    this.playObj = playObj
+    this.scrubColumnObj = scrubColumnObj
 
     Theme.useFont(this.font)
     this.place(host)
@@ -448,20 +477,30 @@ export class ConsoleUI extends BaseScriptComponent {
     this.card = new PromptCard(host, CONSOLE_ZONE.widthCm, this, this.font, {tick: () => this.tick(), hover: (on) => this.hover(on)})
     this.card.build()
     this.client = new ChoreographClient(this, CHOREOGRAPH_FUNCTION)
+    this.library = new LogoLibrary(this, this.client)
     this.flow = new ComposeFlow(this.player, this.card, this.client, {
       began: () => this.composeListeners.forEach((cb) => cb()),
-      setChoosing: (on) => {
-        this.choosing = on
+      setChoosing: (mode) => {
+        this.chooseMode = mode
         this.applyInputState()
       },
+      delay: (seconds, fn) => {
+        const e = this.createEvent("DelayedCallbackEvent") as DelayedCallbackEvent
+        e.bind(fn)
+        e.reset(seconds)
+      },
+      statusFit: () => ({widthCm: CONTENT_W, capCm: Theme.capCm("label", this.eyeDistanceCm)}),
       setBusy: (b) => this.setBusy(b),
       holdStatus: (t, k) => this.holdStatus(t, k),
       flashStatus: (t, k, q) => this.flashStatus(t, k, q),
       clearStatus: () => this.clearStatus(),
-    })
+    }, this.library)
     const flow = this.flow
     this.card.onUseSample(() => this.press("use sample", () => this.pressChoice(() => flow.useSample())))
     this.card.onYourIdea(() => this.press("your idea", () => this.pressChoice(() => flow.yourIdea())))
+    this.card.onLogos(() => this.press("logos", () => flow.logos()))
+    this.card.onLogoPick((i) => this.press(`logo ${i + 1}`, () => flow.pickLogo(i)))
+    this.card.onLogosBack(() => this.press("logos back", () => flow.logosBack()))
 
     this.player.onChange(() => this.refresh())
     this.player.onShowStart(() => this.audio.playSwell())
@@ -758,20 +797,31 @@ export class ConsoleUI extends BaseScriptComponent {
   }
 
   private applyInputState(): void {
-    for (const e of [this.playButton, this.skyButton, this.slider]) {
-      if (e) {
-        e.inputPaused = this.busy
-      }
+    const mode = this.chooseMode
+    const logos = mode === "logos"
+    // At most 6 live targets: chooser = play, Sky, Compose + 3 choices; Logos card = Sky + 4 tiles + Back.
+    const scrubAway = mode === "chooser" || logos
+    if (this.playButton) {
+      this.playButton.inputPaused = this.busy || logos
+    }
+    if (this.skyButton) {
+      this.skyButton.inputPaused = this.busy
+    }
+    if (this.slider) {
+      this.slider.inputPaused = this.busy || scrubAway
     }
     // The chooser keeps Compose live (it closes the chooser) and pauses the chips.
     for (const chip of this.chips.values()) {
-      chip.inputPaused = this.busy || this.issueOpen || this.choosing
+      chip.inputPaused = this.busy || this.issueOpen || mode !== "none"
     }
     if (this.composeButton) {
-      this.composeButton.inputPaused = this.busy || this.issueOpen
+      this.composeButton.inputPaused = this.busy || this.issueOpen || logos
     }
-    this.aimRecede(this.chipRecede, this.issueOpen || this.choosing ? Intensity.consoleDimmed : 1, "chips")
-    this.aimRecede(this.composeRecede, this.issueOpen ? Intensity.consoleDimmed : 1, "Compose")
+    const dim = Intensity.consoleDimmed
+    this.aimRecede(this.chipRecede, this.issueOpen || mode !== "none" ? dim : 1, "chips")
+    this.aimRecede(this.composeRecede, this.issueOpen || logos ? dim : 1, "Compose")
+    this.aimRecede(this.scrubRecede, scrubAway ? dim : 1, "scrub")
+    this.aimRecede(this.playRecede, logos ? dim : 1, "play")
   }
 
   private aimRecede(r: {level: number; from: number; to: number; start: number}, target: number, what: string): void {
@@ -885,6 +935,12 @@ export class ConsoleUI extends BaseScriptComponent {
     }
     if (this.stepRecede(this.composeRecede, now) && this.composeObj) {
       this.fadeGroup().setOpacityScale(this.composeObj, this.composeRecede.level)
+    }
+    if (this.stepRecede(this.scrubRecede, now) && this.scrubColumnObj) {
+      this.fadeGroup().setOpacityScale(this.scrubColumnObj, this.scrubRecede.level)
+    }
+    if (this.stepRecede(this.playRecede, now) && this.playObj) {
+      this.fadeGroup().setOpacityScale(this.playObj, this.playRecede.level)
     }
   }
 

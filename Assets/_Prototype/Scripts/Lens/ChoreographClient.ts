@@ -12,7 +12,8 @@
 // failure (no network, sign-in refused, function missing or erroring, a slow
 // model, an unreadable answer) resolves to {ok: false}; the caller plays
 // Opening and shows the fallback copy, so the demo never depends on the
-// network. Logs carry only status, latency and the prompt length: never the
+// network. LogoLibrary (L1) reads the logos bucket with the same signed-in
+// client (signedInClient). Logs carry only status, latency and the prompt length: never the
 // prompt text, tokens or keys. Only the publishable key (in the
 // SupabaseProject asset) is in the Lens.
 
@@ -144,6 +145,19 @@ export class ChoreographClient {
     return readResponse(data)
   }
 
+  /**
+   * The signed-in Snap Cloud client, shared with LogoLibrary (L1) so there is
+   * one session; null when sign-in fails. Never rejects.
+   */
+  async signedInClient(): Promise<SupabaseClient | null> {
+    try {
+      return (await this.ensureSignedIn()) ? this.client : null
+    } catch (e) {
+      print(`${TAG} sign-in threw: ${errorText(e)}`)
+      return null
+    }
+  }
+
   /** Signs in once and reuses the session. Retries the Snapchat token a few times (it can lag at start). */
   private ensureSignedIn(): Promise<boolean> {
     if (!this.signedIn) {
@@ -210,7 +224,8 @@ export function readResponse(data: unknown): CallResult {
   if (!Array.isArray(scenes) || scenes.length === 0) {
     return failure("spec has no scenes")
   }
-  const {spec, changes} = validateShowSpec(r.spec)
+  // fromAi: a logoId is dropped, so the AI can only choose the built-in SKYCUE mark (L1).
+  const {spec, changes} = validateShowSpec(r.spec, {fromAi: true})
   return {
     ok: true,
     spec,

@@ -10,6 +10,7 @@ import {CelebrationConflictRespaceScenario} from "./CelebrationConflictRespaceSc
 import {ConsoleButtonsScenario} from "./ConsoleButtonsScenario"
 import {CrossfireSlowdownScenario} from "./CrossfireSlowdownScenario"
 import {FixAllScenario} from "./FixAllScenario"
+import {LogosScenario} from "./LogosScenario"
 import {ConsoleReachIKScenario} from "./ConsoleReachIKScenario"
 import {OpeningLogoScenario} from "./OpeningLogoScenario"
 import {OpeningPlaysScenario} from "./OpeningPlaysScenario"
@@ -59,6 +60,12 @@ export class LeafIndex extends BaseScriptComponent {
       id: "typed-prompt",
       typename: TypedPromptScenario.getTypeName(),
       parameters: {phase: {default: "check", type: "enum", options: ["check", "chooser", "typing", "trimmed"]}},
+    },
+    {
+      // L1: client logos with a mocked library (no network). "finale-sky" runs in Evening Outdoor.
+      id: "logos",
+      typename: LogosScenario.getTypeName(),
+      parameters: {phase: {default: "check", type: "enum", options: ["check", "chooser", "list", "finale", "finale-sky"]}},
     },
     {
       // Spec section 13: run in Evening Outdoor at the reset pose; every other scenario runs in Evening Room.

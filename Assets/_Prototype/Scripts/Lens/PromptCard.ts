@@ -36,17 +36,32 @@
 // each further line fits its rect, so the body rect is sized by whole lines
 // and the footer takes the rest of the card.
 //
+// Logos (L1): the chooser's second row splits into "Your idea" (8.3 cm) and
+// "Logos" (5.2 cm), both 3 cm tall; their labels stay on one line (ElementContent
+// wrap off). Logos turns the card into the Logos card: "Pick a logo" and a
+// 5 x 2 cm Back on the top row, then up to four 6.75 x 2.95 cm tiles in two
+// rows, 0.3 cm apart. A tile shows the logo as a small dot preview, its real
+// drone points (Shapes.buildFormation at the finale size) in the finale color,
+// above its name in `text` (fitted to the tile's 6.15 cm, never shrunk). A
+// rejected file shows no dots and its name in textMuted; picking it shows the
+// reason. While loading or when the bucket is empty, the tile area says so.
+// Tiles are UIKit System 3 Rectangle Secondary buttons (hover highlight, press
+// state); the card has at most 5 live targets (4 tiles and Back).
+//
 // Built at runtime under the console host; UIKit's Frame draws the plate.
 
 import {Button} from "UIKit.lspkg/Scripts/Components/Button/Button"
 import {VisibilityGroup} from "UIKit.lspkg/Scripts/Utility/VisibilityGroup"
 import {createChildSceneObjectWithParentLayer} from "UIKit.lspkg/Scripts/Utility/SceneUtilities"
 
-import {PROMPT_MAX_CHARS} from "../Core/ShowSpec"
+import {buildFormation} from "../Core/Shapes"
+import {LOGO_FINALE_SCENE, PROMPT_MAX_CHARS} from "../Core/ShowSpec"
+import {type SvgLogoResult, fitLogoName} from "../Core/SvgLogo"
 import {Copy, Layout, type TokenColorName, smoothstep} from "../Core/Tokens"
 import * as Theme from "./SkycueTheme"
 import {START_VIEWPOINT_LOCAL} from "./StagePlacement"
 import {brandLabel, fixedFrame} from "./UiLayout"
+import {RibbonMesh} from "./VenueBlueprint"
 
 const TAG = "[PromptCard]"
 
@@ -73,10 +88,36 @@ export const PROMPT_CARD = {
   /** Chooser: the top line, then two full-width primary-size buttons. */
   chooserLineCm: 1.75,
   buttonCm: Layout.primaryButtonMinHeightCm,
+  /** Chooser second row (L1): "Your idea" and "Logos", 0.5 cm apart, filling the 14 cm. */
+  yourIdeaWCm: 8.3,
+  logosWCm: 5.2,
+  /** Logos card (L1): top row (title and Back), tiles, gaps. */
+  logosBarCm: 2.0,
+  backWCm: 5.0,
+  tileWCm: 6.75,
+  tileHCm: 2.95,
+  tileGapXCm: 0.5,
+  tileGapYCm: 0.3,
+  /**
+   * Inside a tile: the name row at the bottom and the dot preview above it.
+   * The Text centers the cap height in its box, so the box sits
+   * `tileNameLiftCm` above the tile's bottom edge to keep descenders inside
+   * (measured in the L1 screenshot); the preview fills the rest, 0.15 cm
+   * under the top edge.
+   */
+  tileNameHCm: 1.2,
+  tileNameLiftCm: 0.63,
+  tilePadCm: 0.3,
+  previewHCm: 0.95,
 } as const
 const INNER_W = PROMPT_CARD.widthCm - 2 * PROMPT_CARD.marginCm
 const INNER_H = PROMPT_CARD.heightCm - 2 * PROMPT_CARD.marginCm
 const CONTENT_Z_LIFT = 0.6
+/** Logos card tiles (L1): the name and the dots sit just in front of the tile button's face. */
+const TILE_FACE_Z = 0.55
+const TILE_NAME_W = PROMPT_CARD.tileWCm - 2 * PROMPT_CARD.tilePadCm
+/** Center of the dot preview box: above the name row, 0.15 cm under the tile's top edge. */
+const PREVIEW_CENTER_Y = PROMPT_CARD.tileHCm / 2 - 0.15 - PROMPT_CARD.previewHCm / 2
 /** Chooser rows share what is left of the inner height: (8.5 - 1.75 - 2 x 3) / 2 = 0.375 cm (at least 0.3). */
 const CHOOSER_GAP = (INNER_H - PROMPT_CARD.chooserLineCm - 2 * PROMPT_CARD.buttonCm) / 2
 
@@ -86,10 +127,33 @@ export interface CardFeedback {
   hover(on: boolean): void
 }
 
-export type PromptCardMode = "hidden" | "prompt" | "message" | "chooser" | "typing"
+export type PromptCardMode = "hidden" | "prompt" | "message" | "chooser" | "typing" | "logos"
 
 /** Scene object names of the chooser's buttons (LEAF finds them by name). */
-export const CHOOSER_NAMES = {useSample: "ComposeUseSample", yourIdea: "ComposeYourIdea"} as const
+export const CHOOSER_NAMES = {useSample: "ComposeUseSample", yourIdea: "ComposeYourIdea", logos: "ComposeLogos"} as const
+
+/** Scene object names on the Logos card (L1; LEAF finds them by name): tiles "LogoTile0".."LogoTile3" and Back. */
+export const LOGO_CARD_NAMES = {tile: (i: number) => `LogoTile${i}`, back: "LogosBack"} as const
+export const LOGO_TILES = 4
+
+/** One tile on the Logos card. */
+export interface LogoTile {
+  /** File name in the bucket (the logoId). */
+  id: string
+  result: SvgLogoResult
+}
+
+/** What the Logos card shows: loading, the tiles, or an empty bucket. */
+export type LogoCardState = "loading" | "list" | "empty"
+
+interface TileParts {
+  obj: SceneObject
+  button: Button
+  name: Text
+  preview: RenderMeshVisual
+  /** Points drawn in the preview (tests read this). */
+  dots: number
+}
 
 export class PromptCard {
   private card: SceneObject | null = null
@@ -117,8 +181,20 @@ export class PromptCard {
   private chooserLine: Text | null = null
   private useSampleButton: Button | null = null
   private yourIdeaButton: Button | null = null
+  private logosButton: Button | null = null
   private readonly useSampleListeners: Array<() => void> = []
   private readonly yourIdeaListeners: Array<() => void> = []
+  private readonly logosListeners: Array<() => void> = []
+  private logosRoot: SceneObject | null = null
+  private logosTitle: Text | null = null
+  private logosNote: Text | null = null
+  private backButton: Button | null = null
+  private readonly tiles: TileParts[] = []
+  private readonly tileIds: string[] = []
+  private logoState: LogoCardState = "loading"
+  private readonly pickListeners: Array<(index: number) => void> = []
+  private readonly backListeners: Array<() => void> = []
+  private dotMaterial: Material | null = null
 
   /**
    * @param consoleHost - The console's SceneObject (child of StageRoot); the card is built under it.
@@ -140,10 +216,13 @@ export class PromptCard {
     return this.visible
   }
 
-  /** The card's text as shown: [headline, body] (tests read this). In the chooser: [top line, ""]. */
+  /** The card's text as shown: [headline, body] (tests read this). In the chooser: [top line, ""]. On the Logos card: [title, tile-area note]. */
   get text(): string[] {
     if (this.mode === "chooser") {
       return [this.chooserLine ? this.chooserLine.text : "", ""]
+    }
+    if (this.mode === "logos") {
+      return [this.logosTitle ? this.logosTitle.text : "", this.logosNote && this.logosNote.getSceneObject().enabled ? this.logosNote.text : ""]
     }
     return [this.headline ? this.headline.text : "", this.body ? this.body.text : ""]
   }
@@ -159,19 +238,43 @@ export class PromptCard {
     return this.visible ? this.mode : "hidden"
   }
 
-  /** The chooser's buttons that take input now, by scene object name (tests read this). */
+  /** The card's buttons that take input now, by scene object name (tests read this). */
   get liveTargets(): string[] {
-    if (!this.visible || this.mode !== "chooser") {
+    if (!this.visible) {
       return []
     }
     const out: string[] = []
-    if (this.useSampleButton && !this.useSampleButton.inputPaused) {
-      out.push(CHOOSER_NAMES.useSample)
+    const add = (name: string, b: Button | null) => {
+      if (b && !b.inputPaused) {
+        out.push(name)
+      }
     }
-    if (this.yourIdeaButton && !this.yourIdeaButton.inputPaused) {
-      out.push(CHOOSER_NAMES.yourIdea)
+    add(CHOOSER_NAMES.useSample, this.useSampleButton)
+    add(CHOOSER_NAMES.yourIdea, this.yourIdeaButton)
+    add(CHOOSER_NAMES.logos, this.logosButton)
+    for (let i = 0; i < this.tiles.length; i++) {
+      add(LOGO_CARD_NAMES.tile(i), this.tiles[i].button)
+    }
+    add(LOGO_CARD_NAMES.back, this.backButton)
+    return out
+  }
+
+  /** The Logos card's tiles as shown: file id, fitted name, its color token and the dots drawn (tests read this). */
+  get logoTiles(): Array<{id: string; name: string; token: TokenColorName; dots: number}> {
+    if (!this.visible || this.mode !== "logos") {
+      return []
+    }
+    const out: Array<{id: string; name: string; token: TokenColorName; dots: number}> = []
+    for (let i = 0; i < this.tileIds.length; i++) {
+      const t = this.tiles[i]
+      out.push({id: this.tileIds[i], name: t.name.text, token: t.dots > 0 ? "text" : "textMuted", dots: t.dots})
     }
     return out
+  }
+
+  /** The Logos card's state (tests read this). */
+  get logoCardState(): LogoCardState {
+    return this.logoState
   }
 
   onUseSample(cb: () => void): void {
@@ -180,6 +283,19 @@ export class PromptCard {
 
   onYourIdea(cb: () => void): void {
     this.yourIdeaListeners.push(cb)
+  }
+
+  onLogos(cb: () => void): void {
+    this.logosListeners.push(cb)
+  }
+
+  /** A tile was picked: its index in the last showLogos list. */
+  onLogoPick(cb: (index: number) => void): void {
+    this.pickListeners.push(cb)
+  }
+
+  onLogosBack(cb: () => void): void {
+    this.backListeners.push(cb)
   }
 
   build(): void {
@@ -230,6 +346,7 @@ export class PromptCard {
 
     this.layoutBody(false)
     this.buildChooser(content)
+    this.buildLogos(content)
     this.logFit()
     print(
       `${TAG} built: ${PROMPT_CARD.widthCm} x ${PROMPT_CARD.heightCm} cm (inner ${INNER_W} x ${INNER_H}), docked ` +
@@ -258,6 +375,38 @@ export class PromptCard {
     this.setMode("chooser")
     if (this.chooserLine) {
       this.chooserLine.text = Copy.nextSample(sampleTitle)
+    }
+    this.group?.refresh()
+    this.holdUntil = Infinity
+    this.appear()
+  }
+
+  /**
+   * The Logos card (L1): "Pick a logo" and Back, then the tiles (state "list"),
+   * or "Loading logos…" / "No logos yet" in the tile area. Stays until replaced
+   * or hidden.
+   */
+  showLogos(state: LogoCardState, tiles: readonly LogoTile[]): void {
+    this.setMode("logos")
+    this.logoState = state
+    if (this.logosTitle) {
+      this.logosTitle.text = Copy.pickLogo
+    }
+    if (this.logosNote) {
+      this.logosNote.text = state === "loading" ? Copy.logosLoading : Copy.noLogos
+      this.logosNote.getSceneObject().enabled = state !== "list"
+    }
+    this.tileIds.length = 0
+    const shown = state === "list" ? tiles.slice(0, LOGO_TILES) : []
+    for (let i = 0; i < this.tiles.length; i++) {
+      const t = this.tiles[i]
+      const data = i < shown.length ? shown[i] : null
+      t.obj.enabled = data !== null
+      t.button.inputPaused = data === null
+      if (data) {
+        this.tileIds.push(data.id)
+        this.fillTile(t, data)
+      }
     }
     this.group?.refresh()
     this.holdUntil = Infinity
@@ -336,6 +485,9 @@ export class PromptCard {
       if (this.chooser && this.mode !== "chooser") {
         this.chooser.enabled = false
       }
+      if (this.logosRoot && this.mode !== "logos") {
+        this.logosRoot.enabled = false
+      }
     }
   }
 
@@ -360,12 +512,16 @@ export class PromptCard {
   private setMode(mode: PromptCardMode): void {
     this.mode = mode
     const chooser = mode === "chooser"
+    const logos = mode === "logos"
     if (this.chooser) {
       this.chooser.enabled = chooser
     }
+    if (this.logosRoot) {
+      this.logosRoot.enabled = logos
+    }
     if (this.headline && this.body) {
-      this.headline.getSceneObject().enabled = !chooser
-      this.body.getSceneObject().enabled = !chooser
+      this.headline.getSceneObject().enabled = !chooser && !logos
+      this.body.getSceneObject().enabled = !chooser && !logos
     }
     if (this.footer) {
       this.footer.getSceneObject().enabled = mode === "typing"
@@ -373,17 +529,23 @@ export class PromptCard {
     if (mode !== "typing") {
       this.bodyLines = 0
     }
-    this.pauseButtons(!chooser)
+    this.pauseButtons(!chooser, !logos)
     // The fade group must pick up what was just enabled.
     this.group?.refresh()
   }
 
-  private pauseButtons(paused: boolean): void {
-    if (this.useSampleButton) {
-      this.useSampleButton.inputPaused = paused
+  /** Chooser buttons, and the Logos card's Back and tiles (a tile also needs a logo to show: showLogos). */
+  private pauseButtons(chooserPaused: boolean, logosPaused: boolean = true): void {
+    for (const b of [this.useSampleButton, this.yourIdeaButton, this.logosButton]) {
+      if (b) {
+        b.inputPaused = chooserPaused
+      }
     }
-    if (this.yourIdeaButton) {
-      this.yourIdeaButton.inputPaused = paused
+    if (this.backButton) {
+      this.backButton.inputPaused = logosPaused
+    }
+    for (let i = 0; i < this.tiles.length; i++) {
+      this.tiles[i].button.inputPaused = logosPaused || i >= this.tileIds.length
     }
   }
 
@@ -407,29 +569,177 @@ export class PromptCard {
 
     const buttonY = (row: number): number =>
       top - PROMPT_CARD.chooserLineCm - CHOOSER_GAP - PROMPT_CARD.buttonCm / 2 - row * (PROMPT_CARD.buttonCm + CHOOSER_GAP)
-    this.useSampleButton = this.chooserButton(root, CHOOSER_NAMES.useSample, Copy.useSample, buttonY(0), this.useSampleListeners)
-    this.yourIdeaButton = this.chooserButton(root, CHOOSER_NAMES.yourIdea, Copy.yourIdea, buttonY(1), this.yourIdeaListeners)
+    this.useSampleButton = this.chooserButton(root, CHOOSER_NAMES.useSample, Copy.useSample, 0, buttonY(0), INNER_W, PROMPT_CARD.buttonCm, "chooser", this.useSampleListeners)
+    // Second row (L1): Your idea and Logos share the 14 cm, 0.5 cm apart.
+    const ideaX = -INNER_W / 2 + PROMPT_CARD.yourIdeaWCm / 2
+    const logosX = INNER_W / 2 - PROMPT_CARD.logosWCm / 2
+    this.yourIdeaButton = this.chooserButton(root, CHOOSER_NAMES.yourIdea, Copy.yourIdea, ideaX, buttonY(1), PROMPT_CARD.yourIdeaWCm, PROMPT_CARD.buttonCm, "chooser", this.yourIdeaListeners)
+    this.logosButton = this.chooserButton(root, CHOOSER_NAMES.logos, Copy.logos, logosX, buttonY(1), PROMPT_CARD.logosWCm, PROMPT_CARD.buttonCm, "chooser", this.logosListeners)
     this.chooser = root
   }
 
-  private chooserButton(parent: SceneObject, name: string, label: string, y: number, listeners: Array<() => void>): Button {
+  private chooserButton(
+    parent: SceneObject,
+    name: string,
+    label: string,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    mode: PromptCardMode,
+    listeners: Array<() => void>,
+  ): Button {
     const obj = createChildSceneObjectWithParentLayer(name, parent)
-    obj.getTransform().setLocalPosition(new vec3(0, y, 0))
+    obj.getTransform().setLocalPosition(new vec3(x, y, 0))
     const button = obj.createComponent(Button.getTypeName()) as Button
     button.setVariant({theme: "System3", shape: "Capsule", style: "Secondary"})
-    button.size = new vec3(INNER_W, PROMPT_CARD.buttonCm, 1)
+    button.size = new vec3(w, h, 1)
     button.initialize()
-    brandLabel(this.owner, obj, label, Theme.textSize("label", this.distanceCm), this.font, Theme.fontWeight("label"))
-    button.onTriggerDown.add(() => this.feedback.tick())
-    button.onHoverEnter.add(() => this.feedback.hover(true))
-    button.onHoverExit.add(() => this.feedback.hover(false))
-    button.onTriggerUp.add(() => {
-      if (this.visible && this.mode === "chooser") {
+    const content = brandLabel(this.owner, obj, label, Theme.textSize("label", this.distanceCm), this.font, Theme.fontWeight("label"))
+    // One line always: a narrow button's label may reach into its padding, never wrap (L1).
+    content.wrapText = false
+    this.wireButton(button, () => {
+      if (this.visible && this.mode === mode) {
         listeners.forEach((cb) => cb())
       }
     })
-    button.inputPaused = true
     return button
+  }
+
+  private wireButton(button: Button, up: () => void): void {
+    button.onTriggerDown.add(() => this.feedback.tick())
+    button.onHoverEnter.add(() => this.feedback.hover(true))
+    button.onHoverExit.add(() => this.feedback.hover(false))
+    button.onTriggerUp.add(up)
+    button.inputPaused = true
+  }
+
+  /** The Logos card (L1): title and Back on the top row, four tiles below, and the tile-area note. */
+  private buildLogos(content: SceneObject): void {
+    const root = createChildSceneObjectWithParentLayer("PromptLogos", content)
+    const top = INNER_H / 2
+    const barY = top - PROMPT_CARD.logosBarCm / 2
+
+    const titleObj = createChildSceneObjectWithParentLayer("LogosTitle", root)
+    const title = titleObj.createComponent("Component.Text") as Text
+    Theme.styleTextAt(title, "label", "textMuted", this.distanceCm)
+    title.horizontalAlignment = HorizontalAlignment.Left
+    title.verticalAlignment = VerticalAlignment.Center
+    title.horizontalOverflow = HorizontalOverflow.Overflow
+    title.verticalOverflow = VerticalOverflow.Overflow
+    const titleW = INNER_W - PROMPT_CARD.backWCm - PROMPT_CARD.tileGapXCm
+    title.layoutRect = Rect.create(-INNER_W / 2, -INNER_W / 2 + titleW, top - PROMPT_CARD.logosBarCm, top)
+    this.logosTitle = title
+
+    const backX = INNER_W / 2 - PROMPT_CARD.backWCm / 2
+    this.backButton = this.chooserButton(root, LOGO_CARD_NAMES.back, Copy.back, backX, barY, PROMPT_CARD.backWCm, PROMPT_CARD.logosBarCm, "logos", this.backListeners)
+
+    const tilesTop = top - PROMPT_CARD.logosBarCm - PROMPT_CARD.tileGapYCm
+    const noteObj = createChildSceneObjectWithParentLayer("LogosNote", root)
+    const note = noteObj.createComponent("Component.Text") as Text
+    Theme.styleTextAt(note, "label", "textMuted", this.distanceCm)
+    note.horizontalAlignment = HorizontalAlignment.Center
+    note.verticalAlignment = VerticalAlignment.Center
+    note.horizontalOverflow = HorizontalOverflow.Overflow
+    note.verticalOverflow = VerticalOverflow.Overflow
+    note.layoutRect = Rect.create(-INNER_W / 2, INNER_W / 2, -INNER_H / 2, tilesTop)
+    this.logosNote = note
+
+    const mat = requireAsset("../../Materials/BlueprintLine.mat") as Material
+    this.dotMaterial = mat.clone()
+    this.dotMaterial.mainPass.baseColor = new vec4(1, 1, 1, 1)
+
+    for (let i = 0; i < LOGO_TILES; i++) {
+      const col = i % 2
+      const row = Math.floor(i / 2)
+      const x = (col === 0 ? -1 : 1) * (PROMPT_CARD.tileWCm + PROMPT_CARD.tileGapXCm) / 2
+      const y = tilesTop - PROMPT_CARD.tileHCm / 2 - row * (PROMPT_CARD.tileHCm + PROMPT_CARD.tileGapYCm)
+      this.tiles.push(this.buildTile(root, i, x, y))
+    }
+    root.enabled = true
+    this.logosRoot = root
+  }
+
+  private buildTile(parent: SceneObject, index: number, x: number, y: number): TileParts {
+    const obj = createChildSceneObjectWithParentLayer(LOGO_CARD_NAMES.tile(index), parent)
+    obj.getTransform().setLocalPosition(new vec3(x, y, 0))
+    const button = obj.createComponent(Button.getTypeName()) as Button
+    button.setVariant({theme: "System3", shape: "Rectangle", style: "Secondary"})
+    button.size = new vec3(PROMPT_CARD.tileWCm, PROMPT_CARD.tileHCm, 1)
+    button.initialize()
+    this.wireButton(button, () => {
+      if (this.visible && this.mode === "logos" && index < this.tileIds.length) {
+        this.pickListeners.forEach((cb) => cb(index))
+      }
+    })
+    // In front of the button's face (its depth is 1 cm, centered).
+    const faceZ = TILE_FACE_Z
+    const nameObj = createChildSceneObjectWithParentLayer("LogoTileName", obj)
+    nameObj.getTransform().setLocalPosition(new vec3(0, 0, faceZ))
+    const name = nameObj.createComponent("Component.Text") as Text
+    Theme.styleTextAt(name, "label", "text", this.distanceCm)
+    name.horizontalAlignment = HorizontalAlignment.Center
+    name.verticalAlignment = VerticalAlignment.Center
+    name.horizontalOverflow = HorizontalOverflow.Overflow
+    name.verticalOverflow = VerticalOverflow.Overflow
+    const nameBottom = -PROMPT_CARD.tileHCm / 2 + PROMPT_CARD.tileNameLiftCm
+    name.layoutRect = Rect.create(-TILE_NAME_W / 2, TILE_NAME_W / 2, nameBottom, nameBottom + PROMPT_CARD.tileNameHCm)
+    const previewObj = createChildSceneObjectWithParentLayer("LogoTilePreview", obj)
+    previewObj.getTransform().setLocalPosition(new vec3(0, PREVIEW_CENTER_Y, faceZ))
+    const preview = previewObj.createComponent("Component.RenderMeshVisual") as RenderMeshVisual
+    if (this.dotMaterial) {
+      preview.mainMaterial = this.dotMaterial
+    }
+    return {obj, button, name, preview, dots: 0}
+  }
+
+  /** A tile's name and dot preview: the logo's drone points at the finale size, fitted into the preview box. */
+  private fillTile(t: TileParts, data: LogoTile): void {
+    const capCm = Theme.capCm("label", this.distanceCm)
+    t.name.text = fitLogoName(data.id, (n) => n, TILE_NAME_W, capCm)
+    const ok = data.result.ok && data.result.logo !== null
+    t.name.textFill.color = Theme.color(ok ? "text" : "textMuted")
+    t.dots = 0
+    if (!ok) {
+      t.preview.enabled = false
+      return
+    }
+    const f = buildFormation({
+      shape: "logo",
+      logoId: data.id,
+      sizeM: LOGO_FINALE_SCENE.sizeM,
+      spacingM: 2,
+      minSeparationM: 1.5,
+      maxPoints: 300,
+      seed: 1,
+    })
+    let minX = Infinity
+    let maxX = -Infinity
+    let minY = Infinity
+    let maxY = -Infinity
+    for (const p of f.points) {
+      minX = Math.min(minX, p.x)
+      maxX = Math.max(maxX, p.x)
+      minY = Math.min(minY, p.y)
+      maxY = Math.max(maxY, p.y)
+    }
+    const boxW = PROMPT_CARD.tileWCm - 2 * PROMPT_CARD.tilePadCm
+    const boxH = PROMPT_CARD.previewHCm
+    const k = Math.min(boxW / Math.max(maxX - minX, 1e-6), boxH / Math.max(maxY - minY, 1e-6))
+    const cx = (minX + maxX) / 2
+    const cy = (minY + maxY) / 2
+    // Dots about half the typical spacing, so neighbors stay apart.
+    const dot = Math.min(0.12, Math.max(0.05, 0.6 * f.spacingM * k))
+    const mesh = new RibbonMesh({x: 0, y: 0, z: 1000})
+    const c = Theme.light(LOGO_FINALE_SCENE.color)
+    for (const p of f.points) {
+      const px = (p.x - cx) * k
+      const py = (p.y - cy) * k
+      mesh.segment({x: px - dot / 2, y: py, z: 0}, {x: px + dot / 2, y: py, z: 0}, dot, c)
+    }
+    t.preview.mesh = mesh.finish()
+    t.preview.enabled = true
+    t.dots = f.points.length
   }
 
   private setText(headline: string, body: string, token: TokenColorName, withHeadline: boolean | "text" | "textMuted"): void {

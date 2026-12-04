@@ -27,6 +27,8 @@ export const CONTROL = {
   /** The Compose chooser's buttons on the prompt card (decision after P5r). */
   useSample: "ComposeUseSample",
   yourIdea: "ComposeYourIdea",
+  /** L1: the chooser's third button. */
+  logos: "ComposeLogos",
   fix: "CardFix",
 } as const
 

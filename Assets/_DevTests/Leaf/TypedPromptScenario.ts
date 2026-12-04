@@ -8,9 +8,10 @@
 // through PromptKeyboard.devType / devDone, the same handlers the system
 // calls (typing on the Mac keyboard was verified by hand, Dec 3, 2026).
 //
-//   chooser       Compose opens it: "Next: <sample>", Use sample, Your idea;
-//                 exactly 6 live targets (play, Sky, scrub, Compose and the
-//                 two choices), the chips paused at 50 %, the show paused.
+//   chooser       Compose opens it: "Next: <sample>", Use sample, Your idea,
+//                 Logos (L1); exactly 6 live targets (play, Sky, Compose and
+//                 the three choices), the chips and scrub paused at 50 %, the
+//                 show paused.
 //                 Compose again closes it and the show plays on.
 //   keyboard      Your idea requests the system keyboard (Text, Done); the card
 //                 shows the hint, then the typed words as they come. Closing the
@@ -103,8 +104,11 @@ export class TypedPromptScenario extends Scenario {
       expect(card.shownMode).toBe("chooser")
       expect(card.text[0]).toBe(Copy.nextSample(SAMPLE_TITLES[flow.nextSampleIndex]))
       const live = r.ui.liveTargets
-      expect(live.join(",")).toBe(["PlayPause", "Sky", "Scrub", "Compose", CONTROL.useSample, CONTROL.yourIdea].join(","))
+      // L1: a third choice, Logos; the scrub recedes so 6 targets stay live.
+      expect(live.join(",")).toBe(["PlayPause", "Sky", "Compose", CONTROL.useSample, CONTROL.yourIdea, CONTROL.logos].join(","))
       expect(r.ui.inputPausedByControl["Chip opening"] && r.ui.inputPausedByControl["Chip celebration"]).toBe(true)
+      expect(r.ui.inputPausedByControl["Scrub"]).toBe(true)
+      expect(r.ui.scrubRecedeLevel).toBeCloseTo(0.5, 3)
       expect(r.ui.recedeLevel).toBeCloseTo(0.5, 3)
       expect(r.ui.composeRecedeLevel).toBeCloseTo(1, 3)
       expect(r.player.isPlaying).toBe(false)
@@ -231,7 +235,7 @@ export class TypedPromptScenario extends Scenario {
       expect(longCard.length <= PROMPT_CARD.promptChars + 2).toBe(true)
 
       print(
-        `${TAG} chooser: "${Copy.nextSample(SAMPLE_TITLES[0])}", live targets ${live.length} (${live.join(", ")}), chips paused at 50 %, ` +
+        `${TAG} chooser: "${Copy.nextSample(SAMPLE_TITLES[0])}", live targets ${live.length} (${live.join(", ")}), chips and scrub paused at 50 %, ` +
           `Compose closes it and the show plays on | keyboard requested, system shown ${systemOpened}, system close: ${backOnClose}, ` +
           `empty Done: back to the chooser | counter on open "${openFooter.text}" (${openFooter.token}), every keystroke ` +
           `${IDEA.length - counterMisses} of ${IDEA.length} right | your idea (${IDEA.length} chars) typing card ${typedCard}, ` +

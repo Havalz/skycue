@@ -31,6 +31,7 @@
 import {assignMinSquaredSteps} from "./Assignment"
 import {buildFormationSteps, shapeExtent, shapeLabel} from "./Shapes"
 import {type SceneSpec, validateShowSpec} from "./ShowSpec"
+import {registeredLogo} from "./SvgLogo"
 import {DEFAULT_SHOW_COLOR, Motion, type ShowColorName, ShowPalette, hexToRgb01} from "./Tokens"
 import {type Vec3M, Venue, padPositions} from "./Venue"
 
@@ -321,10 +322,14 @@ function* buildSceneSteps(scene: SceneSpec, s: number, N: number, opts: Resolved
     )
   }
 
+  if (scene.shape === "logo" && scene.logoId !== undefined && !registeredLogo(scene.logoId)) {
+    log.push(`scene ${s + 1} (${label}): logo "${scene.logoId}" is not loaded, drawing the SKYCUE mark`)
+  }
   const formation = yield* buildFormationSteps({
     shape: scene.shape,
     sizeM,
     text: scene.text,
+    logoId: scene.logoId,
     spacingM: Math.max(scene.spacingM ?? opts.spacingM, opts.minSeparationM),
     minSeparationM: opts.minSeparationM,
     maxPoints: N,
@@ -489,7 +494,7 @@ function assemble(
 
 /** Largest factor <= 1 that keeps the scene's geometry inside the envelope. */
 function envelopeScale(scene: SceneSpec, center: Vec3M, env: Envelope, seed: number): number {
-  const e = shapeExtent(scene.shape, scene.sizeM, scene.text, seed)
+  const e = shapeExtent(scene.shape, scene.sizeM, scene.text, seed, scene.logoId)
   let k = 1
   if (center.y + e.maxY > env.altitudeMaxM && e.maxY > 0) {
     k = Math.min(k, (env.altitudeMaxM - center.y) / e.maxY)

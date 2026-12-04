@@ -202,6 +202,24 @@ export const Copy = {
   },
   aiSuccess: (seconds: number): string => `Composed by AI · ${formatNumber(seconds)} s`,
   aiFallback: "AI unavailable · playing Opening",
+  // Logos (L1): client logo SVGs from Snap Cloud, picked from the Compose chooser as the show's finale.
+  /** The chooser's third button. */
+  logos: "Logos",
+  /** The Logos card's way back to the chooser. */
+  back: "Back",
+  /** The Logos card's top line, beside Back. */
+  pickLogo: "Pick a logo",
+  /** The Logos card's tile area while it has no tiles: loading, or an empty bucket. */
+  logosLoading: "Loading logos…",
+  noLogos: "No logos yet",
+  /** Card message when the bucket cannot be listed (no sign-in, no network, timeout); split by cardLines. */
+  logosUnavailable: "Logos unavailable · the show plays on",
+  /** Card message for a file that failed the SVG checks; `reason` is a short LogoReject reason. Split by cardLines. */
+  logoRejected: (reason: string): string => `Logo rejected · ${reason}`,
+  /** Status row while a picked logo compiles. */
+  logoPending: (name: string): string => `Logo · ${name}`,
+  /** Status row once the show with the logo finale plays: the name fitted to the row, the logo scene's lit drones. */
+  logoStatus: (name: string, drones: number): string => `Logo · ${name} · ${formatNumber(drones)} drones`,
   /**
    * The status row follows the card number rule too (decision after P5): the closest pass rounds down
    * and shows two decimals within 0.1 of the limit ("Safe · closest pass 1.53 m"). `minM` is the separation limit.

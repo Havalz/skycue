@@ -88,13 +88,30 @@ import {
 import {buildFormation, extentOf} from "../Assets/_Prototype/Scripts/Core/Shapes"
 import {CURVE_STEPS, cumulativeLength, parseSvgPath, sampleByArcLength} from "../Assets/_Prototype/Scripts/Core/SvgPath"
 import {LOGO_MARK} from "../Assets/_Prototype/Scripts/Core/LogoMark"
+import {labelWidthCm} from "../Assets/_Prototype/Scripts/Core/LabelWidth"
 import {
+  LOGO_MAX_BYTES,
+  LogoReject,
+  clearRegisteredLogos,
+  fitLogoName,
+  logoBaseName,
+  parseSvgLogo,
+  registerLogo,
+  registeredLogo,
+  utf8Bytes,
+} from "../Assets/_Prototype/Scripts/Core/SvgLogo"
+import {LOGO_BADGE_SVG, LOGO_FIXTURE_FILES, LOGO_PEAKS_SVG} from "../Assets/_DevTests/Leaf/LogoFixtures"
+import {
+  LOGO_FINALE_SCENE,
+  LOGO_ID_MAX_CHARS,
   PROMPT_MAX_CHARS,
   SHAPE_KINDS,
   SHOW_SPEC_VERSION,
   type ShapeKind,
+  type ShowSpec,
   ShowSpecLimits,
   TEXT_CHARSET,
+  applyLogo,
   cleanPrompt,
   collapsePrompt,
   validateShowSpec,
@@ -2125,6 +2142,245 @@ section("Sky view: site mask of the preview profile (spec section 13, S4)")
     console.log(`  HELLO hold: ${shown} of ${lit} lit drones show, ${lit - shown} hidden behind the gap palms and rooftops`)
     check("HELLO: most of the word shows, the palm crowns hide part of it", shown > lit * 0.5 && shown < lit, `${shown}/${lit}`)
   }
+}
+
+section("Logos: client SVGs, checked like any scene (L1)")
+{
+  clearRegisteredLogos()
+  const doc = (name: string): string => readFileSync(new URL(`../docs/prototype/logos/${name}`, import.meta.url), "utf8")
+  const peaksSvg = doc("peaks.svg")
+  const badgeSvg = doc("badge.svg")
+  check("LEAF fixture copies = docs/prototype/logos (peaks, badge)", LOGO_PEAKS_SVG === peaksSvg && LOGO_BADGE_SVG === badgeSvg)
+  check("LEAF fixtures list both files, oldest first (the library sorts)",
+    LOGO_FIXTURE_FILES.map((f) => f.name).join(",") === "badge.svg,peaks.svg" && LOGO_FIXTURE_FILES[0].createdAt < LOGO_FIXTURE_FILES[1].createdAt)
+  check("test logos are original: no brand words, no text elements", !/<text|font|®|™/i.test(peaksSvg + badgeSvg))
+
+  // Valid paths: the client-style mark.
+  const peaks = parseSvgLogo(peaksSvg)
+  check("peaks.svg is accepted", peaks.ok && peaks.reason === "" && peaks.logo !== null, peaks.detail)
+  const pl = peaks.logo!
+  check("peaks.svg: 3 path elements, 4 subpaths, the root viewBox read",
+    pl.pathElements === 3 && pl.paths.length === 3 && JSON.stringify(pl.viewBox) === "[0,10,200,140]", `${pl.pathElements} ${pl.paths.length} ${pl.viewBox}`)
+  const allPts = pl.paths.flatMap((p) => p.pts)
+  const bx = [Math.min(...allPts.map((q) => q.x)), Math.max(...allPts.map((q) => q.x))]
+  const by = [Math.min(...allPts.map((q) => q.y)), Math.max(...allPts.map((q) => q.y))]
+  check("normalized: centered on its box, largest side 1, z 0",
+    Math.abs(bx[0] + bx[1]) < 1e-9 && Math.abs(by[0] + by[1]) < 1e-9 && Math.abs(Math.max(bx[1] - bx[0], by[1] - by[0]) - 1) < 1e-9 &&
+      allPts.every((q) => q.z === 0), `${bx} ${by}`)
+  check("normalized: proportions kept (aspect 180 / 114)", Math.abs((bx[1] - bx[0]) / (by[1] - by[0]) - 180 / 114) < 1e-9 && Math.abs(pl.aspect - 180 / 114) < 1e-9,
+    `${pl.aspect}`)
+  // The sun is at the top right in SVG (y 20..50, x 130..160): after the y flip it is in the upper right quadrant.
+  const sun = pl.paths[1].pts
+  check("normalized: SVG y flipped to point up (the sun stays at the top right)", sun.every((q) => q.x > 0 && q.y > 0))
+  check("relative commands = absolute (the sun's relative curves close on its start: closed, gap under one curve step)",
+    pl.paths[1].closed && Math.hypot(sun[sun.length - 1].x - sun[0].x, sun[sun.length - 1].y - sun[0].y) < 0.01)
+
+  // Normalization = the built-in mark's frame: the mark's own SVG through this parser flies exactly like the mark.
+  const markSvg = readFileSync(new URL("../Assets/_Prototype/Logo/skycue-mark.svg", import.meta.url), "utf8")
+  const mark = parseSvgLogo(markSvg)
+  check("the SKYCUE mark's own SVG passes the strict parser", mark.ok, mark.detail)
+  registerLogo("mark.svg", mark.logo!)
+  let sameAsMark = true
+  for (const sizeM of [20, 50, 77, 80]) {
+    const a = buildFormation({shape: "logo", sizeM, spacingM: 2, minSeparationM: 1.5, maxPoints: 300, seed: 7})
+    const b = buildFormation({shape: "logo", logoId: "mark.svg", sizeM, spacingM: 2, minSeparationM: 1.5, maxPoints: 300, seed: 7})
+    sameAsMark = sameAsMark && a.points.length === b.points.length && a.points.every((p, i) =>
+      Math.abs(p.x - b.points[i].x) < 1e-9 && Math.abs(p.y - b.points[i].y) < 1e-9 && Math.abs(p.z - b.points[i].z) < 1e-9)
+  }
+  check("normalization: the mark loaded as a client logo = the built-in mark, point for point (20, 50, 77, 80 m)", sameAsMark)
+  check("normalization: the viewBox never changes the drawing",
+    JSON.stringify(parseSvgLogo(peaksSvg.replace('viewBox="0 10 200 140"', 'viewBox="-500 -500 9000 50"')).logo!.paths) === JSON.stringify(pl.paths))
+
+  // Every rejection reason, with the short copy shown on the card.
+  const svg = (inner: string, root = 'viewBox="0 0 100 100"'): string => `<svg xmlns="http://www.w3.org/2000/svg" ${root}>${inner}</svg>`
+  const P = '<path d="M10 10 L90 90"/>'
+  const curves = "M0 0 " + Array.from({length: 260}, (_, i) => `C${i} 1 ${i} 2 ${i + 1} 0`).join(" ")
+  const rejects: Array<[string, unknown, string]> = [
+    ["not text", 42, LogoReject.notSvg],
+    ["plain text", "hello", LogoReject.notSvg],
+    ["an HTML root", "<html><path d='M0 0 L1 1'/></html>", LogoReject.notSvg],
+    ["no svg element", "<!-- nothing -->", LogoReject.notSvg],
+    ["badge.svg (a transform on its ring)", badgeSvg, LogoReject.transform],
+    ["a transform on the root", svg(P, 'viewBox="0 0 100 100" transform="scale(2)"'), LogoReject.transform],
+    ["a script element", svg(P + "<script>alert(1)</script>"), LogoReject.script],
+    ["an event handler", svg('<path d="M0 0 L9 9" onclick="x()"/>'), LogoReject.script],
+    ["an onload on the root", svg(P, 'viewBox="0 0 100 100" onload="x()"'), LogoReject.script],
+    ["an image", svg(P + '<image width="10" height="10"/>'), LogoReject.image],
+    ["a text element", svg(P + "<text>HI</text>"), LogoReject.text],
+    ["character data", svg(P + "HELLO"), LogoReject.text],
+    ["CDATA", svg(P + "<![CDATA[x]]>"), LogoReject.text],
+    ["an href", svg('<path d="M0 0 L9 9" href="https://example.com/x"/>'), LogoReject.external],
+    ["an xlink:href", svg('<path d="M0 0 L9 9" xlink:href="#a"/>'), LogoReject.external],
+    ["a url() value", svg('<path d="M0 0 L9 9" style="stroke:url(#g)"/>'), LogoReject.external],
+    ["a use element", svg(P + '<use href="#a"/>'), LogoReject.external],
+    ["a style element", svg("<style>path{}</style>" + P), LogoReject.external],
+    ["a stylesheet instruction", '<?xml-stylesheet href="a.css"?>' + svg(P), LogoReject.external],
+    ["a DOCTYPE with an entity", '<!DOCTYPE svg [<!ENTITY x "y">]>' + svg(P), LogoReject.doctype],
+    ["a group", svg("<g>" + P + "</g>"), LogoReject.element("g")],
+    ["a circle", svg('<circle r="5"/>'), LogoReject.element("circle")],
+    ["something inside a path", svg('<path d="M0 0 L9 9"><animate/></path>'), LogoReject.element("animate")],
+    ["no path", svg(""), LogoReject.noPath],
+    ["a path without d", svg("<path/>"), LogoReject.pathNoData],
+    ["an empty d", svg('<path d="  "/>'), LogoReject.pathNoData],
+    ["an arc", svg('<path d="M10 10 A5 5 0 0 1 20 20"/>'), LogoReject.arcs],
+    ["a relative arc", svg('<path d="M10 10 a5 5 0 0 1 20 20"/>'), LogoReject.arcs],
+    ["a missing number", svg('<path d="M10 10 L20"/>'), LogoReject.badPath],
+    ["path data not starting with M", svg('<path d="L10 10"/>'), LogoReject.badPath],
+    ["a zero viewBox", svg(P, 'viewBox="0 0 0 100"'), LogoReject.viewBox],
+    ["a viewBox of words", svg(P, 'viewBox="a b c d"'), LogoReject.viewBox],
+    ["three viewBox numbers", svg(P, 'viewBox="0 0 100"'), LogoReject.viewBox],
+    ["too much detail (260 curves)", svg(`<path d="${curves}"/>`), LogoReject.tooComplex],
+    ["a path that draws nothing", svg('<path d="M10 10"/>'), LogoReject.empty],
+    ["a zero-size path", svg('<path d="M10 10 L10 10"/>'), LogoReject.empty],
+    ["an unclosed root", '<svg viewBox="0 0 9 9"><path d="M0 0 L9 9"/>', LogoReject.malformed],
+    ["an unquoted attribute", "<svg viewBox=0><path d='M0 0 L9 9'/></svg>", LogoReject.malformed],
+    ["a duplicate attribute", svg('<path d="M0 0 L9 9" d="M1 1 L2 2"/>'), LogoReject.malformed],
+    ["a stray end tag", svg(P + "</g>"), LogoReject.malformed],
+    ["an element after the root", svg(P) + P, LogoReject.malformed],
+    ["an entity reference", svg('<path d="M0 0 L9 9" stroke="&amp;"/>'), LogoReject.malformed],
+  ]
+  const reasonsSeen = new Set<string>()
+  for (const [what, input, reason] of rejects) {
+    const r = parseSvgLogo(input)
+    reasonsSeen.add(reason)
+    check(`rejected: ${what} -> "${reason}"`, !r.ok && r.logo === null && r.reason === reason, `${r.ok} "${r.reason}" (${r.detail})`)
+  }
+  const fixedReasons = Object.values(LogoReject).filter((v) => typeof v === "string") as string[]
+  check("every file rejection reason is covered by a case (over 64 KB below; cannot be flown is not a file check)", fixedReasons.every((r) => r === LogoReject.tooLarge || r === LogoReject.cannotFly || reasonsSeen.has(r)),
+    fixedReasons.filter((r) => !reasonsSeen.has(r) && r !== LogoReject.tooLarge && r !== LogoReject.cannotFly).join(", "))
+
+  // Size limit: 64 KB counted as UTF-8 bytes; exactly 64 KB passes, one byte more is rejected.
+  const pad = (target: number, filler = "x"): string => {
+    const base = svg(P)
+    const shell = "<!--" + "-->"
+    const n = target - utf8Bytes(base) - utf8Bytes(shell)
+    return `<!--${filler.repeat(Math.floor(n / utf8Bytes(filler)))}${"x".repeat(n % utf8Bytes(filler))}-->` + base
+  }
+  const at = pad(LOGO_MAX_BYTES)
+  const over = pad(LOGO_MAX_BYTES + 1)
+  check("size: exactly 64 KB is accepted", utf8Bytes(at) === LOGO_MAX_BYTES && parseSvgLogo(at).ok, `${utf8Bytes(at)}`)
+  check("size: 64 KB + 1 byte is rejected (over 64 KB)", utf8Bytes(over) === LOGO_MAX_BYTES + 1 && parseSvgLogo(over).reason === LogoReject.tooLarge)
+  const wide = pad(LOGO_MAX_BYTES + 3, "é")
+  check("size: counted in UTF-8 bytes, not characters", wide.length <= LOGO_MAX_BYTES && parseSvgLogo(wide).reason === LogoReject.tooLarge,
+    `${wide.length} chars, ${utf8Bytes(wide)} bytes`)
+  check("utf8Bytes: 1, 2, 3 and 4-byte characters", utf8Bytes("a") === 1 && utf8Bytes("é") === 2 && utf8Bytes("…") === 3 && utf8Bytes("😀") === 4)
+  check("size: the test logos are well under the limit", utf8Bytes(peaksSvg) < 2048 && utf8Bytes(badgeSvg) < 2048)
+
+  // The card: "Logo rejected" headline, the reason as the detail line on one line of the 14 cm card at the label size.
+  const cardCap = 98 * Math.tan((0.68 * Math.PI) / 180)
+  const consoleCap = 96.3 * Math.tan((0.68 * Math.PI) / 180)
+  const allReasons = fixedReasons.concat([LogoReject.element("foreignobject"), "download failed"])
+  check("card copy: Logo rejected · <reason>, split at its separator",
+    Copy.cardLines(Copy.logoRejected(LogoReject.transform)).join("|") === "Logo rejected|has a transform")
+  check("card copy: every reason fits one line of the 14 cm card", allReasons.every((r) => labelWidthCm(r, cardCap) <= 14),
+    allReasons.filter((r) => labelWidthCm(r, cardCap) > 14).join(", "))
+  check("card copy: Logos unavailable", Copy.cardLines(Copy.logosUnavailable)[0] === "Logos unavailable" &&
+    Copy.cardLines(Copy.logosUnavailable).every((l) => labelWidthCm(l, cardCap) <= 14))
+  check("card copy: the Logos card's top line fits beside Back (8.5 cm), the tile-area lines the card (14 cm)",
+    labelWidthCm(Copy.pickLogo, cardCap) <= 8.5 && [Copy.logosLoading, Copy.noLogos].every((t) => labelWidthCm(t, cardCap) <= 14))
+
+  // Status row: "Logo · <name> · N drones" on the 19 cm row, never shrunk; the name gives way.
+  check("status: peaks fits whole at 300 drones",
+    fitLogoName("peaks.svg", (n) => Copy.logoStatus(n, 300), 19, consoleCap) === "peaks" &&
+      labelWidthCm(Copy.logoStatus("peaks", 300), consoleCap) <= 19, labelWidthCm(Copy.logoStatus("peaks", 300), consoleCap).toFixed(2))
+  const longName = fitLogoName("a-very-long-client-name.svg", (n) => Copy.logoStatus(n, 300), 19, consoleCap)
+  check("status: a long name is cut with … so the row fits at the label size",
+    longName.endsWith("…") && labelWidthCm(Copy.logoStatus(longName, 300), consoleCap) <= 19, longName)
+  check("status: names lose folders, .svg and control characters", logoBaseName("a/b/Ring.SVG") === "Ring" && logoBaseName("x\u0007y.svg") === "xy" &&
+    logoBaseName(".svg") === "logo")
+  check("status: a name always keeps a character", fitLogoName("WWWWWWWWWW.svg", (n) => `${"W".repeat(40)}${n}`, 1, consoleCap) === "W…")
+  check("tile: peaks and badge fit a tile's 6.15 cm whole",
+    fitLogoName("peaks.svg", (n) => n, 6.15, cardCap) === "peaks" && fitLogoName("badge.svg", (n) => n, 6.15, cardCap) === "badge")
+  check("label widths: the table is an upper bound of the measured font (Logo · summit · 106 drones = 20.12 cm at 96.3 cm)",
+    Math.abs(labelWidthCm("Logo · summit · 106 drones", consoleCap) - 20.12) < 0.05, labelWidthCm("Logo · summit · 106 drones", consoleCap).toFixed(3))
+
+  // ShowSpec: logoId kept for a logo picked on the Lens, dropped from the AI, ignored elsewhere.
+  const one = (scene: Record<string, unknown>) => ({version: SHOW_SPEC_VERSION, title: "T", droneCount: 300,
+    scenes: [{color: "gold", sizeM: 60, holdS: 5, transitionS: 8, ...scene}]})
+  const kept = validateShowSpec(one({shape: "logo", logoId: "peaks.svg"}))
+  check("logoId: kept on a logo scene, no change logged", kept.spec.scenes[0].logoId === "peaks.svg" && kept.changes.length === 0, kept.changes.join("; "))
+  const ai = validateShowSpec(one({shape: "logo", logoId: "peaks.svg"}), {fromAi: true})
+  check("logoId: dropped from an AI spec, logged", ai.spec.scenes[0].logoId === undefined && ai.changes.some((c) => c.includes("logoId: dropped")))
+  const ring = validateShowSpec(one({shape: "ring", logoId: "peaks.svg"}))
+  check("logoId: ignored on another shape, logged", ring.spec.scenes[0].logoId === undefined && ring.changes.some((c) => c.includes("ignored")))
+  const bad = [42, "", "x".repeat(LOGO_ID_MAX_CHARS + 1)].map((v) => validateShowSpec(one({shape: "logo", logoId: v})))
+  check("logoId: not a short string -> dropped, the mark", bad.every((r) => r.spec.scenes[0].logoId === undefined && r.changes.length === 1))
+  check("logoId: control characters stripped", validateShowSpec(one({shape: "logo", logoId: "pe\u0000aks.svg"})).spec.scenes[0].logoId === "peaks.svg")
+
+  // Compile: a loaded logo draws it; an unknown id draws the mark and says so.
+  registerLogo("peaks.svg", pl)
+  const withPeaks = compileShow(one({shape: "logo", logoId: "peaks.svg"}))
+  const withMark = compileShow(one({shape: "logo"}))
+  const unknown = compileShow(one({shape: "logo", logoId: "missing.svg"}))
+  const expected = buildFormation({shape: "logo", logoId: "peaks.svg", sizeM: 60, spacingM: withPeaks.scenes[0].spacingM, minSeparationM: 1.5,
+    maxPoints: 300, seed: withPeaks.seed}).points.length
+  check("compile: the scene draws the client logo (its own drone count)",
+    withPeaks.scenes[0].activeCount !== withMark.scenes[0].activeCount && withPeaks.scenes[0].spec.logoId === "peaks.svg",
+    `${withPeaks.scenes[0].activeCount} vs mark ${withMark.scenes[0].activeCount}, formation ${expected}`)
+  check("compile: an id that is not loaded draws the mark, logged once",
+    unknown.scenes[0].activeCount === withMark.scenes[0].activeCount && unknown.log.filter((l) => l.includes('logo "missing.svg" is not loaded')).length === 1,
+    unknown.log.join("; "))
+  check("compile: a logo show is deterministic", sameShow(withPeaks, compileShow(one({shape: "logo", logoId: "peaks.svg"}))))
+  check("compile: staged = sync for a logo show", sameShow(drainSteps(compileShowSteps(one({shape: "logo", logoId: "peaks.svg"}))), withPeaks))
+
+  // applyLogo: replace the show's logo scene, or append one before landing.
+  const op = applyLogo(OPENING, "peaks.svg")
+  check("applyLogo: Opening's logo scene (4) is replaced, its color, size and timing kept",
+    op.how === "replaced" && op.sceneIndex === 3 && op.spec.scenes.length === 4 && op.spec.scenes[3].logoId === "peaks.svg" &&
+      op.spec.scenes[3].color === OPENING.scenes[3].color && op.spec.scenes[3].sizeM === OPENING.scenes[3].sizeM &&
+      op.spec.scenes[3].holdS === OPENING.scenes[3].holdS && op.spec.scenes[3].transitionS === OPENING.scenes[3].transitionS, op.change)
+  check("applyLogo: the input is not changed", OPENING.scenes[3].logoId === undefined && JSON.stringify(op.spec.scenes.slice(0, 3)) === JSON.stringify(OPENING.scenes.slice(0, 3)))
+  const ce = applyLogo(CELEBRATION, "peaks.svg")
+  check("applyLogo: Celebration (no logo scene) gets one before landing",
+    ce.how === "appended" && ce.sceneIndex === 3 && ce.spec.scenes.length === 4 && ce.spec.scenes[3].shape === "logo" &&
+      ce.spec.scenes[3].sizeM === LOGO_FINALE_SCENE.sizeM && ce.spec.scenes[3].color === LOGO_FINALE_SCENE.color, ce.change)
+  const again = applyLogo(ce.spec, "mark.svg")
+  check("applyLogo: a second logo replaces the first (no second logo scene)", again.how === "replaced" && again.spec.scenes.length === 4 &&
+    again.spec.scenes[3].logoId === "mark.svg")
+  const six = {...CELEBRATION, scenes: [0, 1, 2, 3, 4, 5].map((i) => ({...CELEBRATION.scenes[i % 3], drones: undefined}))}
+  const sixed = applyLogo(six, "peaks.svg")
+  check("applyLogo: a 6-scene show without a logo has its last scene replaced", sixed.how === "replaced last" && sixed.spec.scenes.length === 6 &&
+    sixed.spec.scenes[5].logoId === "peaks.svg" && validateShowSpec(sixed.spec).changes.length === 0, validateShowSpec(sixed.spec).changes.join("; "))
+  check("applyLogo: the result passes the validator unchanged", validateShowSpec(op.spec).changes.length === 0 && validateShowSpec(ce.spec).changes.length === 0,
+    validateShowSpec(ce.spec).changes.join("; "))
+
+  // Apply to each preset and AI fixture, then compile, check and prepare fixes as usual: Fixed or Partly fixed (or safe).
+  const load = (name: string): unknown => JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), "utf8"))
+  const bases: Array<[string, ShowSpec]> = [
+    ["Opening", OPENING],
+    ["Celebration", CELEBRATION],
+    ["AI prompt 1", validateShowSpec(load("ai-live2-prompt1"), {fromAi: true}).spec],
+    ["AI live 3 prompt 2", validateShowSpec(load("ai-live3-prompt2"), {fromAi: true}).spec],
+    ["AI prompt 3", validateShowSpec(load("ai-live2-prompt3"), {fromAi: true}).spec],
+  ]
+  for (const [name, base] of bases) {
+    const applied = applyLogo(base, "peaks.svg")
+    const show = compileShow(applied.spec)
+    const scene = show.scenes[applied.sceneIndex]
+    const report = checkShow(show)
+    check(`${name} + peaks: compiles, the logo scene draws peaks`, scene.spec.logoId === "peaks.svg" && scene.activeCount > 20 &&
+      !show.log.some((l) => l.includes("is not loaded")), `${scene.activeCount}`)
+    check(`${name} + peaks: staged check = full check`, JSON.stringify(drainSteps(checkShowSteps(show))) === JSON.stringify(report))
+    let verdict: string
+    if (report.issues.length === 0) {
+      verdict = Copy.safe(report.closestPassM, report.limits.minSeparationM)
+      check(`${name} + peaks: safe, every move within limits`, report.closestPassM >= 1.5, verdict)
+    } else {
+      const prepared = prepareFixes(show, report)
+      const button = fixButtonFor(report)
+      const pf = prepared.find((p) => p.key === FIX_ALL_KEY) ?? prepared[0]
+      check(`${name} + peaks: every issue has a fix, one prepared fix per button`, report.issues.every((i) => i.fix !== null) && pf !== undefined)
+      const card = cardAfterFix(show, report.issues[0], pf.fix)
+      check(`${name} + peaks: ${button.all ? `Fix all · ${button.groups}` : "the fix"} reaches Fixed or Partly fixed`,
+        card.headline === Copy.fixedHeadline || card.headline === "Partly fixed", card.headline)
+      check(`${name} + peaks: the fixed show keeps the logo`, pf.fix.show.scenes[applied.sceneIndex].spec.logoId === "peaks.svg")
+      verdict = `${report.issues.length} issues (${button.all ? `Fix all · ${button.groups}` : "one group"}) -> ${card.headline}` +
+        (pf.fix.report.issues.length > 0 ? `, ${pf.fix.report.issues.length} left` : `, closest ${pf.fix.report.closestPassM.toFixed(2)} m`)
+    }
+    console.log(`  ${name} + peaks: ${applied.how} scene ${applied.sceneIndex + 1}, ${scene.activeCount} drones, ${show.duration} s; ${verdict}`)
+  }
+  clearRegisteredLogos()
+  check("registry: cleared for the tests after this one", registeredLogo("peaks.svg") === null)
 }
 
 section("Compile benchmark (Node)")

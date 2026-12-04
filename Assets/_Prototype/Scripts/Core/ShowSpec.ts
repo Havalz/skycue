@@ -65,6 +65,14 @@ export interface SceneSpec {
    * any input, so AI shows cannot set it.
    */
   spacingM?: number
+  /**
+   * Shape "logo" only (L1): the client logo to draw, by its file name in the
+   * Snap Cloud bucket "logos", loaded this session (Core/SvgLogo.ts). Without
+   * it the scene draws the built-in SKYCUE mark. Only a logo picked on the
+   * Lens sets it: the AI path drops it (validateShowSpec with fromAi), so the
+   * AI may only use the built-in mark.
+   */
+  logoId?: string
 }
 
 /** A whole show. Takeoff and landing are added automatically by the compiler. */
@@ -89,6 +97,13 @@ export const ShowSpecLimits = {
   maxScenes: 6,
   titleMaxChars: 40,
 } as const
+
+/**
+ * A logoId (L1) is at most this long. Kept out of ShowSpecLimits, which the
+ * Edge Function mirrors: the AI never sets a logoId, so the function has no
+ * such limit and needs no redeploy.
+ */
+export const LOGO_ID_MAX_CHARS = 100
 
 /** A prompt sent to the choreograph function is at most this long (spec section 8). */
 export const PROMPT_MAX_CHARS = 280
@@ -206,11 +221,20 @@ const COLOR_SYNONYMS: Readonly<Record<string, ShowColorName>> = {
   emerald: "mint",
 }
 
+export interface ValidateOptions {
+  /**
+   * True for a spec from the AI (ChoreographClient): a logoId is dropped and
+   * logged, so the AI can only choose the built-in SKYCUE mark (L1). The Edge
+   * Function never sends one either (edge tests).
+   */
+  fromAi?: boolean
+}
+
 /**
  * Validates and clamps a ShowSpec from any source (preset, AI, network). Never
  * throws: anything unreadable falls back to a default, and every change is logged.
  */
-export function validateShowSpec(input: unknown): ValidationResult {
+export function validateShowSpec(input: unknown, options: ValidateOptions = {}): ValidationResult {
   const changes: string[] = []
   const root = isRecord(input) ? input : {}
   if (!isRecord(input)) {
@@ -247,7 +271,7 @@ export function validateShowSpec(input: unknown): ValidationResult {
     rawScenes = [{}]
   }
 
-  const scenes = rawScenes.map((raw, i) => validateScene(raw, i + 1, droneCount, changes))
+  const scenes = rawScenes.map((raw, i) => validateScene(raw, i + 1, droneCount, changes, options.fromAi === true))
   for (const key of Object.keys(root)) {
     if (!["version", "title", "droneCount", "scenes"].includes(key)) {
       changes.push(`${key}: unknown field ignored`)
@@ -256,7 +280,7 @@ export function validateShowSpec(input: unknown): ValidationResult {
   return {spec: {version: SHOW_SPEC_VERSION, title, droneCount, scenes}, changes}
 }
 
-function validateScene(raw: unknown, n: number, droneCount: number, changes: string[]): SceneSpec {
+function validateScene(raw: unknown, n: number, droneCount: number, changes: string[], fromAi: boolean): SceneSpec {
   const at = `scene ${n}`
   const s = isRecord(raw) ? raw : {}
   if (!isRecord(raw)) {
@@ -299,8 +323,21 @@ function validateScene(raw: unknown, n: number, droneCount: number, changes: str
     scene.drones = Math.round(clampNumber(s.drones, limit, droneCount, `${at}.drones`, changes))
   }
 
+  if (s.logoId !== undefined) {
+    const id = typeof s.logoId === "string" ? stripControl(s.logoId).trim() : ""
+    if (fromAi) {
+      changes.push(`${at}.logoId: dropped (the AI may only use the built-in mark)`)
+    } else if (shape !== "logo") {
+      changes.push(`${at}.logoId: ignored for shape "${shape}"`)
+    } else if (id.length === 0 || id.length > LOGO_ID_MAX_CHARS) {
+      changes.push(`${at}.logoId: ${JSON.stringify(s.logoId)} dropped, drawing the SKYCUE mark`)
+    } else {
+      scene.logoId = id
+    }
+  }
+
   for (const key of Object.keys(s)) {
-    if (!["shape", "text", "color", "sizeM", "holdS", "transitionS", "note", "drones"].includes(key)) {
+    if (!["shape", "text", "color", "sizeM", "holdS", "transitionS", "note", "drones", "logoId"].includes(key)) {
       changes.push(`${at}.${key}: unknown field ignored`)
     }
   }
@@ -460,4 +497,69 @@ function editDistance(a: string, b: string): number {
     }
   }
   return prev[b.length]
+}
+
+// ---------------------------------------------------------------- logo finale (L1)
+
+/** The scene added before landing when a show has no logo scene yet (L1). */
+export const LOGO_FINALE_SCENE = {
+  color: "gold" as ShowColorName,
+  sizeM: 70,
+  holdS: 6,
+  transitionS: 8,
+  note: "The client's mark to close the show",
+} as const
+
+export interface LogoApplied {
+  spec: ShowSpec
+  /** "replaced" the show's logo scene, "appended" one before landing, or "replaced last" (6 scenes, none a logo). */
+  how: "replaced" | "appended" | "replaced last"
+  /** 0-based index of the logo scene in the new spec. */
+  sceneIndex: number
+  /** One log line. */
+  change: string
+}
+
+/**
+ * Makes a client logo the finale of a show (L1): the show's last logo scene
+ * draws it instead of the SKYCUE mark (its size, color and timing stay), or,
+ * with no logo scene, a logo scene is added before landing (LOGO_FINALE_SCENE).
+ * A show already at the scene limit has its last scene replaced. The result
+ * is compiled, checked and given prepared fixes like any show; the move into
+ * the logo may well need Fix all. The input is not changed.
+ */
+export function applyLogo(input: ShowSpec, logoId: string): LogoApplied {
+  const spec: ShowSpec = {...input, scenes: input.scenes.map((s) => ({...s}))}
+  let index = -1
+  for (let s = spec.scenes.length - 1; s >= 0; s--) {
+    if (spec.scenes[s].shape === "logo") {
+      index = s
+      break
+    }
+  }
+  const scene = (base: Partial<SceneSpec>): SceneSpec => {
+    const out: SceneSpec = {
+      shape: "logo",
+      color: base.color ?? LOGO_FINALE_SCENE.color,
+      sizeM: base.sizeM ?? LOGO_FINALE_SCENE.sizeM,
+      holdS: base.holdS ?? LOGO_FINALE_SCENE.holdS,
+      transitionS: base.transitionS ?? LOGO_FINALE_SCENE.transitionS,
+      note: LOGO_FINALE_SCENE.note,
+      logoId,
+    }
+    return out
+  }
+  if (index >= 0) {
+    const old = spec.scenes[index]
+    spec.scenes[index] = scene({color: old.color, sizeM: old.sizeM, holdS: old.holdS, transitionS: old.transitionS})
+    return {spec, how: "replaced", sceneIndex: index, change: `logo "${logoId}" replaces scene ${index + 1} (${old.logoId ? `logo "${old.logoId}"` : "the SKYCUE mark"})`}
+  }
+  if (spec.scenes.length < ShowSpecLimits.maxScenes) {
+    spec.scenes.push(scene({}))
+    const n = spec.scenes.length
+    return {spec, how: "appended", sceneIndex: n - 1, change: `logo "${logoId}" added as scene ${n}, before landing`}
+  }
+  const last = spec.scenes.length - 1
+  spec.scenes[last] = scene({transitionS: spec.scenes[last].transitionS})
+  return {spec, how: "replaced last", sceneIndex: last, change: `logo "${logoId}" replaces the last scene ${last + 1} (the show has ${ShowSpecLimits.maxScenes} scenes)`}
 }

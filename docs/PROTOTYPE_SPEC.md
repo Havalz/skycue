@@ -1,6 +1,6 @@
 # SKYCUE prototype spec (v1)
 
-Status: approved by Haval for prototyping, Nov 23, 2026. Last updated after the P4 review decisions, Dec 3, 2026 (sections 3, 5, 6, 10: "Fixed" only with zero issues and the Partly fixed card, Respace for a move turning drones off, play while checking; then sections 5, 6, 8, 10: the frame rule for our chunks and engine pauses, a single fix keeps fixing what it causes, the fallback thinking level; then before P5, Dec 3, 2026, sections 3, 4, 5, 9 and 10: the two-frame show load, Evening Room in Preview 1, card numbers that never round to the limit, the third AI fixture; then after P5, Dec 3, 2026, sections 3, 4, 5 and 9: a shorter mono swell, a moving-average chunk planner, the card number rule for every number in the UI, the venue on the Evening Room coffee table; then after the P5 review, Dec 3, 2026, sections 3, 5, 8, 9, 10 and 12: takeoff and landing play at 4x, and a typed prompt, "Your idea", through the system keyboard; then after P5t, Dec 3, 2026, sections 3, 5, 8 and 10: the frame rule recorded as final, and the typing counter with the "Trimmed to 280 characters" notice; then P6, Dec 3, 2026, sections 3, 5, 7, 8, 9 and 10: the `logo` shape from a swappable SVG, Opening ending with the SKYCUE mark, and the console-reach-ik start pose; then S1, Dec 4, 2026, sections 3, 4, 9, 10 and the new section 13: Sky view, with the Sky button in place of Restart).
+Status: approved by Haval for prototyping, Nov 23, 2026. Last updated after the P4 review decisions, Dec 3, 2026 (sections 3, 5, 6, 10: "Fixed" only with zero issues and the Partly fixed card, Respace for a move turning drones off, play while checking; then sections 5, 6, 8, 10: the frame rule for our chunks and engine pauses, a single fix keeps fixing what it causes, the fallback thinking level; then before P5, Dec 3, 2026, sections 3, 4, 5, 9 and 10: the two-frame show load, Evening Room in Preview 1, card numbers that never round to the limit, the third AI fixture; then after P5, Dec 3, 2026, sections 3, 4, 5 and 9: a shorter mono swell, a moving-average chunk planner, the card number rule for every number in the UI, the venue on the Evening Room coffee table; then after the P5 review, Dec 3, 2026, sections 3, 5, 8, 9, 10 and 12: takeoff and landing play at 4x, and a typed prompt, "Your idea", through the system keyboard; then after P5t, Dec 3, 2026, sections 3, 5, 8 and 10: the frame rule recorded as final, and the typing counter with the "Trimmed to 280 characters" notice; then P6, Dec 3, 2026, sections 3, 5, 7, 8, 9 and 10: the `logo` shape from a swappable SVG, Opening ending with the SKYCUE mark, and the console-reach-ik start pose; then S1, Dec 4, 2026, sections 3, 4, 9, 10 and the new section 13: Sky view, with the Sky button in place of Restart; then L1, Dec 4, 2026, sections 3, 5, 8, 9, 10, 12 and the new section 14: client logos from a private Snap Cloud Storage bucket as the show's finale).
 Scope: a feasibility prototype. This spec authorizes work in `Assets/_Prototype/`, `Assets/_DevTests/`, `tools/`, `supabase/functions/` and `docs/`. The product brief comes later from plan-lens (`devpost/design-brief.md`) and this spec does not replace it. All project rules in `docs/PROJECT_RULES.md` apply.
 
 ---
@@ -100,7 +100,11 @@ English, calm and short.
 | Playing | `Scene 2 of 4 · Heart` |
 | Takeoff / landing | `Takeoff · 4×` / `Landing · 4×`, while they play at 4x speed (section 5) |
 | Sky view (S1) | On pressing Sky: `Sky view · 230 m away` (the site profile's distance), or `Table view` on the way back, for 3 s; then the scene label returns (section 13) |
-| Compose chooser | Prompt card: `Next: Wedding` (or `Launch`, `New Year`; in `textMuted`), with the buttons **Use sample** and **Your idea** |
+| Compose chooser | Prompt card: `Next: Wedding` (or `Launch`, `New Year`; in `textMuted`), with the buttons **Use sample**, **Your idea** and **Logos** (L1: the second row holds Your idea and Logos) |
+| Logos card (L1) | Prompt card: `Pick a logo` (in `textMuted`) beside **Back**, then up to 4 tiles, newest first, each a dot preview over the file name without `.svg` (in `text`; a rejected file's name in `textMuted`, no dots). While listing, or with an empty bucket, the tile area reads `Loading logos…` or `No logos yet`. Names that do not fit a tile (6.15 cm) are cut with `…`, never shrunk (section 14). |
+| Logo picked (L1) | Status row: `Logo · peaks` (in `warn`) while it compiles, then `Logo · peaks · 106 drones` (in `cue`, the logo scene's lit drones) for 3 s, then the safety verdict. The name is fitted by width to the 19 cm row, about 5 characters (section 14). |
+| Logo rejected (L1) | Card: `Logo rejected` then the short reason (`has a transform`, `uses arcs`, `over 64 KB`, ...), for 3 s, then the tiles again. |
+| Logos unavailable (L1) | Card: `Logos unavailable` then `the show plays on`; the card closes and the show plays on. |
 | Typing | Prompt card: `Your idea` (in `cue`), then `Type your show, then Done` (in `textMuted`) until the first key, then the typed words in quotes, then a counter `214 / 280` (in `textMuted`) on the bottom row, from the moment the keyboard opens. When the text goes over 280 characters, the counter becomes `Trimmed to 280 characters` (in `warn`, two lines) before Done sends it, so nothing is cut silently; back under 280 it counts again. The counter counts the text as cleaned (section 8), the characters that are sent. The card keeps the last 28 characters in view (2 lines), or the last 14 (1 line) above the notice, starting at a word with `…`; over the limit these are the end of the 280 characters that will be sent. |
 | Composing | `Composing…`; the prompt card shows the prompt in quotes, at most 74 characters (every sample fits whole). A longer typed prompt shows its start, cut at a word, with `…`; the full text is sent. |
 | Checking | `Checking…` (in `warn`), while playback waits for the safety check of the part it reached (section 5) |
@@ -166,6 +170,7 @@ English, calm and short.
 - `drones`: optional. It forces the active count. By default the count comes from the spacing.
 - At most 6 scenes. Takeoff from the pad and landing back on it are added automatically. Their durations are computed by the compiler from the speed limit, `ceil(1.5 * maxDistance / maxSpeed + 0.5)`, so they are always safe; they are not part of the spec. Scene transitions keep their authored duration and are checked.
 - Validate and clamp every field. Out-of-vocabulary values map to the closest supported value, and every change is logged.
+- `logoId` (L1): optional, on a `logo` scene only. The file name of a client logo from the Logos card (section 14); ignored on other shapes, dropped when empty or over 100 characters (`LOGO_ID_MAX_CHARS`), control characters stripped. Only the Lens sets it: a spec from the AI never carries it (`validateShowSpec(spec, {fromAi: true})` drops it with a log line). A `logoId` that is not loaded draws the SKYCUE mark, with one log line.
 
 ### SVG shapes (P6)
 - `logo` draws the SKYCUE mark from `Assets/_Prototype/Logo/skycue-mark.svg`, an original single-stroke design (a sky dome over a horizon, with a four-point spark breaking through the horizon gap: the cue). No third-party marks, no font outlines, no copied letters.
@@ -256,6 +261,7 @@ Lengths are whatever the compiler computes from the speed limit. Do not shorten 
 - It validates and clamps on the server, then returns `{ spec, source: "ai", model, latencyMs }`, where `model` is the model that answered, or `{ error }` with the right status code.
 - It writes one log line per call with only these fields: status, latency, prompt length, a fixed reason code (`ok`, `model_http_NNN`, `model_timeout`, `model_unreachable`, `no_answer`, `invalid_json`, `no_usable_show`, `unauthorized`, `method_not_allowed`, `body_not_json`, `empty_prompt`, `not_configured`), Gemini's `finishReason` (only names from Gemini's fixed list, otherwise `UNRECOGNIZED`), the attempt count, the fixed code of each attempt (`trail`) and the model id (only `gemini-*` ids, otherwise `unrecognized`). As a last guard, a line that still contains the key, the prompt or the Authorization header is replaced by `{status, reason: "log_redacted"}`. It never logs prompt text, tokens, keys or any raw Gemini response text.
 - System instruction: the model acts as a drone show designer. It must use only the vocabulary above, with at most 6 scenes and 25 to 90 s in total. Text stays short and readable (8 characters at most). Colors come from the palette names and sizes from 20 to 80 m. Each scene gets a note of 80 characters at most that explains the choice to a client. It must map unsupported ideas to the closest supported shape and never invent new shapes. `"logo"` draws the SKYCUE mark, the studio's own sign; it cannot draw any other brand's logo, so a client's name goes in `text` (P6). After the P6 vocabulary change the function must be redeployed (`P4_DEPLOY.md`, "Redeploy for the logo shape"); until then it never returns `logo`, which the Lens accepts.
+- L1: the AI may only use the built-in mark. The response schema and the system instruction have no `logoId`, the server's validation drops it, and the Lens drops it again from every AI spec (`tools/edge-tests.ts` checks all four). No redeploy is needed for L1.
 
 ### Client `ChoreographClient`
 - Reuse the signed-in Supabase client. The sign-in pattern is in `Assets/_DevTests/SnapCloudSignInTest.ts`, and that test stays disabled.
@@ -283,13 +289,16 @@ Assets/_Prototype/
                      Compiler.ts, Evaluate.ts, Safety.ts, Fixes.ts, Presets.ts, ChunkPlanner.ts,
                      SvgPath.ts (P6: SVG path parser and arc-length sampler),
                      SiteProfile.ts (S1: site profiles, lift, visual-size and reveal math),
+                     SvgLogo.ts (L1: the allowlist SVG check, normalization and the logo registry),
+                     LabelWidth.ts (L1: Rethink Sans 500 advances, generated by tools/label-width.py),
                      LogoMark.ts and PresetsBaked.ts (both generated by tools/bake-presets.ts)
   Logo/skycue-mark.svg  the swappable SKYCUE mark (P6; Lens Studio imports it as a plain asset)
   Scripts/Lens/      SkycueTheme.ts, StagePlacement.ts, VenueBlueprint.ts, SwarmRenderer.ts,
                      ShowPlayer.ts, ConsoleUI.ts, UiLayout.ts, SafetyView.ts, PromptCard.ts,
                      ComposeFlow.ts, PromptKeyboard.ts (the system keyboard, after the P5 review),
                      ChoreographClient.ts, AudioCues.ts, SystemEvents.ts,
-                     SkyView.ts (S1: the lift and the sky pose)
+                     SkyView.ts (S1: the lift and the sky pose),
+                     LogoLibrary.ts (L1: lists and downloads the private `logos` bucket)
   Materials/  Shaders/ (DroneGlow, BlueprintLine)  Audio/  Icons/  Fonts/
 Assets/_DevTests/ThemePreview      (disabled after Haval approves P0)
 Assets/_DevTests/KeyboardProbe     (disabled; logs every system keyboard callback, the feasibility check
@@ -297,11 +306,15 @@ Assets/_DevTests/KeyboardProbe     (disabled; logs every system keyboard callbac
 tools/core-tests.ts                (run with npx tsx; no other dependencies)
 tools/bake-presets.ts              (run with npx tsx; writes LogoMark.ts from the SVG, then PresetsBaked.ts)
 tools/logo-common.ts               (P6: reads and checks the SVG, renders LogoMark.ts; shared with core-tests)
+tools/label-width.py               (L1: writes Core/LabelWidth.ts from the font file; needs fontTools)
 tools/fixtures/                    (three AI shows as JSON test fixtures: live test 2 prompts 1 and 3, and live test 3
                                     prompt 2, added before P5 and rebuilt from its log line)
 Assets/_DevTests/Leaf/             (LEAF scenarios; AiFixtures.ts mirrors tools/fixtures/ for the Lens,
                                     a core test keeps them equal; FixAllScenario.ts uses them without network)
 supabase/functions/choreograph/index.ts
+supabase/migrations/               (L1: the `logos` bucket and its read policy, a documented migration)
+docs/prototype/LOGOS_SETUP.md      (L1: Haval's dashboard steps for the bucket)
+docs/prototype/logos/              (L1: two original test logos, peaks.svg valid, badge.svg invalid)
 docs/BUILD_LOG.md
 docs/prototype/                    (screenshots, perf numbers, PROTOTYPE_REPORT.md)
 ```
@@ -402,6 +415,16 @@ No show logic in this phase.
 - Screenshots, cropped to the 32.3° display area: `s1-sky-opening-sun.png`, `s1-sky-logo.png`, `s1-sky-celebration-issue.png`, `s1-sky-celebration-fixed.png`, `s1-lift-mid.png`, `s1-table-outdoor.png`.
 - **Stop.**
 
+### L1: Logos (section 14)
+- Step 0: the Lens can list a private bucket and download a file as text as the Snapchat-signed-in user (checked in the SupabaseClient 4.0.0 source).
+- Snap Cloud setup written for Haval: `docs/prototype/LOGOS_SETUP.md` and `supabase/migrations/20261204180000_logos_bucket.sql`.
+- Core `SvgLogo.ts`, `logoId` in ShowSpec, `applyLogo`; the Edge Function and edge tests stay in sync (the AI may only use the built-in mark).
+- Lens `LogoLibrary.ts`, the Logos card in `PromptCard`, the logo flow in `ComposeFlow`.
+- Core tests: valid paths, every rejection reason, the size limit, normalization, and the logo applied to each preset and AI fixture.
+- LEAF `logos` with a mocked library (phases `check`, `chooser`, `list`, `finale`, `finale-sky`); every other scenario again.
+- Screenshots: `l1-chooser.png`, `l1-logo-list.png`, `l1-logo-finale-table.png`, `l1-logo-finale-sky.png` (cropped to the display area).
+- **Stop.**
+
 ---
 
 ## 11. Reporting and stop rules
@@ -436,7 +459,7 @@ Then stop and wait for Haval, who commits. If a gate fails, stop and propose at 
 - A Timeline-authored intro.
 - The final venue model, made by Haval in Blender and Substance.
 - Music.
-- Snap Cloud tables and persistence.
+- Snap Cloud tables and persistence. (L1 reads one private Storage bucket; there are still no tables and the Lens writes nothing.)
 - On-device world placement.
 - Multi-user.
 - Export to real drone formats.
@@ -508,3 +531,29 @@ Sky view lifts the show off the table and puts it in the sky at true scale, as t
 - S4 frames, cropped the same way, at the S4 recording gaze (yaw −2.5°, pitch +16.8°, 230 m): `s4-sky-hello.png`, `s4-sky-sun.png`, `s4-sky-logo.png`, `s4-sky-celebration-issue.png`, `s4-sky-celebration-fixed.png` (shots `hello`, `sun`, `logo`, `issue`, `fixed`).
 - S5 frames at 175 m, cropped the same way, at the recording gaze (yaw 0.0°, pitch +17.6°): `s5-sky-sun.png`, `s5-sky-hello.png`, `s5-sky-logo.png`, `s5-sky-celebration-fixed.png`. Drawn: sun 85 of 91, HELLO 75 of 85, logo 89 of 112, 2027 after Respace 56 of 69. The formations are wider than the gap at this distance: the right edge of HELLO (its O, 10 of 18 drones), the right end of the logo's dome and most of the 7 of 2027 (5 of 13) go behind the brick building on the right.
 - Labels: the site mask lookup, its soft edge and the hidden drones are logic proven in the preview; the mask is not a device behavior. The lift, the sizes, the reveal, the ring position, the cue's geometry and fade and the swell direction are logic proven. How 0.15° drones and a 2° ring read on real glasses, whether 175 m (preview) and 230 m (device) feel right, whether the two-phase lift reads as rising and then flying out (phase 2 changes only stereo depth), and whether the chevron and the spatial swell are noticed, are feel unproven.
+
+---
+
+## 14. Logos (L1)
+
+A designer uploads client logo SVGs to Snap Cloud Storage from a laptop. On Specs the user picks one in Compose and it becomes the finale of the current show, checked for safety like any scene.
+
+### Storage
+- A private bucket `logos`: `image/svg+xml` only, at most 64 KB per file. One RLS policy on `storage.objects`: `SELECT` for `authenticated` where `bucket_id = 'logos'`. No write policy, so the Lens cannot upload, change or delete. Designers upload in the dashboard. Anonymous sign-in stays off. Setup: `docs/prototype/LOGOS_SETUP.md`; SQL: `supabase/migrations/20261204180000_logos_bucket.sql`.
+
+### The SVG check (Core `SvgLogo.ts`)
+- An allowlist, not a sanitizer. A logo may hold only an optional XML declaration and comments, then one root `<svg>` (with an optional `viewBox`) holding only `<path d>` elements with the SvgPath commands (M L H V C S Q T Z). Other attributes, such as `fill` and `stroke`, are allowed and ignored, unless they are an event handler, a transform, an `href`/`src`, or a value with `url(`, `javascript:`, `data:` or `&`. No `<g>`, `<title>` or other elements: designers flatten groups before export (`LOGOS_SETUP.md`).
+- Rejected, each with a short reason that fits the card: over 64 KB in UTF-8 bytes (`over 64 KB`), not an SVG, bad markup, a DOCTYPE, a script or an event handler, an image, text, a transform, an external reference (`href`, `url(...)`), any other element (`has <circle>`), no path, a path without data, arcs (`uses arcs`), bad path data, a bad viewBox, more than 8000 points after flattening (`too much detail`), nothing to draw, and a shape that cannot be flown.
+- Normalization to the logo frame, as for the built-in mark: y flipped to point up, centered on the bounding box, the largest side 1, z 0. The built-in mark loaded as a client logo gives the same points as the mark, point for point.
+- Accepted logos are registered under their file name, the scene's `logoId`. The compiler, the envelope and Respace draw a registered `logoId`; any other draws the SKYCUE mark.
+
+### Applying a logo (Core `applyLogo`)
+- On the show that is loaded (presets from their authored spec): replace the show's last `logo` scene, keeping its color, size and timing; otherwise append a logo scene before landing (`gold`, 70 m, hold 6 s, transition 8 s) when the show has fewer than 6 scenes; otherwise replace the last scene. Then compile, check and prepare fixes as for an AI show; the show plays from the start, so issues raise the usual card and Fix all.
+
+### The Lens (`LogoLibrary`, Logos card)
+- Opening the Logos card lists the bucket root as the signed-in Snapchat user, newest first, at most 4 `.svg` files, and downloads each one not yet seen this session (cached by name and upload time). Deviation from the brief, disclosed: files are downloaded when the card opens, not on pick, because the tiles need the points for their dot previews; picking uses the cached result.
+- A 10 s budget for listing and downloads. Any failure (no sign-in, no network, no bucket, no policy, timeout) gives `Logos unavailable`, and the show plays on; the built-in mark is always there.
+- At most 6 live targets: Sky, up to 4 tiles and Back. Play, the scrub, the chips and Compose recede (opacity 50 % and `inputPaused`).
+- Status row names are fitted by measured width (`LabelWidth.ts`, Rethink Sans 500): the brief's `Logo · summit · 106 drones` measures 20.1 cm, over the 19 cm row, so a name gets the room left (about 5 characters) and is cut with `…`; text is never shrunk. Deviation from the brief's example, disclosed.
+- Test seam (dev only): `LogoLibrary.devMock` serves files (or `"fail"`) through the same parse and cache, with no network.
+

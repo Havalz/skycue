@@ -79,6 +79,20 @@ section("Vocabulary and limits match the Lens Core")
     check("a logo scene passes the server and then the Core validator unchanged (P6)",
       logo.spec.scenes[0].shape === "logo" && Core.validateShowSpec(logo.spec).changes.length === 0, logo.changes.join("; "))
   }
+  {
+    // L1: a client logo is picked on the Lens only. The model is never told about logoId, the server drops it,
+    // and the Lens drops it again from anything the AI sends (validateShowSpec with fromAi).
+    const raw = {title: "Mark", scenes: [{shape: "logo", color: "gold", sizeM: 70, holdS: 6, transitionS: 8, note: "Our mark", logoId: "client.svg"}]}
+    const server = sanitizeSpec(raw, 300)
+    check("L1: the server drops a logoId (the AI may only use the built-in mark)",
+      server.spec.scenes[0].shape === "logo" && !("logoId" in server.spec.scenes[0]))
+    check("L1: the response schema has no logoId", !JSON.stringify(RESPONSE_SCHEMA).includes("logoId"))
+    check("L1: the system instruction never mentions logoId", ![SYSTEM_INSTRUCTION].flat().join(" ").includes("logoId"))
+    const lens = Core.validateShowSpec(raw, {fromAi: true})
+    check("L1: the Lens drops a logoId from an AI spec, and says so",
+      lens.spec.scenes[0].logoId === undefined && lens.changes.some((c) => c.includes("logoId: dropped")), lens.changes.join("; "))
+    check("L1: a spec picked on the Lens keeps its logoId", Core.validateShowSpec(raw).spec.scenes[0].logoId === "client.svg")
+  }
   check("colors", JSON.stringify(COLORS) === JSON.stringify(SHOW_COLOR_NAMES))
   check("text charset", TEXT_CHARSET === Core.TEXT_CHARSET)
   check("limits", JSON.stringify(LIMITS) === JSON.stringify(Core.ShowSpecLimits))

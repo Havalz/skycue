@@ -20,8 +20,13 @@
 // outline shape and the SVG "logo" share one spacing rule. The logo is the
 // SKYCUE mark from Assets/_Prototype/Logo/skycue-mark.svg, baked into
 // LogoMark.ts by tools/bake-presets.ts.
+//
+// L1: a "logo" scene with a logoId draws that client logo instead, from the
+// session registry in SvgLogo.ts (already in the same logo frame); an id that
+// is not loaded falls back to the mark (the compiler logs it).
 
 import {LOGO_MARK} from "./LogoMark"
+import {registeredLogo} from "./SvgLogo"
 import {GLYPH_HEIGHT, type Stroke, layoutText, sampleStrokes} from "./StrokeFont"
 import type {ShapeKind} from "./ShowSpec"
 import {PointHash, type Polyline, cumulativeLength, parseSvgPath, pointAtLength, sampleByArcLength} from "./SvgPath"
@@ -32,6 +37,8 @@ export interface ShapeRequest {
   sizeM: number
   /** Required for shape "text". */
   text?: string
+  /** Shape "logo" only: a client logo loaded this session (SvgLogo registry); without it, the SKYCUE mark. */
+  logoId?: string
   /** Target spacing along outlines, meters. At least minSeparationM. */
   spacingM: number
   /** Default path: points closer than this are merged. */
@@ -96,7 +103,7 @@ export function buildFormation(req: ShapeRequest): Formation {
  */
 export function* buildFormationSteps(req: ShapeRequest, label: string): Generator<string, Formation, void> {
   const maxPoints = Math.max(1, Math.floor(req.maxPoints))
-  const geometry = buildGeometry(req.shape, req.sizeM, req.text, req.seed)
+  const geometry = buildGeometry(req.shape, req.sizeM, req.text, req.seed, req.logoId)
   yield label
 
   if (req.forcedCount !== undefined) {
@@ -136,8 +143,8 @@ export function* buildFormationSteps(req: ShapeRequest, label: string): Generato
 }
 
 /** Exact bounding box of a shape's geometry at a given size, meters. */
-export function shapeExtent(shape: ShapeKind, sizeM: number, text: string | undefined, seed: number): Extent {
-  const g = buildGeometry(shape, sizeM, text, seed)
+export function shapeExtent(shape: ShapeKind, sizeM: number, text: string | undefined, seed: number, logoId?: string): Extent {
+  const g = buildGeometry(shape, sizeM, text, seed, logoId)
   if (g.sphereR !== undefined) {
     const r = g.sphereR
     return {minX: -r, maxX: r, minY: -r, maxY: r, minZ: -r, maxZ: r}
@@ -169,7 +176,7 @@ export function shapeLabel(shape: ShapeKind, text?: string): string {
 
 // -------------------------------------------------------------- geometry
 
-function buildGeometry(shape: ShapeKind, sizeM: number, text: string | undefined, seed: number): Geometry {
+function buildGeometry(shape: ShapeKind, sizeM: number, text: string | undefined, seed: number, logoId?: string): Geometry {
   const R = sizeM / 2
   switch (shape) {
     case "ring":
@@ -203,8 +210,11 @@ function buildGeometry(shape: ShapeKind, sizeM: number, text: string | undefined
       return {paths: waveRibbon(sizeM)}
     case "text":
       return textGeometry(text ?? "", sizeM)
-    case "logo":
-      return {paths: fitPaths(logoPaths(), sizeM)}
+    case "logo": {
+      // A client logo (L1) is already in the logo frame; fitPaths scales it exactly as it does the mark.
+      const client = logoId !== undefined ? registeredLogo(logoId) : null
+      return {paths: fitPaths(client ? client.paths : logoPaths(), sizeM)}
+    }
     default:
       throw new Error(`[Shapes] unknown shape ${shape as string}`)
   }
