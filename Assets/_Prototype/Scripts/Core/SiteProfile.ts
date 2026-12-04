@@ -20,6 +20,8 @@ export interface SiteProfile {
   audienceDistanceM: number
   /** Drones below this elevation from the eye are hidden by the skyline, degrees. */
   skylineRevealDeg: number
+  /** Eye height above the show's ground (the street), m. On a device it is an assumption until world placement. */
+  eyeHeightM: number
 }
 
 /** The Evening Outdoor preview street (S0 survey: the gap at the end of the street, 230 m, reveal 10.0 deg). */
@@ -28,6 +30,8 @@ export const PREVIEW_SITE: SiteProfile = {
   headingDeg: -0.3,
   audienceDistanceM: 230,
   skylineRevealDeg: 10.0,
+  /** S0: the reset camera is 173.3 cm above the street. */
+  eyeHeightM: 1.733,
 }
 
 /** Any real site, until a site can be set up on the device: the user's facing, no skyline. */
@@ -36,6 +40,8 @@ export const OPEN_SITE: SiteProfile = {
   headingDeg: null,
   audienceDistanceM: 230,
   skylineRevealDeg: 0,
+  /** A standing adult (S2 decision). */
+  eyeHeightM: 1.65,
 }
 
 /** The preview profile in Lens Studio, "Open site" on a device. */
@@ -45,8 +51,18 @@ export function pickSiteProfile(inPreview: boolean): SiteProfile {
 
 /** Sky view constants (spec section 13). */
 export const Sky = {
-  /** Table to true scale, and back, seconds (smoothstep). */
-  liftS: 1.5,
+  /** Table to true scale, and back, seconds: two phases, smoothstep in each (S2). */
+  liftS: 2.0,
+  /** Phase 1 (rise) share of the lift; phase 2 (push out) is the rest. */
+  riseShare: 0.5,
+  /** Phase 1 ends with the swarm this far from the eye, m ("a few meters"): closer than any rooftop. */
+  nearM: 3,
+  /**
+   * The skyline reveal runs over this share of phase 2, from its start, so it is complete
+   * while the swarm is still near: at half of phase 2 it is sqrt(nearM x 230 m) = 26.3 m away,
+   * inside the nearest rooftops of the preview street (about 38 m, S0 parallax).
+   */
+  revealShareOfPushOut: 0.5,
   /** The miniature venue fades out in the first part of the lift, seconds. */
   venueFadeS: 0.5,
   /** Visual size of a drone's bright core in the sky, degrees. */
@@ -55,12 +71,6 @@ export const Sky = {
   ringAngleDeg: 2,
   /** A drone fades in over this band above the skyline reveal angle, degrees. */
   revealBandDeg: 0.5,
-  /**
-   * Eye height above the ground, m. Measured in the Evening Outdoor preview
-   * (S0: 173.3 cm above the street); the profile has no eye height, so every
-   * profile uses it. On a device it is an assumption (feel unproven).
-   */
-  eyeHeightM: 1.733,
 } as const
 
 export interface P3 {
@@ -113,28 +123,15 @@ export function logLerp(a: number, b: number, u: number): number {
   return Math.exp(Math.log(a) + (Math.log(b) - Math.log(a)) * u)
 }
 
-/**
- * A point along the lift, seen from the eye: its direction turns evenly from
- * `from` to `to` (slerp) and its distance moves in log space, like the scale.
- * With scale and distance both in log space the swarm keeps about the same
- * visual size while it flies out (the table venue and the sky show both span
- * about 20 deg), instead of shrinking to a speck halfway.
- */
-export function liftPosition(eye: P3, from: P3, to: P3, u: number): P3 {
-  const ax = from.x - eye.x
-  const ay = from.y - eye.y
-  const az = from.z - eye.z
-  const bx = to.x - eye.x
-  const by = to.y - eye.y
-  const bz = to.z - eye.z
-  const da = Math.hypot(ax, ay, az)
-  const db = Math.hypot(bx, by, bz)
-  if (da < 1e-9 || db < 1e-9) {
-    return {x: from.x + (to.x - from.x) * u, y: from.y + (to.y - from.y) * u, z: from.z + (to.z - from.z) * u}
-  }
-  const n0 = {x: ax / da, y: ay / da, z: az / da}
-  const n1 = {x: bx / db, y: by / db, z: bz / db}
-  const cos = Math.max(-1, Math.min(1, n0.x * n1.x + n0.y * n1.y + n0.z * n1.z))
+/** Unit vector and length of v. */
+function unit(v: P3): {n: P3; len: number} {
+  const len = Math.hypot(v.x, v.y, v.z)
+  return {n: len > 1e-12 ? {x: v.x / len, y: v.y / len, z: v.z / len} : {x: 0, y: 0, z: -1}, len}
+}
+
+/** Even turn (slerp) between two unit vectors. */
+function slerpDir(a: P3, b: P3, u: number): P3 {
+  const cos = Math.max(-1, Math.min(1, a.x * b.x + a.y * b.y + a.z * b.z))
   const omega = Math.acos(cos)
   let w0 = 1 - u
   let w1 = u
@@ -143,15 +140,80 @@ export function liftPosition(eye: P3, from: P3, to: P3, u: number): P3 {
     w0 = Math.sin((1 - u) * omega) / s
     w1 = Math.sin(u * omega) / s
   }
-  let nx = n0.x * w0 + n1.x * w1
-  let ny = n0.y * w0 + n1.y * w1
-  let nz = n0.z * w0 + n1.z * w1
-  const nl = Math.hypot(nx, ny, nz)
-  nx /= nl
-  ny /= nl
-  nz /= nl
-  const d = logLerp(da, db, u)
-  return {x: eye.x + nx * d, y: eye.y + ny * d, z: eye.z + nz * d}
+  return unit({x: a.x * w0 + b.x * w1, y: a.y * w0 + b.y * w1, z: a.z * w0 + b.z * w1}).n
+}
+
+/** The two phases of the lift at linear parameter p: each eased with smoothstep, and phase 2's linear progress. */
+export interface LiftPhases {
+  /** Phase 1 (rise), eased 0..1. */
+  rise: number
+  /** Phase 2 (push out), eased 0..1. */
+  out: number
+  /** Phase 2, linear 0..1. */
+  outLinear: number
+}
+
+export function liftPhases(p: number, riseShare: number = Sky.riseShare): LiftPhases {
+  const outLinear = Math.max(0, Math.min(1, (p - riseShare) / (1 - riseShare)))
+  return {rise: smoothstep(p / riseShare), out: smoothstep(outLinear), outLinear}
+}
+
+/** Skyline reveal weight at lift parameter p: 0 through phase 1, smoothstep over the first part of phase 2. */
+export function liftRevealWeight(p: number, riseShare: number = Sky.riseShare, share: number = Sky.revealShareOfPushOut): number {
+  return smoothstep(liftPhases(p, riseShare).outLinear / share)
+}
+
+/** The swarm origin's place and scale at one point of the lift. */
+export interface LiftPose {
+  position: P3
+  /** Uniform scale of the swarm (world units per show unit). */
+  scale: number
+  /** Distance of the origin from the eye. */
+  distance: number
+  /** Phase 1 eased progress (for the rotation, which turns to the sky pose in phase 1). */
+  rise: number
+}
+
+/**
+ * The two-phase lift (S2), seen from the eye. The swarm origin is placed by
+ * direction, distance and angular scale (scale / distance, which sets the
+ * visual size):
+ *   phase 1 (rise)      the direction turns evenly from the table's to the sky
+ *                       anchor's, the distance moves in log space from the
+ *                       table's to `near`, and the angular scale moves in log
+ *                       space from the table's to the sky's;
+ *   phase 2 (push out)  the direction and the angular scale stay at the sky's
+ *                       and the distance moves in log space from `near` to the
+ *                       anchor's. Scale is proportional to distance, so every
+ *                       point of the show slides out along its own view ray and
+ *                       the image does not change: the swarm keeps its final
+ *                       elevation and angular size and only its depth grows.
+ * The return runs the same path in reverse.
+ */
+export function liftPose(eye: P3, tableOrigin: P3, tableScale: number, skyOrigin: P3, skyScale: number, near: number, p: number): LiftPose {
+  const ph = liftPhases(p)
+  const t = unit({x: tableOrigin.x - eye.x, y: tableOrigin.y - eye.y, z: tableOrigin.z - eye.z})
+  const s = unit({x: skyOrigin.x - eye.x, y: skyOrigin.y - eye.y, z: skyOrigin.z - eye.z})
+  const kTable = tableScale / t.len
+  const kSky = skyScale / s.len
+  let dir: P3
+  let distance: number
+  let k: number
+  if (ph.out <= 0) {
+    dir = slerpDir(t.n, s.n, ph.rise)
+    distance = logLerp(t.len, near, ph.rise)
+    k = logLerp(kTable, kSky, ph.rise)
+  } else {
+    dir = s.n
+    distance = logLerp(near, s.len, ph.out)
+    k = kSky
+  }
+  return {
+    position: {x: eye.x + dir.x * distance, y: eye.y + dir.y * distance, z: eye.z + dir.z * distance},
+    scale: k * distance,
+    distance,
+    rise: ph.rise,
+  }
 }
 
 /** World size that subtends `angleDeg` at `distance` (full size, e.g. a diameter). */

@@ -5,26 +5,38 @@
 // shot "none" (the test):
 //   1. Celebration on the table; Sky pressed with a pinch: a tick, the status
 //      row reads "Sky view · 230 m away" and Sky is on.
-//   2. The lift completes in 1.5 s with our own time under 50 ms in every
-//      frame (SkyView's pose step plus the player's update). The swarm is at
+//   2. The lift completes in 2.0 s (two phases) with our own time under 50 ms
+//      in every frame (SkyView's pose step plus the player's update). In every
+//      lift frame (up and down), no drone is drawn over the street's rooftops
+//      or the arch (below the reveal angle or outside the S0 gap) while it is
+//      farther than the nearest of them (about 38 m, S0). When it ends, the
+//      swell plays once from the formation center in the sky. The swarm is at
 //      true scale, 230 m away on the profile heading, its ground on the
 //      street; the venue is gone; the drone core subtends 0.15 deg; every
 //      drone's LED matches the skyline reveal. Takeoff still plays at 4x.
 //   3. Celebration's issue in the sky: playback stops at it, the ring sits at
 //      the real issue location (true depth, the same point as the drones),
 //      about 2 deg across, the conflict tone plays from it, the leader runs
-//      from the ring to the card, the card is as on the table. Respace fixes it.
+//      from the ring to the card, the card is as on the table. Off-view cue:
+//      at the start gaze (-12 deg) the show is above the view and the chevron
+//      shows up, in cue color; looking at the show hides it. Respace fixes it.
 //   4. Fix all in the sky: AI fixture prompt 2 ("Fix all · 3", no network)
 //      composes, plays into its first issue in the sky, and one press reaches
 //      Fixed with zero issues.
-//   5. Sky again: "Table view", the lift reverses in 1.5 s under 50 ms, and
-//      the swarm, the venue, the glow and the LEDs are exactly as on the table.
+//   5. Sky again: "Table view", the lift reverses in 2.0 s under 50 ms on the
+//      same path, and the swarm, the venue, the glow and the LEDs are exactly
+//      as on the table. Looking up at the recording gaze, the chevron points
+//      down at the table.
 //
 // Other shots set up a frame for a screenshot with direct calls (no pinches,
 // so the camera can look at the sky), pause, and hide LEAF's overlay:
 //   sun, logo        Opening in the sky, mid sun hold / mid logo hold
 //   issue, fixed     Celebration's issue card in the sky, before / after Respace
 //   liftmid          Opening's sun hold, the lift held halfway
+//   lift25/50/75     the same, held at 25, 50 and 75 % of the lift (S2); the
+//                    log gives the formation center's yaw and pitch for the gaze
+//   cueup            Opening's sun hold, Sky pressed, left in the sky (the
+//                    chevron, at the start gaze set by the caller)
 //   table            Opening's sun hold on the table (Evening Outdoor)
 //   play             Opening playing in the sky from 0:18, left running (perf trace)
 //   playtable        the same on the table (the perf baseline)
@@ -33,18 +45,44 @@ import {Scenario} from "Leaf.lspkg/Scenarios/scenario/Scenario"
 import {ScenarioConfig} from "Leaf.lspkg/Scenarios/scenario/ScenarioConfig"
 import {Logger} from "Leaf.lspkg/Utils/common/Logger"
 import {expect} from "Leaf.lspkg/Utils/common/Expect"
-import {sleep} from "Leaf.lspkg/Utils/common/Utils"
+import {nextFrame, sleep} from "Leaf.lspkg/Utils/common/Utils"
 import {createShowFrame, evaluate} from "../../_Prototype/Scripts/Core/Evaluate"
 import {groupIssues} from "../../_Prototype/Scripts/Core/Safety"
 import {Sky, angleOfSize, elevationDeg, headingOf, revealLevel} from "../../_Prototype/Scripts/Core/SiteProfile"
 import {Copy} from "../../_Prototype/Scripts/Core/Tokens"
+import * as Theme from "../../_Prototype/Scripts/Lens/SkycueTheme"
 import {CM_PER_M, Venue} from "../../_Prototype/Scripts/Core/Venue"
 import {AI_FIXTURES} from "./AiFixtures"
 import {CONTROL, ConsoleInteractor, type ConsoleRig, type SkyRig, issueRaised, ready, skyRig} from "./ConsoleRig"
 
 const TAG = "[LEAF sky-view]"
+
+/** Waits n rendered frames. */
+async function nextFrames(n: number): Promise<void> {
+  for (let i = 0; i < n; i++) {
+    await nextFrame()
+  }
+}
+
 /** LED quantization in the renderer (6 bits) plus float noise. */
 const LED_TOL = 1 / 63 + 1e-3
+/** S0 survey (Evening Outdoor): nearest rooftops and the arch, from parallax (about 38 m), and the open-sky gap. */
+const NEAREST_SKYLINE_CM = 3800
+const GAP_AZIMUTH_DEG = {from: -10.7, to: 10.1}
+/** Start gaze and recording gaze pitch, degrees (spec sections 4 and 13). */
+const START_PITCH_DEG = -12
+const RECORDING_PITCH_DEG = 16.8
+
+/** Mid-lift sampling of drawn drones against the street's skyline. */
+interface LiftSample {
+  frames: number
+  outFrames: number
+  /** Farthest drawn drone over the rooftops or the arch, cm (must stay under the nearest of them). */
+  maxOverCm: number
+  /** Drawn drones over them while farther than the nearest (must be 0). */
+  violations: number
+  maxSampleMs: number
+}
 
 @component
 export class SkyViewScenario extends Scenario {
@@ -64,6 +102,8 @@ export class SkyViewScenario extends Scenario {
     await sleep(300)
     expect(r.player.presetId).toBe("celebration")
     const ticks0 = r.audio.tickCount
+    const swell0 = r.audio.cueCounts.skySwell
+    const upSample = this.sampleLift(r, s)
     await hand.press(CONTROL.sky)
     expect(r.audio.tickCount - ticks0).toBe(1)
     expect(s.view.isSky).toBe(true)
@@ -77,9 +117,17 @@ export class SkyViewScenario extends Scenario {
 
     // 2. The lift.
     const up = await this.waitLift(s)
+    const upS = upSample.stop()
     expect(up.seconds).toBeGreaterThan(Sky.liftS - 0.1)
     expect(up.seconds).toBeLessThan(Sky.liftS + 0.15)
     expect(up.maxOwnMs).toBeLessThan(50)
+    this.reportSample("up", upS)
+    // The swell plays once from the formation center in the sky when the lift ends.
+    expect(r.audio.cueCounts.skySwell - swell0).toBe(1)
+    const centerNow = s.swarmObject.getTransform().getWorldTransform().multiplyPoint(new vec3(0, Venue.formationCenterAltM * CM_PER_M, 0))
+    const swellCos = r.audio.skySwellPosition.sub(eye).normalize().dot(centerNow.sub(eye).normalize())
+    expect(swellCos).toBeGreaterThan(0.999999)
+    print(`${TAG} sky swell: 1 play at the lift end, direction cos ${swellCos.toFixed(7)} to the formation center, play() ${r.audio.lastSwellPlayMs.toFixed(1)} ms`)
     const swarmT = s.swarmObject.getTransform()
     const scale = swarmT.getWorldScale()
     expect(scale.x).toBeCloseTo(250, 3)
@@ -137,6 +185,7 @@ export class SkyViewScenario extends Scenario {
     print(`${TAG} reveal at ${r.player.time.toFixed(2)} s: ${air.hidden} hidden, ${air.partial} rising, ${air.lit} lit, worst LED error ${air.worst.toFixed(4)}`)
     expect(r.safety.cardText.join(" / ")).toBe("Too dense / 0.1 m apart / min 1.5 m")
     expect(r.safety.fixLabel).toBe("Respace")
+    await this.checkCueUpThenHidden(r, s)
     const live = r.ui.inputPausedByControl
     expect(live["Sky"]).toBe(false)
     expect(r.ui.liveTargets.length).toBeLessThan(7)
@@ -175,10 +224,15 @@ export class SkyViewScenario extends Scenario {
     await sleep(800)
 
     // 5. Back to the table.
+    const swell1 = r.audio.cueCounts.skySwell
+    const downSample = this.sampleLift(r, s)
     await hand.press(CONTROL.sky)
     expect(s.view.isSky).toBe(false)
     expect(r.ui.statusText).toBe(Copy.tableView)
     const down = await this.waitLift(s)
+    const downS = downSample.stop()
+    this.reportSample("down", downS)
+    expect(r.audio.cueCounts.skySwell).toBe(swell1)
     expect(down.seconds).toBeGreaterThan(Sky.liftS - 0.1)
     expect(down.seconds).toBeLessThan(Sky.liftS + 0.15)
     expect(down.maxOwnMs).toBeLessThan(50)
@@ -199,6 +253,145 @@ export class SkyViewScenario extends Scenario {
       `${TAG} lift down: ${down.seconds.toFixed(3)} s, ${down.frames} frames, our own time at most ${down.maxOwnMs.toFixed(1)} ms | ` +
         `table pose restored, venue ${s.venue.opacity}, dot ${s.swarm.dotHalfSizeCm.toFixed(2)} cm, LEDs as evaluated (worst ${back.worst.toFixed(4)})`,
     )
+    await this.checkCueDown(r, s)
+  }
+
+  /** Samples every lift frame after SkyView's LateUpdate (on the cue's object, below it), outside the measured frame time. */
+  private sampleLift(r: ConsoleRig, s: SkyRig): {stop: () => LiftSample} {
+    const out: LiftSample = {frames: 0, outFrames: 0, maxOverCm: 0, violations: 0, maxSampleMs: 0}
+    const ev = s.cue.createEvent("LateUpdateEvent")
+    ev.bind(() => {
+      const p = s.view.lift
+      if (p <= 0 || p >= 1) {
+        return
+      }
+      const t0 = getRealTimeNanos()
+      const eye = s.view.eyeWorld
+      const reveal = s.view.site.skylineRevealDeg
+      out.frames++
+      if (p > Sky.riseShare) {
+        out.outFrames++
+      }
+      for (let d = 0; d < s.swarm.count; d++) {
+        if (s.swarm.ledLevel(d) <= 0) {
+          continue
+        }
+        const w = s.swarm.droneWorld(d)
+        const elev = elevationDeg(eye, w)
+        const az = headingOf(w.x - eye.x, w.z - eye.z)
+        const over = elev < reveal || az < GAP_AZIMUTH_DEG.from || az > GAP_AZIMUTH_DEG.to
+        if (!over) {
+          continue
+        }
+        const dist = eye.distance(w)
+        out.maxOverCm = Math.max(out.maxOverCm, dist)
+        if (dist > NEAREST_SKYLINE_CM) {
+          out.violations++
+        }
+      }
+      out.maxSampleMs = Math.max(out.maxSampleMs, (getRealTimeNanos() - t0) / 1e6)
+    })
+    return {
+      stop: () => {
+        ev.enabled = false
+        return out
+      },
+    }
+  }
+
+  private reportSample(dir: string, x: LiftSample): void {
+    print(
+      `${TAG} mid-lift ${dir}: ${x.frames} frames (${x.outFrames} in phase 2); farthest drone drawn over the rooftops or the arch ` +
+        `${(x.maxOverCm / 100).toFixed(1)} m (nearest of them about ${NEAREST_SKYLINE_CM / 100} m); drawn over them while farther: ${x.violations}`,
+    )
+    expect(x.frames).toBeGreaterThan(20)
+    expect(x.outFrames).toBeGreaterThan(10)
+    expect(x.violations).toBe(0)
+    expect(x.maxOverCm).toBeLessThan(NEAREST_SKYLINE_CM)
+  }
+
+  /**
+   * Puts the simulated head at a pitch along its current flat facing, with
+   * device tracking paused (it rewrites the camera every frame); returns a
+   * function that resumes tracking. LEAF resets the Lens before every scenario.
+   */
+  private gaze(s: SkyRig, pitchDeg: number): () => void {
+    const tracking = s.camera.getComponent("Component.DeviceTracking")
+    if (tracking) {
+      tracking.enabled = false
+    }
+    const t = s.camera.getTransform()
+    const flat = new vec3(t.back.x, 0, t.back.z).normalize()
+    const a = pitchDeg * MathUtils.DegToRad
+    const g = flat.uniformScale(Math.cos(a)).add(new vec3(0, Math.sin(a), 0))
+    t.setWorldRotation(quat.lookAt(g.uniformScale(-1), vec3.up()))
+    return () => {
+      if (tracking) {
+        tracking.enabled = true
+      }
+    }
+  }
+
+  /** The cue in the camera frame: horizontal and vertical angle (degrees) and distance (cm). */
+  private cueInView(s: SkyRig): {h: number; v: number; dist: number} {
+    const t = s.camera.getTransform()
+    const v = t.getWorldRotation().invert().multiplyVec3(s.cue.worldPosition.sub(t.getWorldPosition()))
+    return {h: Math.atan2(v.x, -v.z) * MathUtils.RadToDeg, v: Math.atan2(v.y, -v.z) * MathUtils.RadToDeg, dist: v.length}
+  }
+
+  /** Start gaze in the sky: the chevron points up, in cue color; looking at the show starts its fade-out at once. */
+  private async checkCueUpThenHidden(r: ConsoleRig, s: SkyRig): Promise<void> {
+    const cam = s.camera.getComponent("Component.Camera") as Camera
+    const halfV = (cam.fov / 2) * MathUtils.RadToDeg
+    const resume = this.gaze(s, START_PITCH_DEG)
+    try {
+      await sleep(400)
+      expect(s.swarm.drawnCount).toBeGreaterThan(0)
+      expect(s.cue.isShowOutside).toBe(true)
+      expect(s.cue.edge).toBe("up")
+      expect(s.cue.isVisible).toBe(true)
+      expect(s.cue.level).toBe(1)
+      const tint = Theme.light("cue", 1)
+      expect(s.cue.tint.distance(tint)).toBeLessThan(1e-6)
+      const at = this.cueInView(s)
+      expect(at.v).toBeCloseTo(halfV - 2.5, 3)
+      expect(at.dist).toBeGreaterThan(100)
+      expect(at.dist).toBeLessThan(115)
+      print(
+        `${TAG} cue at the start gaze: show outside (${s.cue.edge}), ${s.swarm.drawnCount} drones drawn; chevron at ${at.h.toFixed(2)} / ` +
+          `${at.v.toFixed(2)} deg in view (top edge ${halfV.toFixed(2)}), ${at.dist.toFixed(1)} cm, level ${s.cue.level}`,
+      )
+      // Look at the show: the fade-out starts in the first frame any part of it is in view, and ends within the UI fade.
+      this.gaze(s, RECORDING_PITCH_DEG)
+      await nextFrames(2)
+      expect(s.cue.isShowOutside).toBe(false)
+      const fading = s.cue.level
+      expect(fading).toBeLessThan(1)
+      await sleep(Math.round(Theme.MotionS.uiFade * 1000) + 120)
+      expect(s.cue.level).toBe(0)
+      expect(s.cue.isVisible).toBe(false)
+      print(`${TAG} cue at the recording gaze: show in view, level ${fading.toFixed(2)} two frames later, hidden after the 180 ms fade`)
+    } finally {
+      resume()
+      await nextFrames(2)
+    }
+  }
+
+  /** On the table, looking up at the recording gaze: the chevron points down. */
+  private async checkCueDown(r: ConsoleRig, s: SkyRig): Promise<void> {
+    const resume = this.gaze(s, RECORDING_PITCH_DEG)
+    try {
+      await sleep(400)
+      expect(s.swarm.drawnCount).toBeGreaterThan(0)
+      expect(s.cue.isShowOutside).toBe(true)
+      expect(s.cue.edge).toBe("down")
+      expect(s.cue.level).toBe(1)
+      const at = this.cueInView(s)
+      print(`${TAG} cue on the table at the recording gaze: ${s.cue.edge}, chevron at ${at.h.toFixed(2)} / ${at.v.toFixed(2)} deg in view`)
+    } finally {
+      resume()
+      await nextFrames(2)
+    }
   }
 
   /** Waits for the lift to end and returns its stats. */
@@ -296,6 +489,30 @@ export class SkyViewScenario extends Scenario {
       r.player.seek(18)
       r.player.play()
       await sleep(300)
+    } else if (shot === "lift25" || shot === "lift50" || shot === "lift75") {
+      r.player.load("opening", false)
+      await sleep(300)
+      r.player.seek(holdMid(0))
+      r.player.pause()
+      s.view.devHold(Number(shot.slice(4)) / 100)
+      await sleep(600)
+      r.player.pause()
+      const eye = s.view.eyeWorld
+      const center = s.swarmObject.getTransform().getWorldTransform().multiplyPoint(new vec3(0, Venue.formationCenterAltM * CM_PER_M, 0))
+      print(
+        `${TAG} ${shot}: formation center yaw ${headingOf(center.x - eye.x, center.z - eye.z).toFixed(2)} deg, pitch ` +
+          `${elevationDeg(eye, center).toFixed(2)} deg, ${(eye.distance(center) / 100).toFixed(2)} m; swarm origin ` +
+          `${(s.view.swarmDistanceCm / 100).toFixed(2)} m, reveal weight ${s.view.revealWeight.toFixed(2)}, ${s.swarm.drawnCount} drawn`,
+      )
+      await sleep(1400)
+    } else if (shot === "cueup") {
+      r.player.load("opening", false)
+      await sleep(300)
+      r.player.seek(holdMid(0))
+      r.player.pause()
+      s.view.toggle()
+      await sleep(2600)
+      r.player.pause()
     } else if (shot === "sun" || shot === "logo" || shot === "liftmid" || shot === "table") {
       r.player.load("opening", false)
       await sleep(300)
@@ -326,7 +543,7 @@ export class SkyViewScenario extends Scenario {
     hideOverlay.reset(1)
     print(
       `${TAG} shot ${shot}: ${r.player.label} at ${r.player.time.toFixed(2)} s, lift ${s.view.lift.toFixed(2)}, ` +
-        `card "${r.safety.cardText.join(" / ")}", ring ${r.safety.isRingOn}`,
+        `card "${r.safety.cardText.join(" / ")}", ring ${r.safety.isRingOn}, cue ${s.cue.isVisible ? s.cue.edge : "hidden"}`,
     )
   }
 }

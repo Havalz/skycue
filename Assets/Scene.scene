@@ -911,6 +911,21 @@
     - !<own> b6a3e29a-83bb-40e9-88b0-7e86e0fff285
   Components:
     - !<own> 57f8a4f5-cd36-49be-ab44-30f877a311f9
+- !<SceneObject/33527afb-707a-48e4-b429-8f66543f4b4b>
+  PrefabRemaps:
+    []
+  Name: OffViewCue
+  Enabled: true
+  Layers: 1
+  LocalTransform: !<TransformEntity>
+    Position: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Rotation: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
+    HasSegmentScaleCompensation: false
+  Children:
+    []
+  Components:
+    - !<own> aebe5f28-9bde-4267-b415-7fef03dd0e4a
 - !<SceneObject/33cdfffe-558c-4037-80e4-447334d8f6a1>
   PrefabRemaps:
     []
@@ -2351,6 +2366,33 @@
     []
   Components:
     - !<own> 1b8a9061-2559-4c53-937e-4871e81d5634
+- !<ScriptComponent/aebe5f28-9bde-4267-b415-7fef03dd0e4a>
+  PrefabRemaps:
+    []
+  Name: OffViewCue
+  Enabled: true
+  ScriptAsset: !<reference> 929692ea-cd55-46fd-bb4a-8b502bbb9147
+  ScriptInputsDefault:
+    distanceCm: true
+    widthCm: true
+    strokeCm: true
+    edgeInsetDeg: true
+  ScriptTypesDefault:
+    {}
+  ScriptInputs:
+    "":
+      sky: !<MappingBased.AssignableType_1> cd6ef744-5af7-4124-8d8f-5dcb9fe2ee8f
+      swarm: !<MappingBased.AssignableType_2> 2d9b41ae-a9bf-49ae-b998-46fed58ae93d
+      camera: !<reference.Camera> 00000000-0000-0065-0000-000000000065
+      audio: !<MappingBased.AssignableType_3> 9656e11f-b1c8-43b9-b2c8-76d7d5b8fc41
+      lineMaterial: !<reference.Material> 6fdd5cad-ab29-4207-a3a8-93534f11e428
+      distanceCm: !<float> 110.000000
+      widthCm: 2.400000
+      strokeCm: 0.250000
+      edgeInsetDeg: 2.500000
+  ScriptTypes:
+    "":
+      {}
 - !<SceneObject/afc23f82-c7c1-4d33-a3f9-504eef3577ae>
   PrefabRemaps:
     []
@@ -3366,6 +3408,7 @@
     - !<own> 6c8b437d-242b-462d-8daf-9c37efd5e4d9
     - !<own> 6d29256a-fb1e-4b71-ae8d-9ab5625f7fc7
     - !<own> 7aea3507-14ab-414f-9665-e4ba602e82e7
+    - !<own> 33527afb-707a-48e4-b429-8f66543f4b4b
   Components:
     []
 - !<SceneObject/f7cefa9a-efd1-4a0b-b211-b614e3469272>

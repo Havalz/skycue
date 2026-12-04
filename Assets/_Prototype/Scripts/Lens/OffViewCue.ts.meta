@@ -1,0 +1,71 @@
+- !<AssetImportMetadata/8c7fe68a-920c-48f1-bce6-b4563d49c481>
+  ImportedAssetIds:
+    TypeScriptAsset: !<reference> 929692ea-cd55-46fd-bb4a-8b502bbb9147
+  ImporterName: TypeScriptAssetImporter
+  PrimaryAsset: !<reference> 929692ea-cd55-46fd-bb4a-8b502bbb9147
+  PackageType: NotAPackage
+  LegacyPackagePolicy: ~
+  ExtraData:
+    {}
+  AssetDataMap:
+    TypeScriptAsset: !<own> 8f1e43e0-bd2f-4467-851d-6b6ef743316b
+  DependentFiles:
+    []
+  ImporterSettings: !<AssetImporterSettings>
+    {}
+  CompressionSettings: !<own> 00000000-0000-0000-0000-000000000000
+- !<TypeScriptAssetData/8f1e43e0-bd2f-4467-851d-6b6ef743316b>
+  SvgIcon: ""
+  SetupScript:
+    code: ""
+  Description: ""
+  VersionMajor: 0
+  VersionMinor: 0
+  VersionPatch: 0
+  VersionPrerelease: ""
+  UpdateOrder: 0
+  RunInEditor: false
+  ComponentUid: d36bebcd-dd41-4500-9d9f-b6afa71100e1
+  ExportUid: 00000000-0000-0000-0000-000000000000
+  PackagePolicy: CanBeUnpacked
+  ScriptInputsHidden:
+    audio: false
+    camera: false
+    distanceCm: false
+    edgeInsetDeg: false
+    lineMaterial: false
+    sky: false
+    strokeCm: false
+    swarm: false
+    widthCm: false
+  ScriptTypesHidden:
+    {}
+  ReadMe: !<reference> 00000000-0000-0000-0000-000000000000
+  DeclarationFile: !<reference> 00000000-0000-0000-0000-000000000000
+  Tags:
+    []
+  Attachments:
+    []
+  DefaultScriptInputs:
+    - sky: !<MappingBased.AssignableType_1> 00000000-0000-0000-0000-000000000000
+      swarm: !<MappingBased.AssignableType_2> 00000000-0000-0000-0000-000000000000
+      camera: !<reference.Camera> 00000000-0000-0000-0000-000000000000
+      audio: !<MappingBased.AssignableType_3> 00000000-0000-0000-0000-000000000000
+      lineMaterial: !<reference.Material> 00000000-0000-0000-0000-000000000000
+      distanceCm: !<float> 110.000000
+      widthCm: 2.400000
+      strokeCm: 0.250000
+      edgeInsetDeg: 2.500000
+  ScriptTypes:
+    -
+      {}
+  InputLines:
+    - // @input AssignableType_1 sky
+    - // @input AssignableType_2 swarm
+    - // @input Component.Camera camera
+    - // @input AssignableType_3 audio
+    - // @input Asset.Material lineMaterial
+    - // @input float distanceCm = 110
+    - // @input float widthCm = 2.4
+    - // @input float strokeCm = 0.25
+    - // @input float edgeInsetDeg = 2.5

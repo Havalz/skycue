@@ -1012,3 +1012,78 @@ Output: `docs/prototype/SKY_VIEW_PLAN.md`.
 **Next step.** Haval reviews the six frames and decides on the out-of-view cue for the end of the lift. Then the Sky view recording.
 
 **Learned.** Check a slow perf trace against a baseline taken under the same conditions before blaming the feature. Here a degraded preview made the table look slow too, and the same setup ran at 45 fps a few minutes later.
+
+## 2026-12-04 · S2: two-phase lift, off-view cue, sky swell, eye height in the profile
+
+**Goal.** Apply Haval's S2 decisions, update spec section 13, then stop:
+- a two-phase lift (2.0 s, smoothstep in each phase: rise near, then push out along the view ray), the reveal only in phase 2, the glow blended to 0.15° across the lift, the return on the same path;
+- an off-view chevron and the show-start swell from the sky when the lift ends;
+- `eyeHeightM` in the site profile.
+DroneGlow unchanged. No Gemini calls.
+
+**Agents and skills.** No agents. CLAD skills: `specs-audio` (playback modes for the spatial swell), `editor-api` (`save-project-safe`). Tools: Lens Studio MCP (`scene-graphql`, `RecompileTypeScriptTool`, `RunAndCollectLogsTool`, `run_leaf_scenario`, `list_leaf_scenarios`, `leaf_status`, `PreviewPanelTool`, `MovePreviewCamera`, panel screenshots, `ExecuteEditorCode`). `sips` for the display-area crops.
+
+**What changed.**
+- Core `SiteProfile.ts`:
+  - `eyeHeightM` on the profile: `Preview · Evening Outdoor` 1.733 m, `Open site` 1.65 m. `Sky.eyeHeightM` removed.
+  - `Sky.liftS` 1.5 → 2.0 s; new `riseShare` 0.5, `nearM` 3 and `revealShareOfPushOut` 0.5.
+  - `liftPose`, `liftPhases` and `liftRevealWeight` replace `liftPosition`.
+- `SkyView.ts`: places the swarm with `liftPose`; the rotation turns in phase 1; the reveal weight comes from `liftRevealWeight`. New `onLiftEnd` (called inside the measured frame time), `revealWeight` and `swarmDistanceCm`.
+- `SwarmRenderer.ts`: the box of the drones drawn in each `applyFrame` (`drawnCount`, `drawnBoxMin`/`Max`) and `droneWorld(d)` for tests.
+- New `Lens/OffViewCue.ts`:
+  - a 2.4 cm `cue` chevron, 110 cm deep, 2.5° inside the matching view edge, when the drawn box is fully outside the camera view;
+  - 180 ms smoothstep fade in and out, with the fade-out starting in the first frame any part is in view;
+  - no collider;
+  - the sky swell at the end of the lift up.
+- `AudioCues.ts`: a sixth voice, `SkySwell` (mono, spatial, direction only, LowPower, warmed at start), and `playSwellFrom`, `skySwellPosition` and `cueCounts.skySwell`.
+- Scene (through `scene-graphql`): new `OffViewCue` object, the last child of `SKYCUE_Prototype` (below `SkyView`), with sky, swarm, camera, audio and `BlueprintLine.mat` wired.
+- LEAF `SkyViewScenario.ts`:
+  - per-frame mid-lift sampling against the S0 skyline (from the cue object's LateUpdate, outside the measured time);
+  - the swell checks, and the cue checks (up, hide, down);
+  - shots `lift25`, `lift50`, `lift75` and `cueup`.
+- LEAF `ConsoleRig.ts`: `SkyRig.cue` and `SkyRig.camera`.
+- `tools/core-tests.ts`: the lift section was rewritten for the two phases (625 checks, was 619).
+- Spec section 13: the profile, the two-phase lift with its done criterion, sky rendering, a new "Off-view cue and sky swell" part, testing and labels. No other spec section was edited.
+- Frames: `docs/prototype/s2-lift-25.png`, `s2-lift-50.png`, `s2-lift-75.png`, `s2-cue-up.png`.
+
+**How it was verified.**
+- Core tests: 625 passed, 0 failed. Edge tests: 108 passed, 0 failed. Among the core checks:
+  - phase 1 ends 3 m away on the anchor's view ray at the final angular scale;
+  - in phase 2 every point stays on its own view ray (worst under 1e-4°);
+  - the reveal completes at √(3 m × 230 m) = 26.3 m, inside the about 38 m rooftops.
+- LEAF `sky-view` in Preview 1, Evening Outdoor, camera at the reset pose, Lens Studio in front: passed twice.
+  - Lift up 1.995 / 1.993 s and down 1.981 / 1.998 s.
+  - Frame rule: our own time at most 24.7 ms on the first run's lift up (the player's update; one frame after a refresh), 1.8 ms on the second, and 1.9 / 1.5 ms down. Limit 50 ms.
+  - Mid-lift, every lift frame: the farthest drone drawn over the rooftops or the arch was 26.0 m away going up (both runs) and 17.7 / 18.5 m going down. Drawn over them while farther than about 38 m: 0. Frames sampled 84 to 89 per lift, 42 to 45 of them in phase 2.
+  - Swell: 1 play at the end of the lift up, direction cos 1.0000000 to the formation center, play() 0.1 ms; none on the return.
+  - Cue at the start gaze (−12°): outside (up), chevron at −0.32 / 15.79° in view (top edge 18.29°), 114.3 cm away, level 1, cue tint. At the recording gaze: in view, level 0.83 two frames later, 0 after the fade. Back on the table, looking up at +16.8°: down.
+  - Unchanged S1 checks: scale 250, heading −0.30°, 0.1500° core, ring 2.000° at true position, Respace and Fix all in the sky, table pose restored.
+- Shots, with the gaze on the formation center:
+  - `lift25`: yaw −0.16°, pitch +2.99°, 1.81 m.
+  - `lift50`: yaw −0.30°, pitch 14.22°, 3.09 m, reveal 0.
+  - `lift75`: the same yaw and pitch, 27.10 m, reveal 1.
+  This confirms in the preview that phase 2 keeps the image fixed.
+- LEAF in Preview 1, Evening Room, start pose, Lens Studio in front, serial: 16 of 16 runs passed (all 14 other scenarios, `fix-all` with prompts 1, 2 and 3, `ai-live` in mode `fail` only: 404, no Gemini). The chevron never showed at the start pose in these runs.
+- Screenshots cropped to the display area (x 204 to 1857 of 2062, resampled to 1200 × 1369). At 25 % the swarm, 1.8 m away, draws over the arch, nearer than it (allowed). At 50 % and 75 % it is the same image; at 75 % the spoke tips below 10° are hidden. `s2-cue-up` shows the chevron at the top center. No brand text in the frames.
+- Logger:
+  - Since the startup check at 13:08:55: 0 errors and 0 warnings from project code.
+  - Before it, transient lines only while editing and wiring: 2 mid-edit compile failures, and "Input sky was not provided" between adding the OffViewCue script and wiring it.
+  - Remaining warnings come from the engine, editor and packages: the depth-format fallback, SceneMaterialBatcher, UIKit `capitilizationOverride`, and the editor's analytics network auth.
+- Secret scan of the changed text files: 0 hits.
+- Saved with `save-project-safe`.
+  - The scene diff is only the `OffViewCue` object and its wiring.
+  - 0 AiPreviewAgent objects. All seven `_DevTest` objects and `LEAF Plugin Bridge` are disabled (the bridge was enabled for the runs).
+  - Preview 1 is on Evening Room at (0, −104, −184), pitch −12°.
+
+**Open issues.**
+- "Weighted by phase 2 progress" taken literally fails the done criterion. A weight equal to the full phase 2 progress draws hidden drones at part brightness while the swarm is 38 to 230 m away. The reveal therefore follows phase 2 progress but completes at half of phase 2 (26.3 m). Phase split 1.0 s + 1.0 s and the 3 m near distance are my choices; the brief gave only the 2.0 s total and "a few meters".
+- The 38 m nearest-rooftop figure is S0's rough parallax estimate. The check has a 12 m margin (26 m).
+- Phase 2 changes only depth (stereo), so on glasses the second second may read as a pause: feel unproven.
+- The chevron's box uses drawn drones only. While takeoff is hidden behind the skyline nothing is drawn, so the chevron stays hidden until the first drones clear 10°.
+- The sky swell is the sixth voice, at the section 3 limit of 6. Startup warming of both swells took 25 to 76 ms in OnStart (was one swell).
+- The 24.7 ms frame on the first `sky-view` run was not reproduced. It is under the 50 ms rule.
+- `Open site` eye height 1.65 m is an assumption until world placement.
+
+**Next step.** Haval reviews `s2-lift-25/50/75.png` and `s2-cue-up.png`, and decides on the reveal timing within phase 2, then commits.
+
+**Learned.** A fixed-image push-out (scale in proportion to distance) makes depth the only thing that changes, so the skyline reveal must finish while the swarm is still nearer than the rooftops: the done criterion sets when the reveal may run, not how far it fades.

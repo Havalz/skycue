@@ -8,6 +8,7 @@ import {DefaultLeafInteractor} from "Leaf.lspkg/Interactors/interactor/DefaultLe
 import {findInteractableByName} from "Leaf.lspkg/Interactors/InteractableUtils"
 import {findSceneObjectByName, sleep} from "Leaf.lspkg/Utils/common/Utils"
 import {AudioCues} from "../../_Prototype/Scripts/Lens/AudioCues"
+import {OffViewCue} from "../../_Prototype/Scripts/Lens/OffViewCue"
 import {ConsoleUI} from "../../_Prototype/Scripts/Lens/ConsoleUI"
 import {SafetyView} from "../../_Prototype/Scripts/Lens/SafetyView"
 import {ShowPlayer} from "../../_Prototype/Scripts/Lens/ShowPlayer"
@@ -65,6 +66,9 @@ export interface SkyRig {
   swarm: SwarmRenderer
   swarmObject: SceneObject
   venue: VenueBlueprint
+  /** The off-view chevron and sky swell (S2). */
+  cue: OffViewCue
+  camera: SceneObject
 }
 
 /** Sky view parts (spec section 13). */
@@ -72,11 +76,14 @@ export function skyRig(): SkyRig {
   const skyObj = must(findSceneObjectByName("SkyView"), "SkyView")
   const swarmObj = must(findSceneObjectByName("Swarm"), "Swarm")
   const venueObj = must(findSceneObjectByName("Venue"), "Venue")
+  const cueObj = must(findSceneObjectByName("OffViewCue"), "OffViewCue")
   return {
     view: must(skyObj.getComponent(SkyView.getTypeName()) as SkyView, "SkyView component"),
     swarm: must(swarmObj.getComponent(SwarmRenderer.getTypeName()) as SwarmRenderer, "SwarmRenderer"),
     swarmObject: swarmObj,
     venue: must(venueObj.getComponent(VenueBlueprint.getTypeName()) as VenueBlueprint, "VenueBlueprint"),
+    cue: must(cueObj.getComponent(OffViewCue.getTypeName()) as OffViewCue, "OffViewCue component"),
+    camera: must(findSceneObjectByName("Camera Object"), "Camera Object"),
   }
 }
 

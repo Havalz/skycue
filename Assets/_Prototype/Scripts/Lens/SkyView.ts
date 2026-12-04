@@ -9,19 +9,23 @@
 //   Site profile  Core/SiteProfile: "Preview · Evening Outdoor" in Lens
 //                 Studio (heading -0.3 deg, 230 m, reveal 10.0 deg), "Open
 //                 site" on a device (the user's facing, 230 m, no skyline).
-//   Lift          1.5 s, smoothstep. The scale goes 1:250 -> 1:1 in log
-//                 space; the swarm's distance from the eye also moves in log
-//                 space along an even turn of its direction, so it keeps about
-//                 the same visual size while it flies out. The venue fades out
-//                 in the first 0.5 s. Pressing again reverses from where it is.
+//   Lift          2.0 s in two phases, smoothstep in each (S2, Core liftPose).
+//                 Phase 1 (rise, 1.0 s): the swarm stays near (3 m at the end)
+//                 while its direction turns to the sky anchor's and its angular
+//                 size grows to the sky's. Phase 2 (push out, 1.0 s): it slides
+//                 out along the same view rays to the profile distance, scale
+//                 in proportion to distance, so the image does not change. The
+//                 venue fades out in the first 0.5 s. Pressing again reverses
+//                 from where it is, on the same path.
 //   Sky pose      The image plane faces the eye at the profile distance and
-//                 heading; the show's ground is the street (Sky.eyeHeightM
-//                 below the eye at the press).
+//                 heading; the show's ground is the street (the profile's
+//                 eyeHeightM below the eye at the press).
 //   Glow          The bright core blends from its table visual angle to a
 //                 constant 0.15 deg at the formation center's distance.
 //   Reveal        Each drone fades in over 0.5 deg above the skyline reveal
-//                 angle, by elevation from the eye, weighted by the lift
-//                 progress (SwarmRenderer.setReveal).
+//                 angle, by elevation from the eye (SwarmRenderer.setReveal).
+//                 Only in phase 2, over its first half, so it is complete while
+//                 the swarm is still nearer than the rooftops (26 m vs 38 m).
 //
 // The pose is set in LateUpdate, after every Update (the player's draw and
 // SafetyView's pulse) and before rendering; listeners (SafetyView's ring,
@@ -35,8 +39,8 @@ import {
   headingDirection,
   headingOf,
   liftEase,
-  liftPosition,
-  logLerp,
+  liftPose,
+  liftRevealWeight,
   pickSiteProfile,
   skyAnchor,
   stepLift,
@@ -98,6 +102,7 @@ export class SkyView extends BaseScriptComponent {
 
   private readonly toggleListeners: Array<(toSky: boolean) => void> = []
   private readonly poseListeners: Array<() => void> = []
+  private readonly liftEndListeners: Array<(toSky: boolean) => void> = []
 
   onAwake(): void {
     this.profile = pickSiteProfile(global.deviceInfoSystem.isEditor())
@@ -113,7 +118,8 @@ export class SkyView extends BaseScriptComponent {
     this.createEvent("LateUpdateEvent").bind(() => this.late())
     print(
       `${TAG} site "${this.profile.name}": heading ${this.profile.headingDeg === null ? "user facing" : `${this.profile.headingDeg} deg`}, ` +
-        `${this.profile.audienceDistanceM} m, reveal ${this.profile.skylineRevealDeg} deg; lift ${Sky.liftS} s`,
+        `${this.profile.audienceDistanceM} m, reveal ${this.profile.skylineRevealDeg} deg, eye ${this.profile.eyeHeightM} m; ` +
+        `lift ${Sky.liftS} s in two phases (near ${Sky.nearM} m)`,
     )
   }
 
@@ -152,6 +158,16 @@ export class SkyView extends BaseScriptComponent {
     return this.heading
   }
 
+  /** The skyline reveal weight in use, 0 (table, phase 1) .. 1 (from half of phase 2). */
+  get revealWeight(): number {
+    return liftRevealWeight(this.p)
+  }
+
+  /** The swarm origin's distance from the eye now, world cm. */
+  get swarmDistanceCm(): number {
+    return this.swarmT ? this.eye.distance(this.swarmT.getWorldPosition()) : 0
+  }
+
   /** The sky show origin (venue center on the street), world cm. */
   get skyAnchorWorld(): vec3 {
     return this.skyPos
@@ -168,6 +184,11 @@ export class SkyView extends BaseScriptComponent {
     const local = mat4.compose(this.tableLocalPos, this.tableLocalRot, this.tableLocalScale)
     const m = parent ? parent.getTransform().getWorldTransform().mult(local) : local
     return m.multiplyPoint(localCm)
+  }
+
+  /** Runs once when a lift reaches its end (in LateUpdate, inside the frame rule's measured time). */
+  onLiftEnd(cb: (toSky: boolean) => void): void {
+    this.liftEndListeners.push(cb)
   }
 
   onToggle(cb: (toSky: boolean) => void): void {
@@ -230,7 +251,7 @@ export class SkyView extends BaseScriptComponent {
       heading = Math.abs(back.x) + Math.abs(back.z) > 1e-4 ? headingOf(back.x, back.z) : 0
     }
     this.heading = heading
-    const a = skyAnchor(this.eye, heading, this.profile.audienceDistanceM * SKY_CM_PER_M, Sky.eyeHeightM * SKY_CM_PER_M)
+    const a = skyAnchor(this.eye, heading, this.profile.audienceDistanceM * SKY_CM_PER_M, this.profile.eyeHeightM * SKY_CM_PER_M)
     this.skyPos = new vec3(a.x, a.y, a.z)
     const d = headingDirection(heading)
     // Show +z points back at the eye; the image plane faces it.
@@ -258,15 +279,23 @@ export class SkyView extends BaseScriptComponent {
       this.apply(this.p)
       this.applied = this.p
     }
-    const skyMs = this.frameSkyMs + (getRealTimeNanos() - t0) / 1e6
     const st = this.stats
-    if (st && !st.done && (lifting || this.steppedThisFrame)) {
+    const counted = !!st && !st.done && (lifting || this.steppedThisFrame)
+    const ended = counted && this.p === this.target
+    if (ended) {
+      // Lift-end listeners (the sky swell) run inside the measured time.
+      for (const cb of this.liftEndListeners) {
+        cb((st as LiftStats).toSky)
+      }
+    }
+    const skyMs = this.frameSkyMs + (getRealTimeNanos() - t0) / 1e6
+    if (st && counted) {
       const playerMs = this.player.lastUpdateMs
       st.frames++
       st.maxSkyMs = Math.max(st.maxSkyMs, skyMs)
       st.maxPlayerMs = Math.max(st.maxPlayerMs, playerMs)
       st.maxOwnMs = Math.max(st.maxOwnMs, skyMs + playerMs)
-      if (this.p === this.target) {
+      if (ended) {
         st.done = true
         st.seconds = getTime() - this.liftStart
         print(
@@ -298,10 +327,12 @@ export class SkyView extends BaseScriptComponent {
     const parentT = parent ? parent.getTransform() : null
     const tableRot = parentT ? parentT.getWorldRotation().multiply(this.tableLocalRot) : this.tableLocalRot
     const tableScale = (parentT ? parentT.getWorldScale().x : 1) * this.tableLocalScale.x
-    const pos = liftPosition(this.eye, tablePos, this.skyPos, u)
-    const scale = logLerp(tableScale, SKY_CM_PER_M / CM_PER_M, u)
+    const pose = liftPose(this.eye, tablePos, tableScale, this.skyPos, SKY_CM_PER_M / CM_PER_M, Sky.nearM * SKY_CM_PER_M, p)
+    const pos = pose.position
+    const scale = pose.scale
     t.setWorldPosition(new vec3(pos.x, pos.y, pos.z))
-    t.setWorldRotation(quat.slerp(tableRot, this.skyRot, u))
+    // The rotation turns to the sky pose in phase 1; phase 2 only pushes out along the view rays.
+    t.setWorldRotation(quat.slerp(tableRot, this.skyRot, pose.rise))
     t.setWorldScale(new vec3(scale, scale, scale))
 
     // Glow: the core's visual angle blends from the table's to Sky.dotAngleDeg, at the formation center's distance.
@@ -312,9 +343,9 @@ export class SkyView extends BaseScriptComponent {
     const coreNow = blendedSize(tableCore, this.tableCenterDistCm, Sky.dotAngleDeg, nowDist, u)
     this.swarm.setDotHalfSizeCm(coreNow / (2 * core))
 
-    // Skyline reveal by elevation from the eye, in show meters.
+    // Skyline reveal by elevation from the eye, in show meters: phase 2 only, over its first half.
     const eyeLocal = t.getInvertedWorldTransform().multiplyPoint(this.eye)
-    this.swarm.setReveal(eyeLocal.uniformScale(1 / CM_PER_M), this.profile.skylineRevealDeg, Sky.revealBandDeg, u)
+    this.swarm.setReveal(eyeLocal.uniformScale(1 / CM_PER_M), this.profile.skylineRevealDeg, Sky.revealBandDeg, liftRevealWeight(p))
     this.player.redraw()
     this.notifyPose()
   }

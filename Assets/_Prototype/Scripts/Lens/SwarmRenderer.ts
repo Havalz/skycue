@@ -149,6 +149,10 @@ export class SwarmRenderer extends BaseScriptComponent {
   private revealEyeZ = 0
   private revealDeg = 0
   private revealBand = 0.5
+  /** Box of the drones drawn in the last applyFrame (LED level after the reveal > 0), Swarm-local cm. */
+  private readonly drawnMin = new vec3(0, 0, 0)
+  private readonly drawnMax = new vec3(0, 0, 0)
+  private drawnN = 0
 
   onAwake(): void {
     const t0 = getRealTimeNanos()
@@ -236,6 +240,13 @@ export class SwarmRenderer extends BaseScriptComponent {
       this.transforms[d].setLocalPosition(p)
     }
     let writes = 0
+    let bx0 = Infinity
+    let by0 = Infinity
+    let bz0 = Infinity
+    let bx1 = -Infinity
+    let by1 = -Infinity
+    let bz1 = -Infinity
+    let drawn = 0
     for (let d = 0; d < this.n; d++) {
       const inShow = d < m
       if (!inShow && this.packed[d] === PARKED) {
@@ -260,6 +271,18 @@ export class SwarmRenderer extends BaseScriptComponent {
         level = revealedLed(level, revealLevel(elev, this.revealDeg, this.revealBand), this.revealWeight)
       }
       const l = Math.round(level * Q)
+      if (inShow && l > 0) {
+        const x = positionsM[d * 3] * CM_PER_M
+        const y = positionsM[d * 3 + 1] * CM_PER_M
+        const z = positionsM[d * 3 + 2] * CM_PER_M
+        bx0 = Math.min(bx0, x)
+        by0 = Math.min(by0, y)
+        bz0 = Math.min(bz0, z)
+        bx1 = Math.max(bx1, x)
+        by1 = Math.max(by1, y)
+        bz1 = Math.max(bz1, z)
+        drawn++
+      }
       const key = inShow ? r | (g << 6) | (b << 12) | (l << 18) : PARKED
       if (key === this.packed[d]) {
         continue
@@ -273,7 +296,35 @@ export class SwarmRenderer extends BaseScriptComponent {
       this.builders[d].updateMesh()
       writes++
     }
+    this.drawnN = drawn
+    if (drawn > 0) {
+      this.drawnMin.x = bx0
+      this.drawnMin.y = by0
+      this.drawnMin.z = bz0
+      this.drawnMax.x = bx1
+      this.drawnMax.y = by1
+      this.drawnMax.z = bz1
+    }
     return writes
+  }
+
+  /** How many drones the last frame drew (LED level after the skyline reveal above 0). */
+  get drawnCount(): number {
+    return this.drawnN
+  }
+
+  /** The box of the drawn drones, Swarm-local cm (valid when drawnCount > 0). Read only. */
+  get drawnBoxMin(): vec3 {
+    return this.drawnMin
+  }
+
+  get drawnBoxMax(): vec3 {
+    return this.drawnMax
+  }
+
+  /** Drone d's world position, cm (tests read this). */
+  droneWorld(d: number): vec3 {
+    return this.transforms[d].getWorldPosition()
   }
 
   /**

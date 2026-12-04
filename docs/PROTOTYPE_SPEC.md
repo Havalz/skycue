@@ -443,14 +443,14 @@ Then stop and wait for Haval, who commits. If a gate fails, stop and propose at 
 
 ---
 
-## 13. Sky view (S1)
+## 13. Sky view (S1, S2)
 
-Sky view lifts the show off the table and puts it in the sky at true scale, as the audience will see it. It answers the question the table cannot: does the show read from the street? Haval decided the S0 survey questions on Dec 4, 2026; the survey is `docs/prototype/SKY_VIEW_PLAN.md`.
+Sky view lifts the show off the table and puts it in the sky at true scale, as the audience will see it. It answers the question the table cannot: does the show read from the street? Haval decided the S0 survey questions on Dec 4, 2026; the survey is `docs/prototype/SKY_VIEW_PLAN.md`. S2 (Dec 4, 2026) changed the lift to two phases, added the off-view cue and the sky swell, and moved the eye height into the site profile.
 
 ### Site profile (Core, pure TypeScript)
-- `SiteProfile { name, headingDeg, audienceDistanceM, skylineRevealDeg }`. `headingDeg` null means the user's horizontal facing at the moment Sky is pressed. Heading 0 is world −Z, positive to the right.
-- `Preview · Evening Outdoor`: heading −0.3°, 230 m, reveal 10.0° (the S0 street gap).
-- `Open site`: the user's facing, 230 m, reveal 0° (everything above the horizon shows).
+- `SiteProfile { name, headingDeg, audienceDistanceM, skylineRevealDeg, eyeHeightM }`. `headingDeg` null means the user's horizontal facing at the moment Sky is pressed. Heading 0 is world −Z, positive to the right. `eyeHeightM` is the eye's height above the show's ground (the street).
+- `Preview · Evening Outdoor`: heading −0.3°, 230 m, reveal 10.0° (the S0 street gap), eye 1.733 m (S0).
+- `Open site`: the user's facing, 230 m, reveal 0° (everything above the horizon shows), eye 1.65 m (an assumption until world placement).
 - The Lens picks the preview profile in Lens Studio (`deviceInfoSystem.isEditor()`) and Open site on a device.
 - No "Set skyline" UI for now.
 
@@ -458,17 +458,29 @@ Sky view lifts the show off the table and puts it in the sky at true scale, as t
 - A round 3 cm Secondary toggle, **Sky**, replaces Restart in the control row, with the original dome glyph (`Icons/icon_sky.svg`, 2 px outline, tinted `text`). It is on while the swarm is in the sky. Play at the end of a show restarts it. Still at most 6 live targets; Sky stays live with an issue card open.
 - The status row reads `Sky view · 230 m away` on the way up and `Table view` on the way back, for 3 s.
 
-### The lift
-- 1.5 s, smoothstep, in real time while the show keeps playing in show time. Pressing again reverses from where it is.
-- The scale moves from 1:250 to true scale in log space. The swarm's distance from the eye also moves in log space, along an even turn of its direction, so the show keeps about the same visual size (20 to 25°) all the way out instead of shrinking to a speck.
+### The lift (S2: two phases)
+- 2.0 s in real time while the show keeps playing in show time: phase 1 (rise) 1.0 s, then phase 2 (push out) 1.0 s, smoothstep in each phase. Pressing again reverses from where it is, and the return runs the same path in reverse.
+- The swarm is placed from the eye by direction, distance and angular scale (scale ÷ distance, which sets its visual size), all about the show origin (`Core/SiteProfile.liftPose`):
+  - Phase 1 (rise): the swarm stays near. Its direction turns evenly from the table's to the sky anchor's, so its elevation goes from the table to the final sky elevation; its distance moves in log space from the table's (about 1.1 m) to 3 m; its angular scale moves in log space to the sky's, so its visual size grows to the final one. Its rotation turns to the sky pose in this phase.
+  - Phase 2 (push out): direction, rotation and angular scale stay fixed; the distance moves in log space from 3 m to the anchor. The scale grows in proportion to distance, so every point slides out along its own view ray and the image does not change; only its depth (stereo) grows.
+- Skyline reveal during the lift: off in phase 1. In phase 2 it is weighted by phase 2 progress and completes at half of phase 2 (smoothstep over 0 to 0.5), when the swarm is √(3 m × 230 m) = 26.3 m away. A reveal weight equal to the full phase 2 progress would still draw the hidden drones at part brightness while the swarm is 38 to 230 m away, behind the rooftops; finishing it at half of phase 2 is what keeps the done criterion below.
+- The glow size blends from the table's 0.18° to 0.15° across the whole lift (smoothstep of the whole 2.0 s); the conflict ring blends the same way.
 - The miniature venue fades out in the first 0.5 s (and back in during the last 0.5 s of the return).
+- Done (S2): in no lift frame is a drone drawn over the rooftops or the arch (below the reveal angle or outside the S0 gap at azimuth −10.7° to +10.1°) while it is farther than the nearest of them (about 38 m, S0 parallax).
 
 ### Sky rendering
-- The image plane faces the viewer at the profile's distance and heading. The show's ground is the street: 1.733 m below the eye at the press (the S0 eye height; the same value on a device, where it is an assumption until world placement).
+- The image plane faces the viewer at the profile's distance and heading. The show's ground is the street: the profile's `eyeHeightM` below the eye at the press (1.733 m in the preview, the S0 eye height; 1.65 m on a device, where it is an assumption until world placement).
 - Drone glow: the bright core keeps a constant 0.15° visual size at the formation center's distance (0.60 m at 230 m), blended from its table size (0.18°) during the lift. The DroneGlow shader takes the quad half size in world cm and ignores object scale, so the size is set from script and the shader is unchanged. Across the formation's depth (230 to 253 m) the visual size varies by about ±5 %.
-- Skyline reveal: each drone fades in over 0.5° above the reveal angle, by its elevation from the eye, so drones rise from behind the rooftops instead of popping. The weight follows the lift, so the table is never dimmed.
+- Skyline reveal: each drone fades in over 0.5° above the reveal angle, by its elevation from the eye, so drones rise from behind the rooftops instead of popping. The weight follows the lift as above, so the table is never dimmed.
 - `evaluate()`, the safety check and every number are unchanged; only the Swarm transform, the glow size and the LED level drawn change.
 - Camera far clip 50000 cm always (section 4).
+
+### Off-view cue and sky swell (S2)
+- When the box of the drones drawn this frame (LED level after the skyline reveal above 0) is fully outside the view, a small chevron sits 2.5° inside the matching edge of the view, slid along that edge toward the box: up when the show is in the sky above the view, down when the table is below it (left and right the same way). The box is projected in the camera frame every LateUpdate, after SkyView.
+- 2.4 cm wide (about 1.25°), 0.25 cm stroke, 110 cm deep from the eye, line art in `cue` (additive). It fades in over 180 ms with smoothstep and starts fading out (180 ms) in the first frame any part of the box enters the view. With no drone drawn (for example takeoff hidden behind the skyline) it stays hidden: there is nothing to point at.
+- It is not a target: no collider, no interaction.
+- When the lift to Sky view ends, the show-start swell plays once from the formation center in the sky: a sixth voice, mono, spatial (direction only, distance effect off), LowPower like the conflict tone, warmed at start. Six voices is the section 3 limit. It does not play on the return.
+- Code: `Lens/OffViewCue.ts` (object `OffViewCue`, below `SkyView` under `SKYCUE_Prototype`), `AudioCues.playSwellFrom`, `SkyView.onLiftEnd`, `SwarmRenderer.drawnCount` and `drawnBoxMin/Max`.
 
 ### Safety in the sky
 - The ring sits at the real issue location, at its true depth, with a constant visual diameter of 2°. The conflict tone plays from it: direction only, with the distance effect off.
@@ -479,4 +491,6 @@ Sky view lifts the show off the table and puts it in the sky at true scale, as t
 ### Testing and recording
 - Table work stays in Evening Room. Sky view is tested and recorded in Evening Outdoor, with the camera at the reset pose (eye 173.3 cm above the street); the miniature floats at the fixed start placement there (section 4 exception).
 - Recordings are cropped to the 32.3° display area (x 204 to 1857 of the 2062 px panel), at the recording gaze yaw −2.5°, pitch +16.8°. Palm crowns in front of the show are accepted.
-- Labels: the lift, the sizes, the reveal and the ring position are logic proven. How 0.15° drones and a 2° ring read on real glasses, and whether 230 m feels right, are feel unproven.
+- LEAF `sky-view` (S2) also checks every lift frame against the done criterion above, the swell (one play, from the formation center), and the cue: up at the start gaze, fading out within two frames of looking at the show and gone after 180 ms, down when looking up at the table. Its shots `lift25`, `lift50`, `lift75` and `cueup` set up the S2 frames; the frame rule (50 ms) holds through both lifts.
+- S2 frames, cropped the same way, with the gaze on the formation center: `s2-lift-25.png` (yaw −0.16°, pitch +3.0°; the swarm 1.8 m away), `s2-lift-50.png` and `s2-lift-75.png` (yaw −0.30°, pitch +14.2°; 3.1 m and 27.1 m away, the same image); `s2-cue-up.png` at the start gaze (pitch −12°) after Sky is pressed.
+- Labels: the lift, the sizes, the reveal, the ring position, the cue's geometry and fade and the swell direction are logic proven. How 0.15° drones and a 2° ring read on real glasses, whether 230 m feels right, whether the two-phase lift reads as rising and then flying out (phase 2 changes only stereo depth), and whether the chevron and the spatial swell are noticed, are feel unproven.

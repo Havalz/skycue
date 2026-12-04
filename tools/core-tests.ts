@@ -114,7 +114,9 @@ import {
   headingDirection,
   headingOf,
   liftEase,
-  liftPosition,
+  liftPhases,
+  liftPose,
+  liftRevealWeight,
   logLerp,
   pickSiteProfile,
   revealLevel,
@@ -1638,9 +1640,9 @@ section("Sky view: site profile, lift, visual size and skyline reveal (spec sect
   const pv = pickSiteProfile(true)
   const os = pickSiteProfile(false)
   check("preview profile", pv === PREVIEW_SITE && pv.name === "Preview · Evening Outdoor" && pv.headingDeg === -0.3 &&
-    pv.audienceDistanceM === 230 && pv.skylineRevealDeg === 10, JSON.stringify(pv))
+    pv.audienceDistanceM === 230 && pv.skylineRevealDeg === 10 && pv.eyeHeightM === 1.733, JSON.stringify(pv))
   check("device profile is Open site: the user's facing, 230 m, no skyline", os === OPEN_SITE && os.name === "Open site" &&
-    os.headingDeg === null && os.audienceDistanceM === 230 && os.skylineRevealDeg === 0, JSON.stringify(os))
+    os.headingDeg === null && os.audienceDistanceM === 230 && os.skylineRevealDeg === 0 && os.eyeHeightM === 1.65, JSON.stringify(os))
   check("status copy", Copy.skyView(pv.audienceDistanceM) === "Sky view · 230 m away" && Copy.tableView === "Table view", Copy.skyView(230))
 
   // Heading convention: 0 = world -Z, positive to the right (+X), as measured in S0.
@@ -1661,24 +1663,24 @@ section("Sky view: site profile, lift, visual size and skyline reveal (spec sect
   // The sky anchor for the preview street, world cm, eye at the reset pose (0, 0, 0).
   const eye = {x: 0, y: 0, z: 0}
   const D = pv.audienceDistanceM * 100
-  const H = Sky.eyeHeightM * 100
+  const H = pv.eyeHeightM * 100
   const a = skyAnchor(eye, pv.headingDeg as number, D, H)
   check("sky anchor: 230 m ahead on the heading, on the street", Math.abs(Math.hypot(a.x, a.z) - D) < 1e-6 &&
     Math.abs(headingOf(a.x, a.z) - pv.headingDeg!) < 1e-9 && Math.abs(a.y + 173.3) < 1e-9, JSON.stringify(a))
   // Survey numbers: the 60 m center at 14.2 deg, drones visible above about 42.3 m at the center column.
   const centerElev = elevationDeg(eye, {x: a.x, y: a.y + Venue.formationCenterAltM * 100, z: a.z})
-  const lowestClearM = Sky.eyeHeightM + pv.audienceDistanceM * Math.tan((pv.skylineRevealDeg * Math.PI) / 180)
+  const lowestClearM = pv.eyeHeightM + pv.audienceDistanceM * Math.tan((pv.skylineRevealDeg * Math.PI) / 180)
   console.log(`  60 m center at ${centerElev.toFixed(2)} deg; reveal ${pv.skylineRevealDeg} deg clears ${lowestClearM.toFixed(2)} m at the center column`)
   check("survey: center elevation 14.2 deg, clear above 42.3 m", Math.abs(centerElev - 14.2) < 0.05 && Math.abs(lowestClearM - 42.3) < 0.05)
 
-  // Lift timing: 1.5 s, reversible from where it is.
+  // Lift timing: 2.0 s, two phases of 1.0 s, reversible from where it is (S2).
   let p = 0
   let frames = 0
   while (p < 1 && frames < 1000) {
     p = stepLift(p, 1, 1 / 60)
     frames++
   }
-  check("lift takes 1.5 s (within one frame at 60 fps)", Math.abs(frames / 60 - Sky.liftS) <= 1 / 60 + 1e-9, `${frames}`)
+  check("lift takes 2.0 s (within one frame at 60 fps)", Sky.liftS === 2 && Math.abs(frames / 60 - Sky.liftS) <= 1 / 60 + 1e-9, `${frames}`)
   let q = 0.4
   let back = 0
   while (q > 0 && back < 1000) {
@@ -1686,36 +1688,107 @@ section("Sky view: site profile, lift, visual size and skyline reveal (spec sect
     back++
   }
   check("reversing from 40 % takes 40 % of the time", Math.abs(back / 60 - 0.4 * Sky.liftS) <= 1 / 60 + 1e-9, `${back}`)
-  check("smoothstep lift", liftEase(0) === 0 && liftEase(1) === 1 && Math.abs(liftEase(0.5) - 0.5) < EPS && liftEase(0.25) < 0.25)
-  check("venue fades out in the first 0.5 s", venueOpacity(0) === 1 && venueOpacity(1 / 3) === 0 && venueOpacity(1) === 0 &&
-    Math.abs(venueOpacity(1 / 6) - 0.5) < EPS, `${venueOpacity(1 / 6)}`)
+  check("overall smoothstep (glow and ring blend)", liftEase(0) === 0 && liftEase(1) === 1 && Math.abs(liftEase(0.5) - 0.5) < EPS && liftEase(0.25) < 0.25)
+  {
+    const a0 = liftPhases(0)
+    const aq = liftPhases(0.25)
+    const am = liftPhases(0.5)
+    const a3 = liftPhases(0.75)
+    const a1 = liftPhases(1)
+    check("two phases, smoothstep in each: rise over the first 1.0 s, push out over the second",
+      a0.rise === 0 && a0.out === 0 && Math.abs(aq.rise - 0.5) < EPS && aq.out === 0 && am.rise === 1 && am.out === 0 &&
+        a3.rise === 1 && Math.abs(a3.out - 0.5) < EPS && Math.abs(a3.outLinear - 0.5) < EPS && a1.out === 1 &&
+        liftPhases(0.1).rise < 0.2 && liftPhases(0.6).out < 0.2,
+      JSON.stringify([aq, a3]))
+  }
+  check("venue fades out in the first 0.5 s", venueOpacity(0) === 1 && venueOpacity(0.25) === 0 && venueOpacity(1) === 0 &&
+    Math.abs(venueOpacity(0.125) - 0.5) < EPS, `${venueOpacity(0.125)}`)
+  check("reveal: off through phase 1, complete at half of phase 2", liftRevealWeight(0) === 0 && liftRevealWeight(0.5) === 0 &&
+    Math.abs(liftRevealWeight(0.625) - 0.5) < EPS && liftRevealWeight(0.75) === 1 && liftRevealWeight(1) === 1)
 
-  // Scale in log space: 1:250 table -> true scale; the geometric mean halfway.
-  check("scale interpolates in log space", Math.abs(logLerp(1, 250, 0) - 1) < EPS && Math.abs(logLerp(1, 250, 1) - 250) < 1e-9 &&
+  // Scale in log space helper.
+  check("logLerp: the geometric mean halfway", Math.abs(logLerp(1, 250, 0) - 1) < EPS && Math.abs(logLerp(1, 250, 1) - 250) < 1e-9 &&
     Math.abs(logLerp(1, 250, 0.5) - Math.sqrt(250)) < 1e-9)
 
-  // The lift path from the table pose (eye 40 cm above, 105 cm ahead) to the sky anchor.
+  // The lift path from the table pose (eye 40 cm above, 105 cm ahead; 0.4 cm per show m) to the sky anchor (100 cm per m).
   const table = {x: 0, y: -40, z: -105}
   const d0 = Math.hypot(table.x, table.y, table.z)
-  const d1 = Math.hypot(a.x, a.y, a.z)
-  const start = liftPosition(eye, table, a, 0)
-  const end = liftPosition(eye, table, a, 1)
-  const mid = liftPosition(eye, table, a, 0.5)
-  check("lift path starts on the table and ends at the anchor", Math.hypot(start.x - table.x, start.y - table.y, start.z - table.z) < 1e-9 &&
-    Math.hypot(end.x - a.x, end.y - a.y, end.z - a.z) < 1e-6)
-  check("lift distance moves in log space", Math.abs(Math.hypot(mid.x, mid.y, mid.z) - Math.sqrt(d0 * d1)) < 1e-6)
-  // The venue keeps about the same visual width on the way out (100 m wide at the scale of the moment).
-  const widths: number[] = []
-  for (let i = 0; i <= 20; i++) {
-    const u = i / 20
-    const pos = liftPosition(eye, table, a, u)
-    const cmPerM = logLerp(0.4, 100, u)
-    widths.push(angleOfSize(100 * cmPerM, Math.hypot(pos.x, pos.y, pos.z)))
+  const dSky = Math.hypot(a.x, a.y, a.z)
+  const near = Sky.nearM * 100
+  const pose = (pp: number) => liftPose(eye, table, 0.4, a, 100, near, pp)
+  const dist = (v: {x: number; y: number; z: number}) => Math.hypot(v.x - eye.x, v.y - eye.y, v.z - eye.z)
+  const start = pose(0)
+  const mid = pose(0.5)
+  const end = pose(1)
+  check("lift path starts on the table at the table scale", dist({x: start.position.x - table.x + eye.x, y: start.position.y - table.y + eye.y,
+    z: start.position.z - table.z + eye.z}) < 1e-9 && Math.abs(start.scale - 0.4) < 1e-12)
+  check("it ends at the anchor at true scale", Math.hypot(end.position.x - a.x, end.position.y - a.y, end.position.z - a.z) < 1e-6 &&
+    Math.abs(end.scale - 100) < 1e-9)
+  // End of phase 1: near (3 m), on the sky anchor's view ray, at the sky's angular scale.
+  const skyDir = {x: a.x / dSky, y: a.y / dSky, z: a.z / dSky}
+  const midDir = {x: mid.position.x / mid.distance, y: mid.position.y / mid.distance, z: mid.position.z / mid.distance}
+  check("phase 1 ends 3 m away on the sky anchor's view ray at the final angular scale", Math.abs(mid.distance - near) < 1e-9 &&
+    Math.abs(skyDir.x * midDir.x + skyDir.y * midDir.y + skyDir.z * midDir.z - 1) < 1e-12 && Math.abs(mid.scale / mid.distance - 100 / dSky) < 1e-12,
+    `${mid.distance} ${mid.scale}`)
+  // Phase 2: every show point stays on its own view ray (a homothety about the eye), so the image is fixed.
+  {
+    const pts = [{x: -40, y: 100, z: 0}, {x: 40, y: 20, z: 12}, {x: 0, y: 0, z: 0}, {x: 25, y: 60, z: -8}]
+    let worstDeg = 0
+    let worstScale = 0
+    for (let i = 0; i <= 40; i++) {
+      const pp = 0.5 + 0.5 * (i / 40)
+      const ps = pose(pp)
+      worstScale = Math.max(worstScale, Math.abs(ps.scale / ps.distance - 100 / dSky) * dSky)
+      for (const pt of pts) {
+        // The sky rotation is a yaw only; for the ray check a show point scaled about the origin is enough.
+        const w = {x: ps.position.x + pt.x * ps.scale, y: ps.position.y + pt.y * ps.scale, z: ps.position.z + pt.z * ps.scale}
+        const f = {x: end.position.x + pt.x * end.scale, y: end.position.y + pt.y * end.scale, z: end.position.z + pt.z * end.scale}
+        const cos = (w.x * f.x + w.y * f.y + w.z * f.z) / (Math.hypot(w.x, w.y, w.z) * Math.hypot(f.x, f.y, f.z))
+        worstDeg = Math.max(worstDeg, Math.acos(Math.min(1, cos)) / (Math.PI / 180))
+      }
+    }
+    check("phase 2: the image is fixed (every point on its own view ray, angular scale constant)", worstDeg < 1e-4 && worstScale < 1e-9,
+      `${worstDeg} deg, ${worstScale}`)
   }
-  console.log(`  venue visual width on the way out: ${widths[0].toFixed(1)} -> ${widths[10].toFixed(1)} -> ${widths[20].toFixed(1)} deg ` +
-    `(min ${Math.min(...widths).toFixed(1)}, max ${Math.max(...widths).toFixed(1)})`)
-  check("the swarm never shrinks to a speck during the lift (visual width within its end values)",
-    Math.min(...widths) >= Math.min(widths[0], widths[20]) - 1e-6 && Math.max(...widths) <= Math.max(widths[0], widths[20]) + 1e-6)
+  // Phase 1 keeps the swarm near and grows its angular size monotonically.
+  {
+    let maxD = 0
+    let mono = true
+    let prevK = 0.4 / d0
+    for (let i = 1; i <= 40; i++) {
+      const ps = pose(0.5 * (i / 40))
+      maxD = Math.max(maxD, ps.distance)
+      const k = ps.scale / ps.distance
+      if (k < prevK - 1e-15) {
+        mono = false
+      }
+      prevK = k
+    }
+    console.log(`  lift: table ${(d0 / 100).toFixed(2)} m -> ${Sky.nearM} m at the end of phase 1 -> ${(dSky / 100).toFixed(1)} m; ` +
+      `angular scale ${(0.4 / d0 * 1e4).toFixed(1)} -> ${(100 / dSky * 1e4).toFixed(1)} (x1e-4)`)
+    check("phase 1 stays within 3 m and its angular size only grows", maxD <= near + 1e-9 && mono, `${maxD}`)
+  }
+  // The reveal is complete while the swarm is still nearer than the rooftops of the preview street (S0: about 38 m).
+  {
+    let atComplete = 0
+    for (let i = 0; i <= 400; i++) {
+      const pp = i / 400
+      if (liftRevealWeight(pp) < 1) {
+        atComplete = Math.max(atComplete, pose(pp).distance)
+      }
+    }
+    // The formation's depth adds about 10 % (230 to 253 m in the sky).
+    console.log(`  reveal complete with the swarm origin at ${(atComplete / 100).toFixed(1)} m (deepest drones about ${(atComplete * 1.1 / 100).toFixed(1)} m); nearest rooftops about 38 m`)
+    const exact = pose(0.5 + 0.5 * Sky.revealShareOfPushOut).distance
+    check("the reveal completes at sqrt(3 m x 230 m), before the swarm passes the nearest rooftops",
+      atComplete <= exact && exact * 1.1 < 3800 && Math.abs(exact - Math.sqrt(near * dSky)) < 1e-6, `${atComplete} ${exact}`)
+  }
+  // The return runs the same path in reverse (the pose is a function of p only).
+  {
+    const x = pose(0.37)
+    const y = pose(0.37)
+    check("the return runs the same path", x.position.x === y.position.x && x.scale === y.scale)
+  }
 
   // Visual-size math.
   check("0.15 deg is 0.60 m at 230 m (S0)", Math.abs(sizeForAngle(0.15, 230) - 0.602) < 0.001, `${sizeForAngle(0.15, 230)}`)
