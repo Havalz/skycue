@@ -32,6 +32,10 @@
     audio: false
     devForceAiFailure: false
     font: false
+    iconBack: false
+    iconDroneDot: false
+    iconIdea: false
+    iconLogos: false
     iconMaterial: false
     iconPause: false
     iconPlay: false
@@ -56,6 +60,10 @@
       iconPause: !<reference.Texture> 00000000-0000-0000-0000-000000000000
       iconSky: !<reference.VectorComposite> 00000000-0000-0000-0000-000000000000
       iconSparkle: !<reference.VectorComposite> 00000000-0000-0000-0000-000000000000
+      iconIdea: !<reference.VectorComposite> 00000000-0000-0000-0000-000000000000
+      iconLogos: !<reference.VectorComposite> 00000000-0000-0000-0000-000000000000
+      iconBack: !<reference.VectorComposite> 00000000-0000-0000-0000-000000000000
+      iconDroneDot: !<reference.VectorComposite> 00000000-0000-0000-0000-000000000000
       iconMaterial: !<reference.Material> 00000000-0000-0000-0000-000000000000
       devForceAiFailure: false
   ScriptTypes:
@@ -69,6 +77,10 @@
     - '// @input Asset.Texture iconPlay {"hint":"Icons.lspkg play"}'
     - '// @input Asset.Texture iconPause {"hint":"Icons.lspkg pause"}'
     - '// @input Asset.VectorComposite iconSky {"hint":"Assets/_Prototype/Icons/icon_sky.svg, the dome of the SKYCUE mark, on Sky"}'
-    - '// @input Asset.VectorComposite iconSparkle {"hint":"Assets/_Prototype/Icons/icon_sparkle.svg, the AI glyph on Compose"}'
-    - '// @input Asset.Material iconMaterial {"hint":"Assets/_Prototype/Materials/IconTint.mat, cloned to tint the sparkle"}'
+    - "// @input Asset.VectorComposite iconSparkle {\"hint\":\"Assets/_Prototype/Icons/icon_sparkle.svg, the AI glyph on Compose and the chooser's Sample row\"}"
+    - "// @input Asset.VectorComposite iconIdea {\"hint\":\"Assets/_Prototype/Icons/icon_idea.svg, the chooser's Your idea row\"}"
+    - "// @input Asset.VectorComposite iconLogos {\"hint\":\"Assets/_Prototype/Icons/icon_logos.svg, the chooser's Logos row\"}"
+    - '// @input Asset.VectorComposite iconBack {"hint":"Assets/_Prototype/Icons/icon_back.svg, Back on the Logos card"}'
+    - "// @input Asset.VectorComposite iconDroneDot {\"hint\":\"Assets/_Prototype/Icons/icon_drone_dot.svg, before a tile's drone count\"}"
+    - '// @input Asset.Material iconMaterial {"hint":"Assets/_Prototype/Materials/IconTint.mat, cloned to tint every glyph"}'
     - // @input bool devForceAiFailure

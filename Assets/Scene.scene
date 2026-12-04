@@ -954,7 +954,6 @@
     frameDistanceCm: true
     consoleFrontCm: true
     consoleTiltDeg: true
-    consoleShiftXCm: true
   ScriptTypesDefault:
     {}
   ScriptInputs:
@@ -964,12 +963,12 @@
       lineMaterial: !<reference.Material> 6fdd5cad-ab29-4207-a3a8-93534f11e428
       drawOverlay: true
       frameDistanceCm: !<float> 100.000000
-      consoleWidthCm: !<float> 21.000000
-      consoleHeightCm: 10.500000
+      consoleWidthCm: !<float> 24.000000
+      consoleHeightCm: !<float> 15.000000
       consoleFrontCm: !<float> 4.000000
       consoleDropCm: !<float> 3.000000
       consoleTiltDeg: !<float> -1.000000
-      consoleShiftXCm: !<float> -2.000000
+      consoleShiftXCm: -11.750000
   ScriptTypes:
     "":
       {}
@@ -1372,6 +1371,10 @@
       iconDroneDot: !<reference.VectorComposite> 357f1582-323d-4fbc-95b3-9feffac74ea0
       iconShield: !<reference.VectorComposite> 613bab26-4bfc-4431-ac6b-37d5619c8cc9
       iconSparkle: !<reference.VectorComposite> 2aac1061-e883-4d04-ac2c-f6f0a0db2bed
+      iconSky: !<reference.VectorComposite> 8d836567-794e-452e-a836-1bb4e444fc82
+      iconIdea: !<reference.VectorComposite> 25140304-b105-4fa9-9140-1e4be308df39
+      iconLogos: !<reference.VectorComposite> 9dd3367b-cec9-45c5-8630-f1ec6f7782c8
+      iconBack: !<reference.VectorComposite> 6b0b93f8-aa21-4d92-8751-cfe3d9ac8ed3
   ScriptTypes:
     "":
       {}
@@ -3318,6 +3321,10 @@
       iconPause: !<reference.Texture> ce968c0a-c40b-4944-8551-0db73e069849
       iconSky: !<reference.VectorComposite> 8d836567-794e-452e-a836-1bb4e444fc82
       iconSparkle: !<reference.VectorComposite> 2aac1061-e883-4d04-ac2c-f6f0a0db2bed
+      iconIdea: !<reference.VectorComposite> 25140304-b105-4fa9-9140-1e4be308df39
+      iconLogos: !<reference.VectorComposite> 9dd3367b-cec9-45c5-8630-f1ec6f7782c8
+      iconBack: !<reference.VectorComposite> 6b0b93f8-aa21-4d92-8751-cfe3d9ac8ed3
+      iconDroneDot: !<reference.VectorComposite> 357f1582-323d-4fbc-95b3-9feffac74ea0
       iconMaterial: !<reference.Material> 646eedad-896c-463a-92e0-fa1a8e41a8e7
       devForceAiFailure: false
   ScriptTypes:

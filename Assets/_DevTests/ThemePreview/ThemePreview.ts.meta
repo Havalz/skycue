@@ -32,12 +32,16 @@
     buttonsRoot: false
     glowMaterial: false
     glyphsRoot: false
+    iconBack: false
     iconDroneDot: false
+    iconIdea: false
+    iconLogos: false
     iconMaterial: false
     iconPause: false
     iconPlay: false
     iconRestart: false
     iconShield: false
+    iconSky: false
     iconSparkle: false
     iconsRoot: false
     paletteRoot: false
@@ -70,6 +74,10 @@
       iconDroneDot: !<reference.VectorComposite> 00000000-0000-0000-0000-000000000000
       iconShield: !<reference.VectorComposite> 00000000-0000-0000-0000-000000000000
       iconSparkle: !<reference.VectorComposite> 00000000-0000-0000-0000-000000000000
+      iconSky: !<reference.VectorComposite> 00000000-0000-0000-0000-000000000000
+      iconIdea: !<reference.VectorComposite> 00000000-0000-0000-0000-000000000000
+      iconLogos: !<reference.VectorComposite> 00000000-0000-0000-0000-000000000000
+      iconBack: !<reference.VectorComposite> 00000000-0000-0000-0000-000000000000
   ScriptTypes:
     -
       {}
@@ -90,3 +98,7 @@
     - // @input Asset.VectorComposite iconDroneDot
     - // @input Asset.VectorComposite iconShield
     - // @input Asset.VectorComposite iconSparkle
+    - // @input Asset.VectorComposite iconSky
+    - // @input Asset.VectorComposite iconIdea
+    - // @input Asset.VectorComposite iconLogos
+    - // @input Asset.VectorComposite iconBack

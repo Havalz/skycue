@@ -33,14 +33,19 @@ export class OpeningPlaysScenario extends Scenario {
     expect(rate).toBeGreaterThan(Motion.padPlaybackRate * 0.85)
     expect(rate).toBeLessThan(Motion.padPlaybackRate * 1.15)
     // The clock shows real show time: it ran about 4 s while 1 s passed.
-    expect(r.timeLabel.text).toBe(r.player.clock)
-    expect(r.timeLabel.text.endsWith(" / 1:36")).toBe(true) // 96 s with the logo scene (P6; was 1:18)
+    // UI polish: elapsed at the scrub's left end, the total at its right end.
+    expect(r.ui.clockText).toBe(r.player.clock)
+    expect(r.ui.clockText.endsWith(" / 1:36")).toBe(true) // 96 s with the logo scene (P6; was 1:18)
+    expect(r.timeLabel.text).toBe(r.player.clockEnds.elapsed)
     const t1 = r.player.time
     expect(t1 - t0).toBeGreaterThan(3)
-    // Loading Opening shows "Safe · closest pass …" for 3 s first; then the label reads "Takeoff · 4×".
+    // UI polish: the eyebrow reads "OPENING · 4×" over the title "Takeoff"; the safe verdict stays on the pill.
     await labelSettled(r)
-    expect(r.sceneLabel.text).toBe(r.player.label)
-    expect(r.sceneLabel.text).toBe(Copy.takeoff)
+    expect(r.ui.eyebrow).toBe(Copy.eyebrow("OPENING", Copy.eyebrowPad))
+    expect(r.sceneLabel.text).toBe(r.ui.eyebrow)
+    expect(r.ui.title).toBe(Copy.titleTakeoff)
+    expect(r.ui.pillState.text.startsWith("Safe · ")).toBe(true)
+    expect(r.ui.pillState.token).toBe("safe")
 
     await hand.press(CONTROL.play)
     expect(r.player.isPlaying).toBe(false)
@@ -51,7 +56,7 @@ export class OpeningPlaysScenario extends Scenario {
     expect(r.audio.tickCount - ticks0).toBe(2)
     print(
       `[LEAF opening-plays] takeoff rate ${rate.toFixed(2)}x of real time, played ${(t2 - t0).toFixed(2)} s of show time, ` +
-        `label "${r.sceneLabel.text}", clock ${r.timeLabel.text}, ticks +${r.audio.tickCount - ticks0}`,
+        `eyebrow "${r.ui.eyebrow}", title "${r.ui.title}", pill "${r.ui.pillState.text}", clock ${r.ui.clockText}, ticks +${r.audio.tickCount - ticks0}`,
     )
   }
 }

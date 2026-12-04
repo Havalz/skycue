@@ -1,52 +1,49 @@
-// PromptCard (spec v1, sections 3 and 8, P4).
+// PromptCard (spec v1, sections 3 and 8, P4, L1; restyled in the UI polish).
 //
-// Shows the active sample prompt while the AI composes, and the AI fallback
-// message. It sits in the card slot right of the console (where the safety
-// card appears), in the console's tilted plane, with the console's height so
-// the top and bottom edges align. 16 x 10.5 cm with the 1 cm padding: the
-// longest sample prompt wraps to 5 lines at the label size on the 14 cm inner
-// width (measured in Rethink Sans 500), and the right edge stays inside the
-// view at -20 deg gaze (logged at build).
+// Every card that shows in the slot right of the console, other than the
+// safety card: the Compose chooser, the Logos gallery, the prompt while the
+// AI composes, the typing card and short messages (the AI fallback, a
+// rejected logo, logos unavailable). It sits in the console's tilted plane
+// with the console's height, so top and bottom edges align, and uses the
+// shared panel style (PanelKit): 23 x 14 cm, 1.2 cm padding, the shared
+// corner radius and cue hairline. Inner area 20.6 x 11.6 cm.
 //
-// The fallback copy "AI unavailable · playing Opening" is wider than the
-// console's status row at the label size, so it shows here instead, broken at
-// its own separator: "AI unavailable" in `warn`, "playing Opening" muted.
-// The card fades in over the UI fade (0.96 -> 1 scale), holds, and fades out.
-// It gives way at once when a safety card needs the slot.
+// Hierarchy, as on the console and the safety card:
+//   eyebrow   caps, +12 % tracking, textMuted, label size  ("COMPOSE", "LOGOS")
+//   headline  0.9 deg SemiBold in its state color         ("Composing…" warn,
+//             "Your idea" cue, "AI unavailable" warn)
+//   meta/body label size: the prompt (text), a message's detail (textMuted)
 //
-// Compose chooser (decision after P5r): pressing Compose shows the chooser
-// here: "Next: <sample title>" on one line, then two 14 x 3 cm buttons, "Use
-// sample" and "Your idea". They are the only targets the card ever has, and
-// they exist only while the chooser is up (the chips are paused then, so at
-// most 6 targets are live). "Your idea" opens the system keyboard; while it is
-// open the card shows "Your idea" and the latest typed words. A typed prompt
-// can be 280 characters, more than the card holds at the label size, so the
-// card shows its start (or, while typing, its end) cut at a word with "…";
-// the whole prompt is what is sent.
+//   prompt    COMPOSE / "Composing…" / the quoted prompt (wraps; start cut with "…")
+//   message   eyebrow / headline in its token / the detail, muted
+//   typing    COMPOSE / "Your idea" (cue) / the latest typed words (or the
+//             hint) / the counter ("214 / 280", textMuted) or "Trimmed to 280
+//             characters" in warn at the bottom (decision after P5t)
+//   chooser   COMPOSE, then a list of three 3.1 cm rows (UIKit Rectangle
+//             Secondary buttons): icon + title + one muted line each.
+//             Sample (sparkle, the next sample prompt cut with "…"), Your idea
+//             (pen, "Type a prompt"), Logos (logo grid, "Add a client logo finale").
+//   logos     Back (3 cm round icon button) beside LOGOS and "From Snap Cloud",
+//             then a 2 x 2 grid of LogoTileView tiles (10.05 x 3.8 cm, a 3.8 cm
+//             square preview of glowing gold drone dots, name over "● 106").
+//             Loading: dim placeholder tiles pulsing slowly (no input). Empty:
+//             "No logos yet" over "Upload SVG files to the logos bucket".
+//             Rejected tile: warn "Rejected" badge over its reason. The picked
+//             tile shows a cue outline while the card leaves. Logos
+//             unavailable is a message card ("Logos unavailable" / "the show
+//             plays on") and the flow closes.
 //
-// Typing counter (decision after P5t): while typing, a footer row counts the
-// cleaned characters against the limit ("214 / 280", textMuted). Once the text
-// is longer than 280, the footer reads "Trimmed to 280 characters" in warn
-// before Done sends the cut text, so nothing is cut silently. The counter
-// (7.4 cm) does not fit beside "Your idea" (7.2 cm) on the 14 cm headline row,
-// and the notice (20.8 cm) wraps to two lines, so the footer sits at the bottom
-// and the typed words above it keep 2 lines (counter) or 1 line (notice);
-// the typed words shown are the end of what will be sent. Lens Text drops a
-// line unless the first line's whole line box (1.302 em) plus the pitch of
-// each further line fits its rect, so the body rect is sized by whole lines
-// and the footer takes the rest of the card.
+// Motion: the card enters with the panel motion (220 ms fade, 0.96 -> 1
+// scale, smoothstep) and leaves the same way; list items (rows, tiles) stagger
+// 30 ms; a hovered row or tile lifts 0.3 cm toward the eye. At most 6 targets
+// are live with the console (the chooser's 3 rows, or 4 tiles and Back).
 //
-// Logos (L1): the chooser's second row splits into "Your idea" (8.3 cm) and
-// "Logos" (5.2 cm), both 3 cm tall; their labels stay on one line (ElementContent
-// wrap off). Logos turns the card into the Logos card: "Pick a logo" and a
-// 5 x 2 cm Back on the top row, then up to four 6.75 x 2.95 cm tiles in two
-// rows, 0.3 cm apart. A tile shows the logo as a small dot preview, its real
-// drone points (Shapes.buildFormation at the finale size) in the finale color,
-// above its name in `text` (fitted to the tile's 6.15 cm, never shrunk). A
-// rejected file shows no dots and its name in textMuted; picking it shows the
-// reason. While loading or when the bucket is empty, the tile area says so.
-// Tiles are UIKit System 3 Rectangle Secondary buttons (hover highlight, press
-// state); the card has at most 5 live targets (4 tiles and Back).
+// A typed prompt can be 280 characters, more than the card holds at the label
+// size, so the card shows its start (or, while typing, its end) cut at a word
+// with "…"; the whole prompt is what is sent. Lens Text drops a line unless the
+// first line's whole line box (1.302 em) plus the pitch of each further line
+// fits its rect, so the typing body rect is sized by whole lines and the
+// footer takes the rest of the card.
 //
 // Built at runtime under the console host; UIKit's Frame draws the plate.
 
@@ -54,77 +51,76 @@ import {Button} from "UIKit.lspkg/Scripts/Components/Button/Button"
 import {VisibilityGroup} from "UIKit.lspkg/Scripts/Utility/VisibilityGroup"
 import {createChildSceneObjectWithParentLayer} from "UIKit.lspkg/Scripts/Utility/SceneUtilities"
 
-import {buildFormation} from "../Core/Shapes"
-import {LOGO_FINALE_SCENE, PROMPT_MAX_CHARS} from "../Core/ShowSpec"
-import {type SvgLogoResult, fitLogoName} from "../Core/SvgLogo"
-import {Copy, Layout, type TokenColorName, smoothstep} from "../Core/Tokens"
+import {fitLabel, labelWidthCm} from "../Core/LabelWidth"
+import {PROMPT_MAX_CHARS} from "../Core/ShowSpec"
+import {type SvgLogoResult} from "../Core/SvgLogo"
+import {Copy, Intensity, Layout, type TokenColorName, Typography, smoothstep} from "../Core/Tokens"
+import {LOGO_TILE, LogoTileView} from "./LogoTileView"
+import {HoverLift, iconGlyph, lineText} from "./PanelKit"
 import * as Theme from "./SkycueTheme"
 import {START_VIEWPOINT_LOCAL} from "./StagePlacement"
-import {brandLabel, fixedFrame} from "./UiLayout"
-import {RibbonMesh} from "./VenueBlueprint"
+import {fixedFrame} from "./UiLayout"
 
 const TAG = "[PromptCard]"
 
 export const PROMPT_CARD = {
-  widthCm: 16,
+  widthCm: Layout.cardWidthCm,
   heightCm: Layout.consoleHeightCm,
-  gapCm: 0.5,
+  gapCm: Layout.cardGapCm,
   marginCm: Layout.paddingCm,
-  /** Headline row of the fallback message. */
-  headlineCm: 1.7,
+  /** Heading block: the eyebrow row, then the headline row; the body starts headGapCm below it. */
+  eyebrowCm: 1.5,
+  headlineCm: 2.0,
+  headGapCm: Layout.gridCm,
   /** Line pitch about 1.0 em: Text.lineSpacing is a multiple of the font's 1.302 em line box. */
   lineSpacing: 0.77,
   /**
    * Composing card: a prompt longer than this shows its start with "…". 74 is the longest sample
-   * (prompt 1), measured in P4 to fit 5 label-size lines with its quotes; every sample shows whole.
+   * (prompt 1), measured in P4; every sample shows whole.
    */
   promptChars: 74,
-  /** Typing card: the latest words between the headline and the one-line counter (2 lines of about 14). */
+  /** Typing card: the latest words between the headline and the one-line counter (2 lines). */
   typingChars: 28,
   typingLines: 2,
   /** Typing card over the limit: the latest words above the two-line "Trimmed to 280 characters" (1 line). */
   typingCharsTrimmed: 14,
   typingLinesTrimmed: 1,
-  /** Chooser: the top line, then two full-width primary-size buttons. */
-  chooserLineCm: 1.75,
-  buttonCm: Layout.primaryButtonMinHeightCm,
-  /** Chooser second row (L1): "Your idea" and "Logos", 0.5 cm apart, filling the 14 cm. */
-  yourIdeaWCm: 8.3,
-  logosWCm: 5.2,
-  /** Logos card (L1): top row (title and Back), tiles, gaps. */
-  logosBarCm: 2.0,
-  backWCm: 5.0,
-  tileWCm: 6.75,
-  tileHCm: 2.95,
-  tileGapXCm: 0.5,
-  tileGapYCm: 0.3,
-  /**
-   * Inside a tile: the name row at the bottom and the dot preview above it.
-   * The Text centers the cap height in its box, so the box sits
-   * `tileNameLiftCm` above the tile's bottom edge to keep descenders inside
-   * (measured in the L1 screenshot); the preview fills the rest, 0.15 cm
-   * under the top edge.
-   */
-  tileNameHCm: 1.2,
-  tileNameLiftCm: 0.63,
-  tilePadCm: 0.3,
-  previewHCm: 0.95,
+  /** Chooser list: three rows, 0.15 cm apart, from the card's bottom edge up (0.3 cm under the eyebrow at 15 cm). */
+  rowCm: 3.5,
+  rowGapCm: 0.15,
+  /** Inside a row: padding, then the icon, then the title over the muted line (Layout.twoLine*). */
+  rowPadCm: 0.5,
+  /** Logos card: header (Back and the eyebrow over the meta), then the 2 x 2 grid. */
+  logosHeaderCm: Layout.iconButtonCm,
+  tileGapCm: Layout.gridCm,
 } as const
 const INNER_W = PROMPT_CARD.widthCm - 2 * PROMPT_CARD.marginCm
 const INNER_H = PROMPT_CARD.heightCm - 2 * PROMPT_CARD.marginCm
+const TOP = INNER_H / 2
+const LEFT = -INNER_W / 2
+/** The body (prompt, detail, typed words) starts here, under the heading block. */
+const BODY_TOP = TOP - PROMPT_CARD.eyebrowCm - PROMPT_CARD.headlineCm - PROMPT_CARD.headGapCm
 const CONTENT_Z_LIFT = 0.6
-/** Logos card tiles (L1): the name and the dots sit just in front of the tile button's face. */
-const TILE_FACE_Z = 0.55
-const TILE_NAME_W = PROMPT_CARD.tileWCm - 2 * PROMPT_CARD.tilePadCm
-/** Center of the dot preview box: above the name row, 0.15 cm under the tile's top edge. */
-const PREVIEW_CENTER_Y = PROMPT_CARD.tileHCm / 2 - 0.15 - PROMPT_CARD.previewHCm / 2
-/** Chooser rows share what is left of the inner height: (8.5 - 1.75 - 2 x 3) / 2 = 0.375 cm (at least 0.3). */
-const CHOOSER_GAP = (INNER_H - PROMPT_CARD.chooserLineCm - 2 * PROMPT_CARD.buttonCm) / 2
+/** Row and tile text, glyphs and dots sit just in front of the button's face. */
+const FACE_Z = 0.55
+const TILE_W = (INNER_W - PROMPT_CARD.tileGapCm) / 2
+/** Width of a chooser row's text column: 20.6 - 2 x 0.5 - 1.5 - 0.5 = 17.6 cm ("Add a client logo finale" 17.2). */
+const ROW_TEXT_W = INNER_W - 2 * PROMPT_CARD.rowPadCm - Layout.iconCm - PROMPT_CARD.rowPadCm
 
 /** Press and hover feedback for the card's buttons (the console's tick and activity). */
 export interface CardFeedback {
   tick(): void
   hover(on: boolean): void
+}
+
+/** Original glyphs for the card's rows and Back, and the material that tints them. */
+export interface CardIcons {
+  material: Material
+  sparkle: VectorComposite
+  idea: VectorComposite
+  logos: VectorComposite
+  back: VectorComposite
+  droneDot: VectorComposite
 }
 
 export type PromptCardMode = "hidden" | "prompt" | "message" | "chooser" | "typing" | "logos"
@@ -146,13 +142,9 @@ export interface LogoTile {
 /** What the Logos card shows: loading, the tiles, or an empty bucket. */
 export type LogoCardState = "loading" | "list" | "empty"
 
-interface TileParts {
+interface ListItem {
   obj: SceneObject
-  button: Button
-  name: Text
-  preview: RenderMeshVisual
-  /** Points drawn in the preview (tests read this). */
-  dots: number
+  lift: HoverLift
 }
 
 export class PromptCard {
@@ -160,9 +152,11 @@ export class PromptCard {
   private group: VisibilityGroup | null = null
   /** Reused for the per-frame fade scale. */
   private readonly scale = new vec3(1, 1, 1)
+  private eyebrow: Text | null = null
   private headline: Text | null = null
   private body: Text | null = null
   private headlineToken: TokenColorName = "warn"
+  private bodyToken: TokenColorName = "text"
   private footer: Text | null = null
   private footerToken: TokenColorName = "textMuted"
   /** Body lines while typing (the footer takes the rest of the card); 0 = the body fills its space. */
@@ -175,33 +169,38 @@ export class PromptCard {
   private shownAt = -1
   private hideAt = -1
   private holdUntil = -1
+  /** When the current list (rows or tiles) began to enter, for the stagger. */
+  private itemsAt = -1
+  private itemsSettled = true
   private distanceCm = 98
   private mode: PromptCardMode = "hidden"
   private chooser: SceneObject | null = null
-  private chooserLine: Text | null = null
+  private sampleLine: Text | null = null
   private useSampleButton: Button | null = null
   private yourIdeaButton: Button | null = null
   private logosButton: Button | null = null
+  private readonly rows: ListItem[] = []
   private readonly useSampleListeners: Array<() => void> = []
   private readonly yourIdeaListeners: Array<() => void> = []
   private readonly logosListeners: Array<() => void> = []
   private logosRoot: SceneObject | null = null
-  private logosTitle: Text | null = null
+  private logosEyebrow: Text | null = null
   private logosNote: Text | null = null
+  private logosHint: Text | null = null
   private backButton: Button | null = null
-  private readonly tiles: TileParts[] = []
+  private readonly tiles: LogoTileView[] = []
   private readonly tileIds: string[] = []
   private logoState: LogoCardState = "loading"
   private readonly pickListeners: Array<(index: number) => void> = []
   private readonly backListeners: Array<() => void> = []
-  private dotMaterial: Material | null = null
 
   /**
    * @param consoleHost - The console's SceneObject (child of StageRoot); the card is built under it.
    * @param consoleWidthCm - Console width, to dock the card at its right edge.
    * @param owner - Hosts the label events (brandLabel).
-   * @param font - The UI font for the button labels.
+   * @param font - The UI font.
    * @param feedback - The console's tick and activity for the buttons.
+   * @param icons - Glyphs for the chooser rows, Back and the tile counts.
    */
   constructor(
     private readonly consoleHost: SceneObject,
@@ -209,6 +208,7 @@ export class PromptCard {
     private readonly owner: BaseScriptComponent,
     private readonly font: Font,
     private readonly feedback: CardFeedback,
+    private readonly icons: CardIcons,
   ) {}
 
   /** True while the card is shown or fading in (tests read this). */
@@ -216,15 +216,28 @@ export class PromptCard {
     return this.visible
   }
 
-  /** The card's text as shown: [headline, body] (tests read this). In the chooser: [top line, ""]. On the Logos card: [title, tile-area note]. */
+  /**
+   * The card's text as shown (tests read this): [headline, body] for the prompt,
+   * message and typing cards; [eyebrow, the Sample row's muted line] in the
+   * chooser; [eyebrow, the tile-area note] on the Logos card.
+   */
   get text(): string[] {
     if (this.mode === "chooser") {
-      return [this.chooserLine ? this.chooserLine.text : "", ""]
+      return [Copy.eyebrowCompose, this.sampleLine ? this.sampleLine.text : ""]
     }
     if (this.mode === "logos") {
-      return [this.logosTitle ? this.logosTitle.text : "", this.logosNote && this.logosNote.getSceneObject().enabled ? this.logosNote.text : ""]
+      const note = this.logosNote && this.logosNote.getSceneObject().enabled ? this.logosNote.text : ""
+      return [this.logosEyebrow ? this.logosEyebrow.text : "", note]
     }
     return [this.headline ? this.headline.text : "", this.body ? this.body.text : ""]
+  }
+
+  /** The eyebrow over the card as shown (tests read this). */
+  get eyebrowText(): string {
+    if (this.mode === "logos") {
+      return this.logosEyebrow ? this.logosEyebrow.text : ""
+    }
+    return this.eyebrow ? this.eyebrow.text : ""
   }
 
   /** The typing footer as shown: the counter or the trim notice, and its color token; "" when not typing (tests read this). */
@@ -259,17 +272,19 @@ export class PromptCard {
     return out
   }
 
-  /** The Logos card's tiles as shown: file id, fitted name, its color token and the dots drawn (tests read this). */
-  get logoTiles(): Array<{id: string; name: string; token: TokenColorName; dots: number}> {
+  /**
+   * The Logos card's tiles as shown (tests read this): file id, the name shown
+   * ("" for a rejected file), the main line's token (text; warn for the
+   * Rejected badge), the dots drawn and the reason shown ("" unless rejected).
+   */
+  get logoTiles(): Array<{id: string; name: string; token: TokenColorName; dots: number; reason: string}> {
     if (!this.visible || this.mode !== "logos") {
       return []
     }
-    const out: Array<{id: string; name: string; token: TokenColorName; dots: number}> = []
-    for (let i = 0; i < this.tileIds.length; i++) {
+    return this.tileIds.map((id, i) => {
       const t = this.tiles[i]
-      out.push({id: this.tileIds[i], name: t.name.text, token: t.dots > 0 ? "text" : "textMuted", dots: t.dots})
-    }
-    return out
+      return {id, name: t.name, token: t.token, dots: t.dots, reason: t.reason}
+    })
   }
 
   /** The Logos card's state (tests read this). */
@@ -302,41 +317,44 @@ export class PromptCard {
     const card = createChildSceneObjectWithParentLayer("PromptCard", this.consoleHost)
     const panel = createChildSceneObjectWithParentLayer("PromptPanel", card)
     const content = createChildSceneObjectWithParentLayer("PromptContent", card)
-    const headlineObj = createChildSceneObjectWithParentLayer("PromptHeadline", content)
-    const bodyObj = createChildSceneObjectWithParentLayer("PromptBody", content)
     this.card = card
 
     const x = this.consoleWidthCm / 2 + PROMPT_CARD.gapCm + PROMPT_CARD.widthCm / 2
     card.getTransform().setLocalPosition(new vec3(x, 0, 0))
     this.distanceCm = this.eyeWorld().distance(card.getTransform().getWorldPosition())
+    const d = this.distanceCm
 
     fixedFrame(panel, INNER_W, INNER_H, PROMPT_CARD.marginCm, () => {}, () => {
       this.ready = true
+      this.group?.refresh()
     })
     content.getTransform().setLocalPosition(new vec3(0, 0, CONTENT_Z_LIFT))
 
-    this.headline = headlineObj.createComponent("Component.Text") as Text
-    Theme.styleTextAt(this.headline, "label", this.headlineToken, this.distanceCm)
-    this.headline.horizontalAlignment = HorizontalAlignment.Left
-    this.headline.verticalAlignment = VerticalAlignment.Center
-    this.headline.horizontalOverflow = HorizontalOverflow.Shrink
-    this.headline.layoutRect = Rect.create(-INNER_W / 2, INNER_W / 2, INNER_H / 2 - PROMPT_CARD.headlineCm, INNER_H / 2)
+    // Heading block: eyebrow over headline.
+    const eyebrowObj = createChildSceneObjectWithParentLayer("PromptEyebrow", content)
+    eyebrowObj.getTransform().setLocalPosition(new vec3(0, TOP - PROMPT_CARD.eyebrowCm / 2, 0))
+    this.eyebrow = lineText(eyebrowObj, "label", "textMuted", d, INNER_W, PROMPT_CARD.eyebrowCm)
+    Theme.styleEyebrowAt(this.eyebrow, d)
+    const headlineObj = createChildSceneObjectWithParentLayer("PromptHeadline", content)
+    headlineObj.getTransform().setLocalPosition(new vec3(0, TOP - PROMPT_CARD.eyebrowCm - PROMPT_CARD.headlineCm / 2, 0))
+    this.headline = lineText(headlineObj, "heading", this.headlineToken, d, INNER_W, PROMPT_CARD.headlineCm)
 
+    const bodyObj = createChildSceneObjectWithParentLayer("PromptBody", content)
     this.body = bodyObj.createComponent("Component.Text") as Text
-    Theme.styleTextAt(this.body, "label", "text", this.distanceCm)
+    Theme.styleTextAt(this.body, "label", "text", d)
     this.body.horizontalAlignment = HorizontalAlignment.Left
     this.body.verticalAlignment = VerticalAlignment.Top
     this.body.horizontalOverflow = HorizontalOverflow.Wrap
     // A long typed prompt is cut to fit before it is set; Truncate is the safety net, so text never leaves the card.
     this.body.verticalOverflow = VerticalOverflow.Truncate
     this.body.lineSpacing = PROMPT_CARD.lineSpacing
-    this.lineBoxCm = (Theme.capCm("label", this.distanceCm) / Theme.FONT_CAP_TO_EM) * Theme.FONT_LINE_BOX_EM
+    this.lineBoxCm = (Theme.capCm("label", d) / Theme.FONT_CAP_TO_EM) * Theme.FONT_LINE_BOX_EM
     this.linePitchCm = this.lineBoxCm * PROMPT_CARD.lineSpacing
 
     // The typing footer: label size, wraps (the notice takes two lines), never truncated so the notice always shows.
     const footerObj = createChildSceneObjectWithParentLayer("PromptFooter", content)
     this.footer = footerObj.createComponent("Component.Text") as Text
-    Theme.styleTextAt(this.footer, "label", this.footerToken, this.distanceCm)
+    Theme.styleTextAt(this.footer, "label", this.footerToken, d)
     this.footer.horizontalAlignment = HorizontalAlignment.Left
     this.footer.verticalAlignment = VerticalAlignment.Bottom
     this.footer.horizontalOverflow = HorizontalOverflow.Wrap
@@ -344,37 +362,41 @@ export class PromptCard {
     this.footer.lineSpacing = PROMPT_CARD.lineSpacing
     footerObj.enabled = false
 
-    this.layoutBody(false)
+    this.layoutBody()
     this.buildChooser(content)
     this.buildLogos(content)
     this.logFit()
     print(
       `${TAG} built: ${PROMPT_CARD.widthCm} x ${PROMPT_CARD.heightCm} cm (inner ${INNER_W} x ${INNER_H}), docked ` +
-        `${PROMPT_CARD.gapCm} cm right of the console, text for ${this.distanceCm.toFixed(1)} cm`,
+        `${PROMPT_CARD.gapCm} cm right of the console, text for ${d.toFixed(1)} cm; chooser rows ${INNER_W} x ${PROMPT_CARD.rowCm} cm ` +
+        `(text column ${ROW_TEXT_W.toFixed(1)} cm), tiles ${TILE_W} x ${LOGO_TILE.heightCm} cm`,
     )
   }
 
   /** The active prompt, quoted, while the AI composes. Stays until hideAfter or hideNow. */
   showPrompt(prompt: string): void {
     this.setMode("prompt")
-    this.setText("", `“${Copy.promptForCard(prompt, PROMPT_CARD.promptChars)}”`, "warn", false)
+    this.setHeading(Copy.eyebrowCompose, Copy.composing, "warn")
+    this.setBody(`“${Copy.promptForCard(prompt, PROMPT_CARD.promptChars)}”`, "text")
     this.holdUntil = Infinity
     this.appear()
   }
 
-  /** A two-line message (the AI fallback): headline in `token`, the rest muted. */
-  showMessage(headline: string, detail: string, token: TokenColorName): void {
+  /** A short message: the headline in `token`, the detail muted, under `eyebrow` (COMPOSE by default). */
+  showMessage(headline: string, detail: string, token: TokenColorName, eyebrow: string = Copy.eyebrowCompose): void {
     this.setMode("message")
-    this.setText(headline, detail, token, true)
+    this.setHeading(eyebrow, headline, token)
+    this.setBody(detail, "textMuted")
     this.holdUntil = Infinity
     this.appear()
   }
 
-  /** The Compose chooser: the next sample's title, "Use sample" and "Your idea". Stays until replaced or hidden. */
-  showChooser(sampleTitle: string): void {
+  /** The Compose chooser: Sample (the next sample prompt, cut with "…"), Your idea and Logos. */
+  showChooser(samplePrompt: string): void {
     this.setMode("chooser")
-    if (this.chooserLine) {
-      this.chooserLine.text = Copy.nextSample(sampleTitle)
+    this.setEyebrow(Copy.eyebrowCompose)
+    if (this.sampleLine) {
+      this.sampleLine.text = fitWords(samplePrompt, ROW_TEXT_W, Theme.capCm("label", this.distanceCm))
     }
     this.group?.refresh()
     this.holdUntil = Infinity
@@ -382,32 +404,35 @@ export class PromptCard {
   }
 
   /**
-   * The Logos card (L1): "Pick a logo" and Back, then the tiles (state "list"),
-   * or "Loading logos…" / "No logos yet" in the tile area. Stays until replaced
-   * or hidden.
+   * The Logos card (L1): Back, LOGOS and "From Snap Cloud", then the tiles
+   * (state "list"), dim pulsing placeholders while loading, or "No logos yet"
+   * with its hint. Stays until replaced or hidden.
    */
   showLogos(state: LogoCardState, tiles: readonly LogoTile[]): void {
     this.setMode("logos")
     this.logoState = state
-    if (this.logosTitle) {
-      this.logosTitle.text = Copy.pickLogo
-    }
-    if (this.logosNote) {
-      this.logosNote.text = state === "loading" ? Copy.logosLoading : Copy.noLogos
-      this.logosNote.getSceneObject().enabled = state !== "list"
+    const empty = state === "empty"
+    if (this.logosNote && this.logosHint) {
+      this.logosNote.getSceneObject().enabled = empty
+      this.logosHint.getSceneObject().enabled = empty
     }
     this.tileIds.length = 0
     const shown = state === "list" ? tiles.slice(0, LOGO_TILES) : []
     for (let i = 0; i < this.tiles.length; i++) {
       const t = this.tiles[i]
-      const data = i < shown.length ? shown[i] : null
-      t.obj.enabled = data !== null
-      t.button.inputPaused = data === null
-      if (data) {
-        this.tileIds.push(data.id)
-        this.fillTile(t, data)
+      t.setSelected(false)
+      t.lift.reset()
+      if (state === "loading") {
+        t.showLoading()
+      } else if (i < shown.length) {
+        this.tileIds.push(shown[i].id)
+        t.showLogo(shown[i].id, shown[i].result)
+      } else {
+        t.hide()
       }
     }
+    this.pauseButtons(true, false)
+    this.restartItems()
     this.group?.refresh()
     this.holdUntil = Infinity
     this.appear()
@@ -427,8 +452,8 @@ export class PromptCard {
     this.bodyLines = over ? PROMPT_CARD.typingLinesTrimmed : PROMPT_CARD.typingLines
     const keep = over ? PROMPT_CARD.typingCharsTrimmed : PROMPT_CARD.typingChars
     const body = text.length > 0 ? `“${Copy.promptForCard(text, keep, true)}”` : Copy.typeHint
-    // setText lays the body out above the footer and rebaselines the fade group after the tint changes.
-    this.setText(Copy.yourIdea, body, "cue", text.length > 0 ? "text" : "textMuted")
+    this.setHeading(Copy.eyebrowCompose, Copy.yourIdea, "cue")
+    this.setBody(body, text.length > 0 ? "text" : "textMuted")
     this.holdUntil = Infinity
     this.appear()
   }
@@ -448,8 +473,8 @@ export class PromptCard {
     this.visible = false
     this.holdUntil = -1
     this.hideAt = getTime()
-    // The chooser's buttons stop taking input at once; they fade with the card.
-    this.pauseButtons(true)
+    // The buttons stop taking input at once; they fade with the card.
+    this.pauseButtons(true, true)
   }
 
   /** Per frame, from the owner's UpdateEvent. */
@@ -479,6 +504,9 @@ export class PromptCard {
       this.scale.y = s
       this.card.getTransform().setLocalScale(this.scale)
     }
+    if (this.visible) {
+      this.updateItems(now)
+    }
     // Built enabled so UIKit can initialize the Frame and the buttons; hidden once ready.
     if (this.ready && !this.visible && this.hideAt < 0 && this.shownAt < 0 && this.card.enabled) {
       this.card.enabled = false
@@ -503,13 +531,54 @@ export class PromptCard {
     }
     if (!this.visible) {
       this.shownAt = getTime()
+      this.restartItems()
     }
     this.visible = true
     this.hideAt = -1
   }
 
-  /** Text rows for the prompt, message and typing modes; the chooser rows for the chooser. */
+  /** The current list (chooser rows or tiles) enters again with the stagger. */
+  private restartItems(): void {
+    this.itemsAt = getTime()
+    this.itemsSettled = false
+  }
+
+  /** The list's staggered entry (30 ms apart), the loading pulse, and the hover lifts. */
+  private updateItems(now: number): void {
+    const list = this.mode === "chooser" ? this.rows : this.mode === "logos" ? this.tileItems() : null
+    if (!list || !this.group) {
+      return
+    }
+    const loading = this.mode === "logos" && this.logoState === "loading"
+    if (!this.itemsSettled || loading) {
+      let settled = true
+      const pulse = loading
+        ? Intensity.loadingMin + (Intensity.loadingMax - Intensity.loadingMin) * (0.5 + 0.5 * Math.sin(2 * Math.PI * Theme.MotionS.loadingPulseHz * (now - this.itemsAt)))
+        : 1
+      for (let i = 0; i < list.length; i++) {
+        const k = smoothstep((now - this.itemsAt - i * Theme.MotionS.uiStagger) / Theme.MotionS.uiFade)
+        settled = settled && k >= 1
+        this.group.setOpacityScale(list[i].obj, k * pulse)
+      }
+      this.itemsSettled = settled
+    }
+    for (let i = 0; i < list.length; i++) {
+      list[i].lift.update(now)
+    }
+  }
+
+  private tileItemsCache: ListItem[] | null = null
+
+  private tileItems(): ListItem[] {
+    if (!this.tileItemsCache) {
+      this.tileItemsCache = this.tiles.map((t) => ({obj: t.obj, lift: t.lift}))
+    }
+    return this.tileItemsCache
+  }
+
+  /** Which parts show in each mode. */
   private setMode(mode: PromptCardMode): void {
+    const listChanged = mode !== this.mode && (mode === "chooser" || mode === "logos")
     this.mode = mode
     const chooser = mode === "chooser"
     const logos = mode === "logos"
@@ -518,6 +587,9 @@ export class PromptCard {
     }
     if (this.logosRoot) {
       this.logosRoot.enabled = logos
+    }
+    if (this.eyebrow) {
+      this.eyebrow.getSceneObject().enabled = !logos
     }
     if (this.headline && this.body) {
       this.headline.getSceneObject().enabled = !chooser && !logos
@@ -529,13 +601,19 @@ export class PromptCard {
     if (mode !== "typing") {
       this.bodyLines = 0
     }
+    for (const r of this.rows) {
+      r.lift.reset()
+    }
     this.pauseButtons(!chooser, !logos)
+    if (listChanged) {
+      this.restartItems()
+    }
     // The fade group must pick up what was just enabled.
     this.group?.refresh()
   }
 
   /** Chooser buttons, and the Logos card's Back and tiles (a tile also needs a logo to show: showLogos). */
-  private pauseButtons(chooserPaused: boolean, logosPaused: boolean = true): void {
+  private pauseButtons(chooserPaused: boolean, logosPaused: boolean): void {
     for (const b of [this.useSampleButton, this.yourIdeaButton, this.logosButton]) {
       if (b) {
         b.inputPaused = chooserPaused
@@ -550,212 +628,181 @@ export class PromptCard {
   }
 
   /**
-   * The chooser: "Next: <title>" (label size, one line), then "Use sample" and
-   * "Your idea", each 14 x 3 cm (primary size), 0.375 cm apart. UIKit System 3
-   * Secondary capsules, so the fix button stays the only Primary on a card.
+   * The chooser: COMPOSE, then three list rows filling the card. Each row is a
+   * UIKit System 3 Rectangle Secondary button with its glyph, a SemiBold title
+   * and one muted line. The fix button stays the only Primary on a card.
    */
   private buildChooser(content: SceneObject): void {
     const root = createChildSceneObjectWithParentLayer("PromptChooser", content)
-    const lineObj = createChildSceneObjectWithParentLayer("ChooserNext", root)
-    const line = lineObj.createComponent("Component.Text") as Text
-    Theme.styleTextAt(line, "label", "textMuted", this.distanceCm)
-    line.horizontalAlignment = HorizontalAlignment.Left
-    line.verticalAlignment = VerticalAlignment.Center
-    line.horizontalOverflow = HorizontalOverflow.Truncate
-    line.verticalOverflow = VerticalOverflow.Overflow
-    const top = INNER_H / 2
-    line.layoutRect = Rect.create(-INNER_W / 2, INNER_W / 2, top - PROMPT_CARD.chooserLineCm, top)
-    this.chooserLine = line
-
-    const buttonY = (row: number): number =>
-      top - PROMPT_CARD.chooserLineCm - CHOOSER_GAP - PROMPT_CARD.buttonCm / 2 - row * (PROMPT_CARD.buttonCm + CHOOSER_GAP)
-    this.useSampleButton = this.chooserButton(root, CHOOSER_NAMES.useSample, Copy.useSample, 0, buttonY(0), INNER_W, PROMPT_CARD.buttonCm, "chooser", this.useSampleListeners)
-    // Second row (L1): Your idea and Logos share the 14 cm, 0.5 cm apart.
-    const ideaX = -INNER_W / 2 + PROMPT_CARD.yourIdeaWCm / 2
-    const logosX = INNER_W / 2 - PROMPT_CARD.logosWCm / 2
-    this.yourIdeaButton = this.chooserButton(root, CHOOSER_NAMES.yourIdea, Copy.yourIdea, ideaX, buttonY(1), PROMPT_CARD.yourIdeaWCm, PROMPT_CARD.buttonCm, "chooser", this.yourIdeaListeners)
-    this.logosButton = this.chooserButton(root, CHOOSER_NAMES.logos, Copy.logos, logosX, buttonY(1), PROMPT_CARD.logosWCm, PROMPT_CARD.buttonCm, "chooser", this.logosListeners)
+    const y = (i: number) => -TOP + PROMPT_CARD.rowCm / 2 + (2 - i) * (PROMPT_CARD.rowCm + PROMPT_CARD.rowGapCm)
+    const sample = this.listRow(root, CHOOSER_NAMES.useSample, y(0), this.icons.sparkle, "cue", Copy.sampleRow, "", this.useSampleListeners)
+    this.useSampleButton = sample.button
+    this.sampleLine = sample.line
+    this.yourIdeaButton = this.listRow(root, CHOOSER_NAMES.yourIdea, y(1), this.icons.idea, "text", Copy.yourIdea, Copy.yourIdeaLine, this.yourIdeaListeners).button
+    this.logosButton = this.listRow(root, CHOOSER_NAMES.logos, y(2), this.icons.logos, "text", Copy.logos, Copy.logosLine, this.logosListeners).button
     this.chooser = root
   }
 
-  private chooserButton(
+  private listRow(
     parent: SceneObject,
     name: string,
-    label: string,
-    x: number,
     y: number,
-    w: number,
-    h: number,
-    mode: PromptCardMode,
+    icon: VectorComposite,
+    iconToken: TokenColorName,
+    title: string,
+    line: string,
     listeners: Array<() => void>,
-  ): Button {
+  ): {button: Button; line: Text} {
     const obj = createChildSceneObjectWithParentLayer(name, parent)
-    obj.getTransform().setLocalPosition(new vec3(x, y, 0))
+    obj.getTransform().setLocalPosition(new vec3(0, y, 0))
     const button = obj.createComponent(Button.getTypeName()) as Button
-    button.setVariant({theme: "System3", shape: "Capsule", style: "Secondary"})
-    button.size = new vec3(w, h, 1)
+    button.setVariant({theme: "System3", shape: "Rectangle", style: "Secondary"})
+    button.size = new vec3(INNER_W, PROMPT_CARD.rowCm, 1)
     button.initialize()
-    const content = brandLabel(this.owner, obj, label, Theme.textSize("label", this.distanceCm), this.font, Theme.fontWeight("label"))
-    // One line always: a narrow button's label may reach into its padding, never wrap (L1).
-    content.wrapText = false
-    this.wireButton(button, () => {
-      if (this.visible && this.mode === mode) {
+    const lift = new HoverLift(obj)
+    this.rows.push({obj, lift})
+    this.wireButton(button, lift, () => {
+      if (this.visible && this.mode === "chooser") {
         listeners.forEach((cb) => cb())
       }
     })
-    return button
+    const face = createChildSceneObjectWithParentLayer("RowFace", obj)
+    face.getTransform().setLocalPosition(new vec3(0, 0, FACE_Z))
+    const iconX = LEFT + PROMPT_CARD.rowPadCm + Layout.iconCm / 2
+    iconGlyph(face, "RowIcon", icon, this.icons.material, iconToken, Layout.iconCm, 0, (o) => {
+      o.getTransform().setLocalPosition(new vec3(iconX, 0, 0))
+      this.group?.refresh()
+    })
+    const textX = LEFT + PROMPT_CARD.rowPadCm + Layout.iconCm + PROMPT_CARD.rowPadCm + ROW_TEXT_W / 2
+    const titleObj = createChildSceneObjectWithParentLayer("RowTitle", face)
+    titleObj.getTransform().setLocalPosition(new vec3(textX, Layout.twoLineUpCm, 0))
+    const titleText = lineText(titleObj, "label", "text", this.distanceCm, ROW_TEXT_W, 1.4)
+    titleText.weight = Typography.weightTitle
+    titleText.text = title
+    const lineObj = createChildSceneObjectWithParentLayer("RowLine", face)
+    lineObj.getTransform().setLocalPosition(new vec3(textX, -Layout.twoLineDownCm, 0))
+    const lineT = lineText(lineObj, "label", "textMuted", this.distanceCm, ROW_TEXT_W, 1.4)
+    lineT.text = line
+    return {button, line: lineT}
   }
 
-  private wireButton(button: Button, up: () => void): void {
+  private wireButton(button: Button, lift: HoverLift | null, up: () => void): void {
     button.onTriggerDown.add(() => this.feedback.tick())
-    button.onHoverEnter.add(() => this.feedback.hover(true))
-    button.onHoverExit.add(() => this.feedback.hover(false))
+    button.onHoverEnter.add(() => {
+      lift?.set(true)
+      this.feedback.hover(true)
+    })
+    button.onHoverExit.add(() => {
+      lift?.set(false)
+      this.feedback.hover(false)
+    })
     button.onTriggerUp.add(up)
     button.inputPaused = true
   }
 
-  /** The Logos card (L1): title and Back on the top row, four tiles below, and the tile-area note. */
+  /** The Logos card: Back beside the eyebrow and meta, then the 2 x 2 grid, and the empty-state note. */
   private buildLogos(content: SceneObject): void {
     const root = createChildSceneObjectWithParentLayer("PromptLogos", content)
-    const top = INNER_H / 2
-    const barY = top - PROMPT_CARD.logosBarCm / 2
+    const d = this.distanceCm
+    const header = PROMPT_CARD.logosHeaderCm
 
-    const titleObj = createChildSceneObjectWithParentLayer("LogosTitle", root)
-    const title = titleObj.createComponent("Component.Text") as Text
-    Theme.styleTextAt(title, "label", "textMuted", this.distanceCm)
-    title.horizontalAlignment = HorizontalAlignment.Left
-    title.verticalAlignment = VerticalAlignment.Center
-    title.horizontalOverflow = HorizontalOverflow.Overflow
-    title.verticalOverflow = VerticalOverflow.Overflow
-    const titleW = INNER_W - PROMPT_CARD.backWCm - PROMPT_CARD.tileGapXCm
-    title.layoutRect = Rect.create(-INNER_W / 2, -INNER_W / 2 + titleW, top - PROMPT_CARD.logosBarCm, top)
-    this.logosTitle = title
+    // Back: one icon button style (UIKit System 3 Secondary, round, Layout.iconButtonCm), the back glyph in text.
+    const backObj = createChildSceneObjectWithParentLayer(LOGO_CARD_NAMES.back, root)
+    backObj.getTransform().setLocalPosition(new vec3(LEFT + header / 2, TOP - header / 2, 0))
+    const back = backObj.createComponent(Button.getTypeName()) as Button
+    back.setVariant({theme: "System3", shape: "Round", style: "Secondary"})
+    back.size = new vec3(header, header, 1)
+    back.initialize()
+    this.wireButton(back, null, () => {
+      if (this.visible && this.mode === "logos") {
+        this.backListeners.forEach((cb) => cb())
+      }
+    })
+    iconGlyph(backObj, "BackGlyph", this.icons.back, this.icons.material, "text", Layout.iconCm, 0.3, () => this.group?.refresh())
+    this.backButton = back
 
-    const backX = INNER_W / 2 - PROMPT_CARD.backWCm / 2
-    this.backButton = this.chooserButton(root, LOGO_CARD_NAMES.back, Copy.back, backX, barY, PROMPT_CARD.backWCm, PROMPT_CARD.logosBarCm, "logos", this.backListeners)
+    const textLeft = LEFT + header + PROMPT_CARD.headGapCm
+    const textW = INNER_W - header - PROMPT_CARD.headGapCm
+    const eyebrowObj = createChildSceneObjectWithParentLayer("LogosEyebrow", root)
+    eyebrowObj.getTransform().setLocalPosition(new vec3(textLeft + textW / 2, TOP - header / 4, 0))
+    this.logosEyebrow = lineText(eyebrowObj, "label", "textMuted", d, textW, header / 2)
+    Theme.styleEyebrowAt(this.logosEyebrow, d)
+    this.logosEyebrow.text = Copy.eyebrowLogos
+    const metaObj = createChildSceneObjectWithParentLayer("LogosMeta", root)
+    metaObj.getTransform().setLocalPosition(new vec3(textLeft + textW / 2, TOP - (3 * header) / 4, 0))
+    lineText(metaObj, "label", "textMuted", d, textW, header / 2).text = Copy.logosSource
 
-    const tilesTop = top - PROMPT_CARD.logosBarCm - PROMPT_CARD.tileGapYCm
-    const noteObj = createChildSceneObjectWithParentLayer("LogosNote", root)
-    const note = noteObj.createComponent("Component.Text") as Text
-    Theme.styleTextAt(note, "label", "textMuted", this.distanceCm)
-    note.horizontalAlignment = HorizontalAlignment.Center
-    note.verticalAlignment = VerticalAlignment.Center
-    note.horizontalOverflow = HorizontalOverflow.Overflow
-    note.verticalOverflow = VerticalOverflow.Overflow
-    note.layoutRect = Rect.create(-INNER_W / 2, INNER_W / 2, -INNER_H / 2, tilesTop)
-    this.logosNote = note
-
-    const mat = requireAsset("../../Materials/BlueprintLine.mat") as Material
-    this.dotMaterial = mat.clone()
-    this.dotMaterial.mainPass.baseColor = new vec4(1, 1, 1, 1)
-
+    // The grid: two columns, two rows, under the header.
+    const gridTop = TOP - header - PROMPT_CARD.headGapCm
+    const glow = requireAsset("../../Materials/GlowDot.mat") as Material
     for (let i = 0; i < LOGO_TILES; i++) {
       const col = i % 2
       const row = Math.floor(i / 2)
-      const x = (col === 0 ? -1 : 1) * (PROMPT_CARD.tileWCm + PROMPT_CARD.tileGapXCm) / 2
-      const y = tilesTop - PROMPT_CARD.tileHCm / 2 - row * (PROMPT_CARD.tileHCm + PROMPT_CARD.tileGapYCm)
-      this.tiles.push(this.buildTile(root, i, x, y))
+      const x = LEFT + TILE_W / 2 + col * (TILE_W + PROMPT_CARD.tileGapCm)
+      const y = gridTop - LOGO_TILE.heightCm / 2 - row * (LOGO_TILE.heightCm + PROMPT_CARD.tileGapCm)
+      const tile = new LogoTileView(root, LOGO_CARD_NAMES.tile(i), x, y, TILE_W, d, glow, {
+        droneDot: this.icons.droneDot,
+        material: this.icons.material,
+      })
+      this.wireButton(tile.button, tile.lift, () => {
+        if (this.visible && this.mode === "logos" && i < this.tileIds.length) {
+          tile.setSelected(tile.state === "logo")
+          this.pickListeners.forEach((cb) => cb(i))
+        }
+      })
+      this.tiles.push(tile)
     }
+
+    // Empty bucket: "No logos yet" over its hint, in the grid area.
+    const gridH = 2 * LOGO_TILE.heightCm + PROMPT_CARD.tileGapCm
+    const noteObj = createChildSceneObjectWithParentLayer("LogosNote", root)
+    noteObj.getTransform().setLocalPosition(new vec3(0, gridTop - gridH / 2 + 1.6, 0))
+    this.logosNote = lineText(noteObj, "label", "text", d, INNER_W, 1.5, HorizontalAlignment.Center)
+    this.logosNote.text = Copy.noLogos
+    const hintObj = createChildSceneObjectWithParentLayer("LogosHint", root)
+    hintObj.getTransform().setLocalPosition(new vec3(0, gridTop - gridH / 2 - 1.2, 0))
+    this.logosHint = lineText(hintObj, "label", "textMuted", d, INNER_W, 3.2, HorizontalAlignment.Center)
+    this.logosHint.horizontalOverflow = HorizontalOverflow.Wrap
+    this.logosHint.lineSpacing = PROMPT_CARD.lineSpacing
+    this.logosHint.text = Copy.noLogosHint
+    noteObj.enabled = false
+    hintObj.enabled = false
+
     root.enabled = true
     this.logosRoot = root
   }
 
-  private buildTile(parent: SceneObject, index: number, x: number, y: number): TileParts {
-    const obj = createChildSceneObjectWithParentLayer(LOGO_CARD_NAMES.tile(index), parent)
-    obj.getTransform().setLocalPosition(new vec3(x, y, 0))
-    const button = obj.createComponent(Button.getTypeName()) as Button
-    button.setVariant({theme: "System3", shape: "Rectangle", style: "Secondary"})
-    button.size = new vec3(PROMPT_CARD.tileWCm, PROMPT_CARD.tileHCm, 1)
-    button.initialize()
-    this.wireButton(button, () => {
-      if (this.visible && this.mode === "logos" && index < this.tileIds.length) {
-        this.pickListeners.forEach((cb) => cb(index))
-      }
-    })
-    // In front of the button's face (its depth is 1 cm, centered).
-    const faceZ = TILE_FACE_Z
-    const nameObj = createChildSceneObjectWithParentLayer("LogoTileName", obj)
-    nameObj.getTransform().setLocalPosition(new vec3(0, 0, faceZ))
-    const name = nameObj.createComponent("Component.Text") as Text
-    Theme.styleTextAt(name, "label", "text", this.distanceCm)
-    name.horizontalAlignment = HorizontalAlignment.Center
-    name.verticalAlignment = VerticalAlignment.Center
-    name.horizontalOverflow = HorizontalOverflow.Overflow
-    name.verticalOverflow = VerticalOverflow.Overflow
-    const nameBottom = -PROMPT_CARD.tileHCm / 2 + PROMPT_CARD.tileNameLiftCm
-    name.layoutRect = Rect.create(-TILE_NAME_W / 2, TILE_NAME_W / 2, nameBottom, nameBottom + PROMPT_CARD.tileNameHCm)
-    const previewObj = createChildSceneObjectWithParentLayer("LogoTilePreview", obj)
-    previewObj.getTransform().setLocalPosition(new vec3(0, PREVIEW_CENTER_Y, faceZ))
-    const preview = previewObj.createComponent("Component.RenderMeshVisual") as RenderMeshVisual
-    if (this.dotMaterial) {
-      preview.mainMaterial = this.dotMaterial
+  private setEyebrow(text: string): void {
+    if (this.eyebrow && this.eyebrow.text !== text) {
+      this.eyebrow.text = text
     }
-    return {obj, button, name, preview, dots: 0}
   }
 
-  /** A tile's name and dot preview: the logo's drone points at the finale size, fitted into the preview box. */
-  private fillTile(t: TileParts, data: LogoTile): void {
-    const capCm = Theme.capCm("label", this.distanceCm)
-    t.name.text = fitLogoName(data.id, (n) => n, TILE_NAME_W, capCm)
-    const ok = data.result.ok && data.result.logo !== null
-    t.name.textFill.color = Theme.color(ok ? "text" : "textMuted")
-    t.dots = 0
-    if (!ok) {
-      t.preview.enabled = false
-      return
-    }
-    const f = buildFormation({
-      shape: "logo",
-      logoId: data.id,
-      sizeM: LOGO_FINALE_SCENE.sizeM,
-      spacingM: 2,
-      minSeparationM: 1.5,
-      maxPoints: 300,
-      seed: 1,
-    })
-    let minX = Infinity
-    let maxX = -Infinity
-    let minY = Infinity
-    let maxY = -Infinity
-    for (const p of f.points) {
-      minX = Math.min(minX, p.x)
-      maxX = Math.max(maxX, p.x)
-      minY = Math.min(minY, p.y)
-      maxY = Math.max(maxY, p.y)
-    }
-    const boxW = PROMPT_CARD.tileWCm - 2 * PROMPT_CARD.tilePadCm
-    const boxH = PROMPT_CARD.previewHCm
-    const k = Math.min(boxW / Math.max(maxX - minX, 1e-6), boxH / Math.max(maxY - minY, 1e-6))
-    const cx = (minX + maxX) / 2
-    const cy = (minY + maxY) / 2
-    // Dots about half the typical spacing, so neighbors stay apart.
-    const dot = Math.min(0.12, Math.max(0.05, 0.6 * f.spacingM * k))
-    const mesh = new RibbonMesh({x: 0, y: 0, z: 1000})
-    const c = Theme.light(LOGO_FINALE_SCENE.color)
-    for (const p of f.points) {
-      const px = (p.x - cx) * k
-      const py = (p.y - cy) * k
-      mesh.segment({x: px - dot / 2, y: py, z: 0}, {x: px + dot / 2, y: py, z: 0}, dot, c)
-    }
-    t.preview.mesh = mesh.finish()
-    t.preview.enabled = true
-    t.dots = f.points.length
-  }
-
-  private setText(headline: string, body: string, token: TokenColorName, withHeadline: boolean | "text" | "textMuted"): void {
-    if (!this.headline || !this.body) {
+  /** Eyebrow and headline (the headline in `token`); rebaselines the fade group after a tint change. */
+  private setHeading(eyebrow: string, headline: string, token: TokenColorName): void {
+    this.setEyebrow(eyebrow)
+    if (!this.headline) {
       return
     }
     this.headline.text = headline
-    this.body.text = body
-    this.body.textFill.color = Theme.color(withHeadline === true ? "textMuted" : withHeadline === false ? "text" : withHeadline)
     if (this.headlineToken !== token) {
       this.headlineToken = token
       this.headline.textFill.color = Theme.color(token)
+      this.group?.refresh()
     }
-    this.layoutBody(withHeadline !== false)
-    // The fade group replays the colors it captured; rebaseline after a tint change.
-    this.group?.refresh()
+  }
+
+  private setBody(text: string, token: TokenColorName): void {
+    if (!this.body) {
+      return
+    }
+    this.body.text = text
+    if (this.bodyToken !== token) {
+      this.bodyToken = token
+      this.body.textFill.color = Theme.color(token)
+      this.group?.refresh()
+    }
+    this.layoutBody()
   }
 
   /** The typing footer's text and color (the counter in textMuted, the trim notice in warn). */
@@ -767,27 +814,28 @@ export class PromptCard {
     if (this.footerToken !== token) {
       this.footerToken = token
       this.footer.textFill.color = Theme.color(token)
+      this.group?.refresh()
     }
   }
 
   /**
-   * The body fills the card, or the space under the headline row. While typing it holds exactly `bodyLines`
-   * lines (the first line's whole line box plus the pitch of each further line, and 0.05 cm to spare), and the
-   * footer, bottom-aligned, takes the rest of the card down to the inner edge.
+   * The body fills the card under the heading block. While typing it holds exactly `bodyLines` lines (the first
+   * line's whole line box plus the pitch of each further line, and 0.05 cm to spare), and the footer,
+   * bottom-aligned, takes the rest of the card down to the inner edge.
    */
-  private layoutBody(underHeadline: boolean): void {
+  private layoutBody(): void {
     if (!this.body) {
       return
     }
-    const top = INNER_H / 2 - (underHeadline ? PROMPT_CARD.headlineCm : 0)
+    const top = BODY_TOP
     let bottom = -INNER_H / 2
     if (this.bodyLines > 0) {
       bottom = top - (this.lineBoxCm + (this.bodyLines - 1) * this.linePitchCm + 0.05)
       if (this.footer) {
-        this.footer.layoutRect = Rect.create(-INNER_W / 2, INNER_W / 2, -INNER_H / 2, bottom)
+        this.footer.layoutRect = Rect.create(LEFT, -LEFT, -INNER_H / 2, bottom)
       }
     }
-    this.body.layoutRect = Rect.create(-INNER_W / 2, INNER_W / 2, bottom, top)
+    this.body.layoutRect = Rect.create(LEFT, -LEFT, bottom, top)
   }
 
   private eyeWorld(): vec3 {
@@ -818,4 +866,20 @@ export class PromptCard {
     }
     print(`${TAG} right corners (horizontal, vertical) deg: gaze 0 ${report(0)}; gaze -20 ${report(-20)}; view half-angles 16.0 x 18.5`)
   }
+}
+
+/** `text` cut at a word with "…" so it fits `widthCm` at the label size (a character cut when no word fits). */
+function fitWords(text: string, widthCm: number, capCm: number): string {
+  const measure = (s: string) => labelWidthCm(s, capCm)
+  if (measure(text) <= widthCm) {
+    return text
+  }
+  const words = text.split(" ")
+  for (let n = words.length - 1; n >= 1; n--) {
+    const s = `${words.slice(0, n).join(" ").replace(/[\s,.;:!-]+$/, "")}…`
+    if (measure(s) <= widthCm) {
+      return s
+    }
+  }
+  return fitLabel(text, widthCm, measure)
 }

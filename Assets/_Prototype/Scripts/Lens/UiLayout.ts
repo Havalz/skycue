@@ -10,6 +10,8 @@ import {FlexLayout} from "UIKit.lspkg/Scripts/Components/Layout2D/Flex/FlexLayou
 import {FlexAlign, FlexDirection, FlexJustify} from "UIKit.lspkg/Scripts/Components/Layout2D/Flex/FlexTypes"
 import {InteractableManipulation} from "InteractionKit.lspkg/Components/Interaction/InteractableManipulation/InteractableManipulation"
 
+import {panelChrome} from "./PanelKit"
+
 /** Depth-first search for a descendant by name. */
 export function findChild(root: SceneObject, name: string): SceneObject | null {
   for (let i = 0; i < root.getChildrenCount(); i++) {
@@ -61,6 +63,7 @@ export function fixedFrame(
   onHover: (on: boolean) => void,
   onReady: () => void = () => {},
 ): Frame {
+  // Every panel gets the shared look (UI polish): the shared corner radius and the cue hairline (PanelKit).
   const frame = panel.createComponent(Frame.getTypeName()) as Frame
   frame.autoShowHide = false
   frame.autoScaleContent = false
@@ -91,6 +94,7 @@ export function fixedFrame(
     }
     frame.onHoverEnterInnerInteractable.add(() => onHover(true))
     frame.onHoverExitInnerInteractable.add(() => onHover(false))
+    panelChrome(panel, frame, innerW + 2 * margin, innerH + 2 * margin)
     onReady()
   })
   return frame

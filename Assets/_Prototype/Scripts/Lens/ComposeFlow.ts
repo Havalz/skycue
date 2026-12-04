@@ -208,7 +208,7 @@ export class ComposeFlow {
     this.player.pause()
     this.hooks.began()
     this.hooks.setChoosing("chooser")
-    this.card.showChooser(SAMPLE_TITLES[this.nextSampleIndex])
+    this.card.showChooser(SAMPLE_PROMPTS[this.nextSampleIndex])
     print(`${TAG} chooser: next sample ${this.nextSampleIndex + 1} of ${SAMPLE_PROMPTS.length}, or your idea`)
   }
 
@@ -277,7 +277,7 @@ export class ComposeFlow {
   private backToChooser(): void {
     this.stage = "choosing"
     this.hooks.setChoosing("chooser")
-    this.card.showChooser(SAMPLE_TITLES[this.nextSampleIndex])
+    this.card.showChooser(SAMPLE_PROMPTS[this.nextSampleIndex])
   }
 
   // ------------------------------------------------------------ logos (L1)
@@ -333,7 +333,7 @@ export class ComposeFlow {
     this.outcome = "logo rejected"
     this.reason = entry.result.detail
     const [headline, detail] = Copy.cardLines(Copy.logoRejected(entry.result.reason))
-    this.card.showMessage(headline, detail, "warn")
+    this.card.showMessage(headline, detail, "warn", Copy.eyebrowLogos)
     const ticket = this.logoTicket
     print(`${TAG} logo rejected: ${entry.id} (${entry.result.detail})`)
     this.hooks.delay(RESULT_HOLD_S, () => {
@@ -352,7 +352,7 @@ export class ComposeFlow {
     this.reason = reason
     this.hooks.setChoosing("none")
     const [headline, detail] = Copy.cardLines(Copy.logosUnavailable)
-    this.card.showMessage(headline, detail, "warn")
+    this.card.showMessage(headline, detail, "warn", Copy.eyebrowLogos)
     this.card.hideAfter(RESULT_HOLD_S)
     if (this.resumeOnClose && !this.player.activeIssue) {
       this.player.play()
@@ -410,10 +410,8 @@ export class ComposeFlow {
     run.drones = show && show.scenes[run.applied.sceneIndex] ? show.scenes[run.applied.sceneIndex].activeCount : 0
     run.status = Copy.logoStatus(run.name, run.drones)
     this.done("logo")
+    // The safety verdict is on the console's status pill (UI polish); the row shows the logo status.
     this.hooks.flashStatus(run.status, "cue", false)
-    if (staged.report && staged.report.issues.length === 0) {
-      this.hooks.flashStatus(Copy.safe(staged.report.closestPassM, staged.report.limits.minSeparationM), "safe", true)
-    }
     print(`${TAG} logo show playing ${(getTime() - this.pressedAt).toFixed(1)} s after the pick: "${run.status}"; safety check running`)
   }
 
@@ -425,7 +423,7 @@ export class ComposeFlow {
       this.done("logo rejected")
       this.player.load("opening", true)
       const [headline, detail] = Copy.cardLines(Copy.logoRejected(LogoReject.cannotFly))
-      this.card.showMessage(headline, detail, "warn")
+      this.card.showMessage(headline, detail, "warn", Copy.eyebrowLogos)
       this.card.hideAfter(RESULT_HOLD_S)
       print(`${TAG} ${this.reason}`)
       return
@@ -490,11 +488,8 @@ export class ComposeFlow {
       this.run.pressToPlayingS = seconds
     }
     this.done("ai")
+    // The safety verdict is on the console's status pill (UI polish), which follows the report.
     this.hooks.flashStatus(Copy.aiSuccess(seconds), "cue", false)
-    if (staged.report && staged.report.issues.length === 0) {
-      // A show whose check ended before it loaded: its verdict follows (otherwise ConsoleUI queues it on the report).
-      this.hooks.flashStatus(Copy.safe(staged.report.closestPassM, staged.report.limits.minSeparationM), "safe", true)
-    }
     this.card.hideAfter(RESULT_HOLD_S)
     print(
       `${TAG} AI show playing ${seconds.toFixed(1)} s after the press (compile ${staged.playingMs.toFixed(0)} ms wall, ` +

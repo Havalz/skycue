@@ -1,8 +1,11 @@
-// ThemePreview: P0 dev test (spec v1, section 10).
+// ThemePreview: P0 dev test (spec v1, section 10), updated in the UI polish.
 //
 // Shows the SKYCUE visual language in one place for Haval's visual approval:
-// palette swatches as glowing dots, the type scale, UIKit button states, status
-// pill variants, icons, and the stroke-font glyph sheet drawn as dots.
+// palette swatches as glowing dots; the type hierarchy (eyebrow, title, meta)
+// inside a sample panel with the shared panel style; every icon button at the
+// one icon size; UIKit button states, the segmented control and a chooser list
+// row; the status pill, card headline and Logos tile states (the product's own
+// StatusPill and LogoTileView); and the stroke-font glyph sheet drawn as dots.
 //
 // Dev only. The section hosts are authored in the scene (one per section); this
 // script fills each host from the Core tokens, so every color, size and string
@@ -21,7 +24,12 @@ import {createChildSceneObjectWithParentLayer} from "UIKit.lspkg/Scripts/Utility
 import {RoundedRectangle} from "UIKit.lspkg/Scripts/Visuals/RoundedRectangle/RoundedRectangle"
 import {RoundedRectBlendMode} from "UIKit.lspkg/Scripts/Visuals/RoundedRectangle/RoundedRectangleTypes"
 
-import {AllColors, Copy, Intensity, Layout, TokenColorName, Typography} from "../../_Prototype/Scripts/Core/Tokens"
+import {AllColors, Copy, Layout, Motion, TokenColorName, Typography} from "../../_Prototype/Scripts/Core/Tokens"
+import {parseSvgLogo, registerLogo} from "../../_Prototype/Scripts/Core/SvgLogo"
+import {LogoTileView} from "../../_Prototype/Scripts/Lens/LogoTileView"
+import {StatusPill, iconGlyph, lineText, roundRect} from "../../_Prototype/Scripts/Lens/PanelKit"
+import {fixedFrame} from "../../_Prototype/Scripts/Lens/UiLayout"
+import {LOGO_BADGE_SVG, LOGO_PEAKS_SVG} from "../Leaf/LogoFixtures"
 import {
   GLYPH_ADVANCE,
   STROKE_FONT_CHARS,
@@ -78,6 +86,10 @@ export class ThemePreview extends BaseScriptComponent {
   @input iconDroneDot: VectorComposite
   @input iconShield: VectorComposite
   @input iconSparkle: VectorComposite
+  @input iconSky: VectorComposite
+  @input iconIdea: VectorComposite
+  @input iconLogos: VectorComposite
+  @input iconBack: VectorComposite
 
   private livePresses = 0
   private liveStatus: Text | null = null
@@ -140,66 +152,98 @@ export class ThemePreview extends BaseScriptComponent {
 
   private buildTypeScale(): void {
     const root = this.typeRoot
-    this.header(root, "Type · Rethink Sans · OFL")
+    new CanvasController(root).ensure(new vec2(PANEL.halfW * 2, PANEL.halfH * 2))
+    this.header(root, "Type · Rethink Sans · eyebrow, title, meta")
     const left = -PANEL.halfW
+    const d = Typography.reviewDistanceCm
 
-    const wordmark = this.text(root, "Wordmark", "SKYCUE", "title", "text", left, 8.2, "left")
+    const wordmark = this.text(root, "Wordmark", "SKYCUE", "title", "text", left, 8.6, "left")
     Theme.styleWordmark(wordmark, this.wordmarkMaterial)
-    const glowPass = this.wordmarkMaterial.mainPass as any
-    print(
-      `${TAG} wordmark material: ${wordmark.customMaterial ? wordmark.customMaterial.name : "null"}, passes ${this.wordmarkMaterial.getPassCount()}, glowColor ${glowPass.glowColor}, glowWidth ${glowPass.glowWidth}, glowStrength ${glowPass.glowStrength}`,
-    )
-    this.text(root, "WordmarkCaption", "Wordmark · SemiBold 600 · +8 % tracking · inner glow", "label", "textMuted", left, 6.3)
+    this.text(root, "WordmarkCaption", "Wordmark · SemiBold 600 · +8 % tracking · inner glow", "label", "textMuted", left, 6.9)
 
-    this.text(root, "Title", "Opening", "title", "text", left, 3.8)
-    this.text(root, "TitleCaption", `Title · ${Typography.titleCapDeg}° = ${Theme.capCm("title").toFixed(2)} cm cap at 70 cm · SemiBold 600`, "label", "textMuted", left, 2.0)
+    // A sample panel: the shared panel style with the console's heading block, a pill and a meta line.
+    const inner = {w: 35.6, h: 7.6}
+    const margin = Layout.paddingCm
+    const panelObj = createChildSceneObjectWithParentLayer("PanelSample", root)
+    panelObj.getTransform().setLocalPosition(new vec3(0, -0.6, 0))
+    fixedFrame(panelObj, inner.w, inner.h, margin, () => {}, () => print(`${TAG} sample panel: ${inner.w + 2 * margin} x ${inner.h + 2 * margin} cm, radius ${Layout.panelRadiusCm} cm, hairline`))
+    const content = createChildSceneObjectWithParentLayer("PanelSampleContent", panelObj)
+    content.getTransform().setLocalPosition(new vec3(0, -0.6, 0.6))
+    const top = inner.h / 2
+    const row = (name: string, y: number, role: Theme.TextRole, token: TokenColorName, str: string): Text => {
+      const o = createChildSceneObjectWithParentLayer(name, content)
+      o.getTransform().setLocalPosition(new vec3(0, y, 0))
+      const t = lineText(o, role, token, d, inner.w, 1.5)
+      t.text = str
+      return t
+    }
+    const eyebrow = row("SampleEyebrow", top - 0.75, "label", "textMuted", Copy.eyebrow("CELEBRATION", Copy.eyebrowScene(2, 3)))
+    Theme.styleEyebrowAt(eyebrow, d)
+    row("SampleTitle", top - 2.5, "heading", "text", "Heart")
+    const pillObj = createChildSceneObjectWithParentLayer("SamplePill", content)
+    pillObj.getTransform().setLocalPosition(new vec3(inner.w / 2, top - 2.5, 0))
+    new StatusPill(pillObj, Theme.capCm("label", d), d).set(Copy.pillSafe(1.52, 1.5), "safe")
+    row("SampleMeta", top - 4.6, "label", "textMuted", "0:31   1:36   1.52 m   69 of 300 lit")
+    row("SampleMeta2", top - 6.4, "label", "textMuted", "0:48   0:11   2.10 m   300 of 300 lit")
 
-    this.text(root, "Body", "A warm rise to open the night", "body", "text", left, -0.4)
-    this.text(root, "BodyCaption", `Body · ${Typography.bodyCapDeg}° = ${Theme.capCm("body").toFixed(2)} cm cap at 70 cm · Medium 500`, "label", "textMuted", left, -2.0)
-
-    this.text(root, "Label", Copy.playing(2, 4, "Heart"), "label", "text", left, -4.3)
-    this.text(root, "LabelCaption", `Label · ${Typography.labelCapDeg}° = ${Theme.capCm("label").toFixed(2)} cm cap at 70 cm · Medium 500`, "label", "textMuted", left, -5.8)
-
-    this.text(root, "NumbersA", "00:11.1   48.0 m   1.5 m/s", "label", "text", left, -8.0)
-    this.text(root, "NumbersB", "00:48.0   11.1 m   9.4 m/s", "label", "text", left, -9.5)
-    this.text(root, "NumbersCaption", "Numbers · tabular figures, columns align", "label", "textMuted", left, -11.2)
+    this.text(root, "EyebrowCaption", `Eyebrow · caps · +${Math.round(Typography.eyebrowTracking * 100)} % · ${Typography.labelCapDeg}° · textMuted · Medium 500`, "label", "textMuted", left, -7.6)
+    this.text(root, "TitleCaption", `Title · ${Typography.headingCapDeg}° · SemiBold 600 · state color on cards`, "label", "textMuted", left, -9.2)
+    this.text(root, "MetaCaption", `Meta · ${Typography.labelCapDeg}° · textMuted · tabular numerals align`, "label", "textMuted", left, -10.8)
   }
 
   // ------------------------------------------------------------------ icons
 
   private buildIcons(): void {
     const root = this.iconsRoot
-    this.header(root, "Icons · tinted from tokens")
-    const pitchX = 12.5
-    const size = 3.2
-    const packaged: Array<[Texture, string, TokenColorName]> = [
-      [this.iconPlay, "play", "text"],
-      [this.iconPause, "pause", "text"],
-      [this.iconRestart, "restart", "text"],
+    new CanvasController(root).ensure(new vec2(PANEL.halfW * 2, PANEL.halfH * 2))
+    this.header(root, `Icon buttons · one size ${Layout.iconButtonCm} cm · icons ${Layout.iconCm} cm`)
+    const pitch = 5.4
+    const media: Array<[Texture, string]> = [
+      [this.iconPlay, "play"],
+      [this.iconPause, "pause"],
     ]
-    packaged.forEach(([tex, name, token], i) => {
-      const x = (i - 1) * pitchX
-      this.iconQuad(root, `Icon_${name}`, tex, token, x, 5.6, size)
-      this.text(root, `IconName_${name}`, name, "label", "text", x, 2.7, "center")
-      this.text(root, `IconSrc_${name}`, "Icons.lspkg", "label", "textMuted", x, 1.4, "center")
+    const glyphs: Array<[VectorComposite, string, TokenColorName]> = [
+      [this.iconSky, "sky", "text"],
+      [this.iconSparkle, "compose", "cue"],
+      [this.iconIdea, "idea", "text"],
+      [this.iconLogos, "logos", "text"],
+      [this.iconBack, "back", "text"],
+    ]
+    const n = media.length + glyphs.length
+    const x = (i: number) => (i - (n - 1) / 2) * pitch
+    const y = 5.0
+    const button = (name: string, i: number): SceneObject => {
+      const obj = createChildSceneObjectWithParentLayer(`IconButton_${name}`, root)
+      obj.getTransform().setLocalPosition(new vec3(x(i), y, 0))
+      const b = obj.createComponent(Button.getTypeName()) as Button
+      b.setVariant({theme: "System3", shape: "Round", style: "Secondary"})
+      b.size = new vec3(Layout.iconButtonCm, Layout.iconButtonCm, 1)
+      b.initialize()
+      this.text(root, `IconName_${name}`, name, "label", "text", x(i), y - 2.7, "center")
+      return obj
+    }
+    media.forEach(([tex, name], i) => {
+      const obj = button(name, i)
+      const content = addContentToElement(obj, {leadingIcon: tex})
+      content.leadingIconSize = Layout.iconCm
     })
+    glyphs.forEach(([asset, name, token], k) => {
+      const obj = button(name, media.length + k)
+      iconGlyph(obj, `Glyph_${name}`, asset, this.iconMaterial, token, Layout.iconCm, 0.3)
+    })
+    this.text(root, "IconMediaNote", "Media icons: Icons.lspkg, filled glyphs", "label", "textMuted", -PANEL.halfW, -0.6)
+    this.text(root, "IconStrokeNote", "Original glyphs: SVG, 2 px stroke on the 64 px grid, tinted from tokens", "label", "textMuted", -PANEL.halfW, -2.2)
 
-    const custom: Array<[VectorComposite, string, TokenColorName]> = [
-      [this.iconDroneDot, "drone dot", "warm"],
+    const marks: Array<[VectorComposite, string, TokenColorName]> = [
+      [this.iconDroneDot, "drone dot · tile count", "gold"],
       [this.iconShield, "shield", "safe"],
-      [this.iconSparkle, "sparkle · AI", "cue"],
     ]
-    custom.forEach(([asset, name, token], i) => {
-      const x = (i - 1) * pitchX
-      const y = -5.4
-      this.text(root, `IconName_${name}`, name, "label", "text", x, y - 2.9, "center")
-      this.text(root, `IconSrc_${name}`, "SVG · vector", "label", "textMuted", x, y - 4.2, "center")
-      Theme.renderVectorIcon(asset, 256)
-        .then((tex) => {
-          this.iconQuad(root, `Icon_${name}`, tex, token, x, y, size)
-          print(`${TAG} vector icon "${name}" rendered 256 px, intrinsic ${asset.intrinsicSize}`)
-        })
-        .catch((e) => print(`${TAG} ERROR: vector icon "${name}" failed: ${e}`))
+    marks.forEach(([asset, name, token], i) => {
+      const mx = (i - 0.5) * 16
+      const holder = createChildSceneObjectWithParentLayer(`Mark_${i}`, root)
+      holder.getTransform().setLocalPosition(new vec3(mx, -6.4, 0.05))
+      iconGlyph(holder, `Mark_${name}`, asset, this.iconMaterial, token, Layout.iconCm, 0)
+      this.text(root, `MarkName_${i}`, name, "label", "text", mx, -8.6, "center")
     })
   }
 
@@ -209,32 +253,27 @@ export class ThemePreview extends BaseScriptComponent {
     const root = this.buttonsRoot
     new CanvasController(root).ensure(new vec2(PANEL.halfW * 2, PANEL.halfH * 2))
     this.header(root, "Buttons · UIKit System 3.0, as-is")
+    const d = Typography.reviewDistanceCm
 
     const width = 8.6
-    const height = Layout.primaryButtonMinHeightCm + 0.2
+    const height = Layout.primaryButtonMinHeightCm
     const states: Array<[string, StateName | null]> = [
       ["Default", null],
       ["Hover", StateName.hovered],
       ["Pressed", StateName.triggered],
       ["Disabled", StateName.inactive],
     ]
-
-    const row = this.flexRow(root, "StateRow", 0, 4.0, height)
-    const captions = this.flexRow(root, "CaptionRow", 0, 0.6, 1.4)
-    states.forEach(([name, state]) => {
-      const obj = createChildSceneObjectWithParentLayer(`Button_${name}`, row.getSceneObject())
-      const item = obj.createComponent(FlexItem.getTypeName()) as FlexItem
-      item.overrideWidth = width
-      item.overrideHeight = height
-      item.flexShrink = 0
+    states.forEach(([name, state], i) => {
+      const x = (i - 1.5) * (width + 0.8)
+      const obj = createChildSceneObjectWithParentLayer(`Button_${name}`, root)
+      obj.getTransform().setLocalPosition(new vec3(x, 7.0, 0))
       const button = obj.createComponent(Button.getTypeName()) as Button
-      button.setVariant({theme: "System3", shape: "Rectangle", style: "Primary"})
+      button.setVariant({theme: "System3", shape: "Capsule", style: "Primary"})
       button.size = new vec3(width, height, 1)
       button.initialize()
-      addContentToElement(obj, {text: "Compose", textSize: BUTTON_TEXT_SIZE})
-
+      const content = addContentToElement(obj, {text: Copy.play, textSize: Theme.textSize("label", d), leadingIcon: this.iconPlay})
+      content.leadingIconSize = Layout.iconCm
       if (state === null) {
-        // No press sound yet: spec section 3 requires an original tick made with build-sfx.
         button.onTriggerUp.add(() => this.onLivePress())
       } else if (state === StateName.inactive) {
         button.inactive = true
@@ -242,24 +281,58 @@ export class ThemePreview extends BaseScriptComponent {
         button.inputPaused = true
         this.frozen.push({button, state})
       }
-
-      const cap = createChildSceneObjectWithParentLayer(`Caption_${name}`, captions.getSceneObject())
-      const capItem = cap.createComponent(FlexItem.getTypeName()) as FlexItem
-      capItem.overrideWidth = width
-      capItem.overrideHeight = 1.4
-      const capText = cap.createComponent("Component.Text") as Text
-      Theme.styleText(capText, "label", "textMuted")
-      capText.text = name
-      capText.horizontalAlignment = HorizontalAlignment.Center
-      capText.verticalAlignment = VerticalAlignment.Center
+      this.text(root, `Caption_${name}`, name, "label", "textMuted", x, 4.6, "center")
     })
-    row.refreshChildren()
-    captions.refreshChildren()
     this.applyFrozenStates()
+    this.liveStatus = this.text(root, "LiveStatus", this.liveStatusText(), "label", "text", -PANEL.halfW, 2.6)
 
-    this.liveStatus = this.text(root, "LiveStatus", this.liveStatusText(), "label", "text", -PANEL.halfW, -3.8)
-    this.text(root, "FrozenNote", "Hover and Pressed are frozen for review.", "label", "textMuted", -PANEL.halfW, -5.6)
-    this.text(root, "TargetNote", `Primary buttons ≥ ${Layout.primaryButtonMinHeightCm} cm tall.`, "label", "textMuted", -PANEL.halfW, -7.2)
+    // Segmented control: a hairline capsule track with two Ghost toggles, Opening on.
+    const segW = 30
+    const segH = 2.0
+    const track = createChildSceneObjectWithParentLayer("SegmentTrack", root)
+    track.getTransform().setLocalPosition(new vec3(0, -0.6, -0.05))
+    roundRect(track, segW, segH, segH / 2, null, {token: "textMuted", opacity: 0.35, sizeCm: Layout.hairlineCm})
+    ;["Opening", "Celebration"].forEach((label, i) => {
+      const obj = createChildSceneObjectWithParentLayer(`Segment_${label}`, root)
+      obj.getTransform().setLocalPosition(new vec3((i - 0.5) * (segW / 2), -0.6, 0))
+      const b = obj.createComponent(Button.getTypeName()) as Button
+      b.setVariant({theme: "System3", shape: "Capsule", style: "Ghost"})
+      b.setIsToggleable(true)
+      b.size = new vec3(segW / 2, segH, 1)
+      b.initialize()
+      addContentToElement(obj, {text: label, textSize: Theme.textSize("label", d)})
+      if (i === 0) {
+        b.toggle(true)
+      }
+    })
+    this.text(root, "SegmentCaption", "Segmented control · Ghost toggles in a hairline track", "label", "textMuted", -PANEL.halfW, -2.6)
+
+    // A chooser list row: Rectangle Secondary, glyph, SemiBold title, one muted line.
+    const rowW = 30
+    const rowH = 3.1
+    const rowObj = createChildSceneObjectWithParentLayer("ListRow", root)
+    rowObj.getTransform().setLocalPosition(new vec3(0, -6.0, 0))
+    const rb = rowObj.createComponent(Button.getTypeName()) as Button
+    rb.setVariant({theme: "System3", shape: "Rectangle", style: "Secondary"})
+    rb.size = new vec3(rowW, rowH, 1)
+    rb.initialize()
+    const face = createChildSceneObjectWithParentLayer("ListRowFace", rowObj)
+    face.getTransform().setLocalPosition(new vec3(0, 0, 0.55))
+    const holder = createChildSceneObjectWithParentLayer("ListRowIcon", face)
+    holder.getTransform().setLocalPosition(new vec3(-rowW / 2 + 0.5 + Layout.iconCm / 2, 0, 0))
+    iconGlyph(holder, "ListRowGlyph", this.iconSparkle, this.iconMaterial, "cue", Layout.iconCm, 0)
+    const textW = rowW - 3.0
+    const tx = -rowW / 2 + 2.5 + textW / 2
+    const titleObj = createChildSceneObjectWithParentLayer("ListRowTitle", face)
+    titleObj.getTransform().setLocalPosition(new vec3(tx, 0.6, 0))
+    const title = lineText(titleObj, "label", "text", d, textW, 1.2)
+    title.weight = Typography.weightTitle
+    title.text = Copy.sampleRow
+    const lineObj = createChildSceneObjectWithParentLayer("ListRowLine", face)
+    lineObj.getTransform().setLocalPosition(new vec3(tx, -0.6, 0))
+    lineText(lineObj, "label", "textMuted", d, textW, 1.2).text = "A heart of light rises over the bay…"
+    this.text(root, "ListRowCaption", `List row · hover lifts ${Motion.hoverLiftCm} cm · rows enter ${Motion.uiStaggerMs} ms apart`, "label", "textMuted", -PANEL.halfW, -8.6)
+    this.text(root, "TargetNote", `Primary targets ≥ ${Layout.primaryButtonMinHeightCm} cm · at most ${Layout.maxVisibleTargets} live`, "label", "textMuted", -PANEL.halfW, -10.2)
   }
 
   private onLivePress(): void {
@@ -287,43 +360,52 @@ export class ThemePreview extends BaseScriptComponent {
   private buildPills(): void {
     const root = this.pillsRoot
     new CanvasController(root).ensure(new vec2(PANEL.halfW * 2, PANEL.halfH * 2))
-    this.header(root, "Status pills · copy from tokens")
-    const variants: Array<[string, string, TokenColorName, string?]> = [
-      ["Idle", Copy.idle(300), "cue"],
-      ["Playing", Copy.playing(2, 4, "Heart"), "cue"],
-      ["Composing", Copy.composing, "warn"],
-      ["AI success", Copy.aiSuccess(6.2), "cue"],
-      ["AI fallback", Copy.aiFallback, "warn"],
-      ["Safe", Copy.safe(2.1, 1.5), "safe"],
-      ["Density issue", Copy.tooDense(1.1, 1.5), "conflict", Copy.respace],
-      ["Speed issue", Copy.tooFast(9.4, 5), "conflict", Copy.slowDown],
-      ["Fixed", `${Copy.fixedHeadline} · ${Copy.respaced(1.6, 69, 300, 1.5)}`, "safe"],
+    this.header(root, "States · status pill, card headline, Logos tile")
+    const d = Typography.reviewDistanceCm
+    const cap = Theme.capCm("label", d)
+
+    // Status pills (right-aligned at x = -4) and card headlines in their state colors.
+    const pills: Array<[string, TokenColorName]> = [
+      [Copy.pillSafe(1.52, 1.5), "safe"],
+      [Copy.pillIssues(3), "conflict"],
+      [Copy.checking, "warn"],
     ]
-    const pillW = 26
-    const pillH = 2.0
-    const left = -PANEL.halfW
-    const pitch = 2.45
-    const dots: Dot[] = []
-    variants.forEach(([state, copy, token, fix], i) => {
-      const y = 8.8 - i * pitch
-      const pill = createChildSceneObjectWithParentLayer(`Pill_${state}`, root)
-      pill.getTransform().setLocalPosition(new vec3(left + pillW / 2, y, 0))
-      const rect = pill.createComponent(RoundedRectangle.getTypeName()) as RoundedRectangle
-      // RoundedRectangle defaults to an opaque blend; the soft fill needs alpha.
-      rect.blendMode = RoundedRectBlendMode.Normal
-      rect.size = new vec2(pillW, pillH)
-      rect.cornerRadius = pillH / 2
-      rect.backgroundColor = Theme.color(token, Intensity.pillFill)
-      rect.border = true
-      rect.borderSize = 0.08
-      rect.borderColor = Theme.color(token, 0.6)
-      rect.initialize()
-      dots.push({x: left + 1.3, y, color: Theme.light(token)})
-      this.text(root, `PillText_${state}`, copy, "label", "text", left + 2.4, y, "left", 1, 0.1)
-      const stateLabel = fix ? `${state} · ${fix}` : state
-      this.text(root, `PillState_${state}`, stateLabel, "label", "textMuted", left + pillW + 1.0, y)
+    pills.forEach(([text, token], i) => {
+      const obj = createChildSceneObjectWithParentLayer(`Pill_${i}`, root)
+      obj.getTransform().setLocalPosition(new vec3(-4, 9.0 - i * 2.2, 0.05))
+      new StatusPill(obj, cap, d).set(text, token)
     })
-    this.dotMesh(root, "PillDots", dots, 2.6, 0.05)
+    const headlines: Array<[string, TokenColorName]> = [
+      [Copy.tooDenseHeadline, "conflict"],
+      [Copy.fixedHeadline, "safe"],
+      [Copy.partlyFixedHeadline, "warn"],
+    ]
+    headlines.forEach(([text, token], i) => {
+      const t = this.text(root, `Headline_${i}`, text, "heading", token, 1.0, 9.0 - i * 2.2)
+      t.layoutRect = Rect.create(0, 18, -1, 1)
+    })
+
+    // Logos tiles: logo, selected, rejected, loading (the product's LogoTileView).
+    const peaks = parseSvgLogo(LOGO_PEAKS_SVG)
+    if (peaks.ok && peaks.logo) {
+      registerLogo("peaks.svg", peaks.logo)
+    }
+    const badge = parseSvgLogo(LOGO_BADGE_SVG)
+    const tileW = 15
+    const tile = (i: number, caption: string): LogoTileView => {
+      const x = (i % 2 === 0 ? -1 : 1) * (tileW / 2 + 0.6)
+      const y = -0.9 - Math.floor(i / 2) * 6.0
+      const view = new LogoTileView(root, `Tile_${caption}`, x, y, tileW, d, this.glowMaterial, {droneDot: this.iconDroneDot, material: this.iconMaterial})
+      view.button.inputPaused = true
+      this.text(root, `TileCaption_${caption}`, caption, "label", "textMuted", x, y - 2.8, "center")
+      return view
+    }
+    tile(0, "logo").showLogo("peaks.svg", peaks)
+    const selected = tile(1, "selected")
+    selected.showLogo("peaks.svg", peaks)
+    selected.setSelected(true)
+    tile(2, "rejected").showLogo("badge.svg", badge)
+    tile(3, "loading · pulses").showLoading()
   }
 
   // ------------------------------------------------------------ glyph sheet
@@ -392,7 +474,7 @@ export class ThemePreview extends BaseScriptComponent {
     }
     // getBoundingBox reports the line box (ascender to descender), not ink, so
     // the em is backed out from the font's line box and cap height derived from it.
-    for (const role of ["title", "body", "label"] as Theme.TextRole[]) {
+    for (const role of ["title", "heading", "body", "label"] as Theme.TextRole[]) {
       const line = height(probe("H", role, true))
       const emCm = line / Theme.FONT_LINE_BOX_EM
       const cap = emCm * Theme.FONT_CAP_TO_EM
@@ -455,6 +537,10 @@ export class ThemePreview extends BaseScriptComponent {
     check(this.iconDroneDot, "iconDroneDot")
     check(this.iconShield, "iconShield")
     check(this.iconSparkle, "iconSparkle")
+    check(this.iconSky, "iconSky")
+    check(this.iconIdea, "iconIdea")
+    check(this.iconLogos, "iconLogos")
+    check(this.iconBack, "iconBack")
     if (missing.length > 0) {
       print(`${TAG} ERROR: missing inputs: ${missing.join(", ")}`)
       return false
@@ -491,7 +577,7 @@ export class ThemePreview extends BaseScriptComponent {
       t.layoutRect = Rect.create(0, 38, -1, 1)
     } else {
       t.horizontalAlignment = HorizontalAlignment.Center
-      t.layoutRect = Rect.create(-6, 6, -1, 1)
+      t.layoutRect = Rect.create(-8, 8, -1, 1)
     }
     return t
   }

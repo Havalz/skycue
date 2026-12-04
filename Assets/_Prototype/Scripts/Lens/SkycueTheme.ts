@@ -16,7 +16,8 @@ import {
   hexToRgb01,
 } from "../Core/Tokens"
 
-export type TextRole = "title" | "body" | "label"
+/** "heading" (UI polish): the console's scene name and card headlines, 0.9 deg, SemiBold. */
+export type TextRole = "title" | "heading" | "body" | "label"
 
 /**
  * Cap height / em of the UI font (Rethink Sans): OS/2 capHeight 700 / unitsPerEm 1000,
@@ -36,6 +37,9 @@ const TEXT_SIZE_PER_EM_CM = 43.886
  * (exactly the font's line box), so +8 % of the em is 0.08 / 1.302 = 0.0614.
  */
 export const WORDMARK_LETTER_SPACING = 0.0614
+
+/** Text.letterSpacing for the eyebrow's +12 % of the em (UI polish): 0.12 / 1.302. */
+export const EYEBROW_LETTER_SPACING = Typography.eyebrowTracking / FONT_LINE_BOX_EM
 
 /** Wordmark inner glow (WordmarkGlow shader parameters). */
 export const WORDMARK_GLOW = {
@@ -103,6 +107,8 @@ export function capDeg(role: TextRole): number {
   switch (role) {
     case "title":
       return Typography.titleCapDeg
+    case "heading":
+      return Typography.headingCapDeg
     case "body":
       return Typography.bodyCapDeg
     default:
@@ -123,9 +129,18 @@ export function textSize(role: TextRole, distanceCm: number = Typography.reviewD
   return textSizeForCap(capCm(role, distanceCm))
 }
 
-/** SemiBold 600 for titles, Medium 500 for everything else. Never below 500. */
+/** SemiBold 600 for titles and headings, Medium 500 for everything else. Never below 500. */
 export function fontWeight(role: TextRole): number {
-  return role === "title" ? Typography.weightTitle : Typography.weightBody
+  return role === "title" || role === "heading" ? Typography.weightTitle : Typography.weightBody
+}
+
+/**
+ * The eyebrow (UI polish): caps at the label size, +12 % letter spacing, textMuted, Medium.
+ * The caller sets the text in caps.
+ */
+export function styleEyebrowAt(text: Text, distanceCm: number): void {
+  styleTextAt(text, "label", "textMuted", distanceCm)
+  text.letterSpacing = EYEBROW_LETTER_SPACING
 }
 
 /**
@@ -177,6 +192,8 @@ export const MotionS = {
   uiFade: Motion.uiFadeMs / 1000,
   uiScaleFrom: Motion.uiScaleFrom,
   uiStagger: Motion.uiStaggerMs / 1000,
+  hoverLiftCm: Motion.hoverLiftCm,
+  loadingPulseHz: Motion.loadingPulseHz,
   dronePowerOn: Motion.dronePowerOnMs / 1000,
   resolveRipple: Motion.resolveRippleMs / 1000,
   consoleDimDelay: Motion.consoleDimDelayMs / 1000,

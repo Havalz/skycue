@@ -157,6 +157,27 @@ export function sceneLabelAt(show: CompiledShow, t: number): string {
   return Copy.playing(seg.sceneIndex + 1, show.scenes.length, scene.label)
 }
 
+/**
+ * The console heading (UI polish) at time t: where playback is, for the eyebrow after the show
+ * title ("2 OF 4", "4×" on the pad, "READY" before and after), and the title under it (the scene
+ * name, "Takeoff", "Landing", or "300 drones"). The same segments as sceneLabelAt.
+ */
+export function consoleHeadingAt(show: CompiledShow, t: number): {where: string; title: string} {
+  if (!(t > 0) || t >= show.duration) {
+    return {where: Copy.eyebrowReady, title: Copy.titleIdle}
+  }
+  const seg = show.segments[segmentIndexAt(show, t)]
+  if (seg.kind === "takeoff" || seg.kind === "landing") {
+    return {where: Copy.eyebrowPad, title: seg.kind === "takeoff" ? Copy.titleTakeoff : Copy.titleLanding}
+  }
+  return {where: Copy.eyebrowScene(seg.sceneIndex + 1, show.scenes.length), title: show.scenes[seg.sceneIndex].label}
+}
+
+/** Elapsed and total as two strings, for the scrub row's two ends (UI polish). */
+export function formatClockEnds(t: number, duration: number): {elapsed: string; total: string} {
+  return {elapsed: formatClock(t), total: formatClock(duration)}
+}
+
 /** Elapsed and total, "0:31 / 1:12" (spec section 3). */
 export function formatClockPair(t: number, duration: number): string {
   return Copy.clock(formatClock(t), formatClock(duration))

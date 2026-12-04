@@ -1324,3 +1324,49 @@ After the first result Haval decided: keep 230 m, −0.3°, reveal 10.0°, and m
 **Next step.** Haval runs `LOGOS_SETUP.md`, uploads `peaks.svg` and `badge.svg`, opens Logos in Preview 1 signed in, and reviews the four `l1-*` frames; then commits.
 
 **Learned.** A UIKit Text with vertical center alignment centers the cap height, not the line box, so descenders fall below a box sized to the cap; measure in a screenshot before trusting the layout math.
+
+## 2026-12-05 · U1: UI polish (one design system, presentation only)
+
+**Goal.** A refined, premium, consistent UI on branch `ui-polish`: one panel style for the console and every card, an eyebrow / title / meta type hierarchy, the five-row console, a list-card Compose chooser, the Logos gallery tiles and a cleaner safety card. Logic and behavior unchanged.
+
+**Agents and skills.** No agents. CLAD: `editor-api` (`save-project-safe`), `specs-leaf-run-in-preview` (earlier in the session). Tools: Lens Studio MCP (`RecompileTypeScriptTool`, `RunAndCollectLogsTool`, `run_leaf_scenario`, `list_leaf_scenarios`, `scene-graphql`, `QueryRuntimeSceneTool`, `CaptureRuntimeViewTool`, `PreviewPanelTool`, `MovePreviewCamera`, panel screenshots). Python with OpenCV (an earlier session's scratchpad venv) to tile the board, `sips` for the crops. No Gemini call.
+
+**What changed.**
+- Core `Tokens.ts`: panel tokens (1.2 cm padding, 1 cm radius, 0.05 cm `cue` hairline at 20 %), console 24 × 15 cm, cards 23 × 15 cm, two-line offsets (+0.9 / −0.76 cm), heading 0.9° cap, eyebrow tracking +12 %, icon button 3 cm with 1.5 cm icons, motion (220 ms fade, 0.96 → 1 scale, 30 ms stagger, 0.3 cm hover lift), U1 copy (eyebrows, titles, pill, chooser rows, Logos meta, Rejected badge). `Evaluate.ts`: `consoleHeadingAt` (eyebrow where + title) and `formatClockEnds`. `LabelWidth.ts`: `trackedWidthCm`, `fitLabel` (cut with `…`, never shrink). `PresetsBaked.ts` re-baked (hash only).
+- Lens: `PanelKit.ts` (new: panel chrome through the UIKit Frame's own setters, `StatusPill`, `lineText`, `iconGlyph`), `LogoTileView.ts` (new: tile states), `ConsoleUI.ts` (five rows: eyebrow; title + pill; Play + Sky + Compose; scrub with elapsed / total; segmented Opening / Celebration), `PromptCard.ts` (list-card chooser, Logos gallery, shared card layout), `SafetyView.ts` (eyebrow, headline in state color, muted meta, full-width action), `SkycueTheme.ts`, `UiLayout.ts`, `ShowPlayer.ts` (cached heading and clock ends), `ComposeFlow.ts` (the safe verdict now lives in the pill).
+- Icons: `icon_idea.svg`, `icon_logos.svg`, `icon_back.svg` (original, 2 px stroke on the 64 px grid).
+- Dev: `ThemePreview.ts` board shows every U1 component and state; LEAF `ConsoleRig`, `OpeningPlays`, `ConsoleButtons`, `CheckHold`, `TypedPrompt`, `Logos` (new phase `loading`) read the new heading, pill and eyebrows.
+- Tests: `tools/core-tests.ts` U1 checks (heading copy, geometry, every preset title fits beside the pill, eyebrows fit, tile reason and name fitting, motion constants).
+- Spec: status line and section 3.
+- Scene: UIKit package untouched. The `.meta` changes are Lens Studio's own (new script inputs). `LEAF Plugin Bridge`, `_DevTest ThemePreview` and `_DevTest FitCheck` were enabled for the runs and disabled again (FitCheck inputs now 24 × 15, shift −11.75). One `AiPreviewAgent Handler` (installed by the runtime capture tool) was removed before saving.
+
+**How it was verified.**
+- Core tests 770 passed, 0 failed. Edge tests 113 passed, 0 failed.
+- LEAF on the final 15 cm geometry, one scenario per call, Lens Studio in front, 19 of 19 configurations PASSED:
+  - Preview 1, Evening Room, start pose: `opening-plays`, `opening-logo`, `scrub-pauses`, `console-buttons`, `console-reach-ik`, `system-events`, `celebration-conflict-respace`, `crossfire-slowdown`, `ai-fallback`, `ai-live` (mode fail), `fix-all` prompts 1, 2 and 3, `check-hold`, `partly-fixed`, `typed-prompt`, `logos` (check).
+  - Evening Outdoor, reset pose: `logos` finale-sky; `sky-view` passed on its second run (the first call timed out right after the scene switch, before the scenario started, as in the S-sessions).
+- Section 4 fit checks at 24 × 15: FitCheck fits the venue and show in the camera FOV (span 23.7 × 24.2°); the console zone covers no venue feature (clearance below the plaque 2.4°) and is fully visible for gaze −44.9° to −17.1°. Card far corners at gaze −20°: (14.0, −6.6) and (14.2, −15.4) against half-angles 16.0 × 18.5, so 1.8° horizontal and 3.1° vertical margin (≥ 1° required).
+- Text sizes from the runtime log: label cap 1.153 cm (0.68° at 97.2 cm), heading cap 1.526 cm (0.9°). 6 live targets on the console; Play 14.6 × 3 cm.
+- Screenshots in `docs/prototype/` (cropped x 204 to 1857 of 2062, resampled to 1200 × 1369): `u1-console.png`, `u1-chooser.png`, `u1-logos.png`, `u1-logos-loading.png`, `u1-issue.png`, `u1-fixed.png` (Evening Room, gaze −20°), `u1-sky-console.png` (Evening Outdoor, gaze −20°). `u1-system.png` is the ThemePreview board: four section renders (type, icons, buttons, states) tiled 2 × 2.
+- Logger after the last recompile: 0 errors and no warnings from project code; 5 known warnings (network auth, UIKit `capitilizationOverride` ×2, depth format, material batcher).
+- Saved with `save-project-safe`. 0 AiPreviewAgent objects. All seven `_DevTest` objects and `LEAF Plugin Bridge` are disabled. Preview 1 is on Evening Room at (0, −104, −184), pitch −12°.
+
+**Deviations from the brief (disclosed).**
+- Console and cards are 15 cm tall, not the agreed 14: with labels fixed at 0.68°, two-line rows (chooser, tiles) need a 1.66 cm line pitch and 3.5 cm rows to keep descenders clear.
+- Idle shows eyebrow `OPENING` and title `Ready`: `300 drones` (11.8 cm at 0.9°) and the pill do not share the 21.6 cm row.
+- A rejected tile's reason is cut with `…` to the tile (reasons measure 11.9 to 13.8 cm against 9.25 cm); the full reason shows on the card after a tap. Alternative offered: drop the badge and give the reason two lines. A rejected tile shows no preview.
+- Tile name and count sit beside the 3.8 cm preview, not below it.
+- Title at 0.9° (not 1.0°) so the scene name and the pill share row 2; cards are 23 cm wide.
+- The safe verdict and `Checking…` moved to the pill; row 1 no longer flashes the verdict.
+- The console is shifted 11.75 cm left so the card slot fits on its right; without a card it sits left of center.
+- `u1-system.png` is tiled from four runtime renders, not one preview frame: the 3 × 2 board does not fit one view at legible size.
+
+**Open issues.**
+- The palette and glyph-sheet panels of the board are not in `u1-system.png` (unchanged since P0; `p0-palette.png`, `p0-glyphs.png`).
+- `sky-view` times out once right after a preview scene switch; a rerun passes.
+- Pre-existing: the scrub knob stays bright when the scrub recedes.
+- Logic proven: layout, copy, fitting, states and every flow (tests and preview). Feel unproven: hairline and 0.68° legibility, the hover lift and the 220 ms motion on SPECS hardware.
+
+**Next step.** Haval reviews the eight `u1-*` frames and the deviations, decides on the rejected-tile reason, and commits the branch.
+
+**Learned.** With text size fixed by visual angle, the line pitch, not the panel design, sets the minimum panel height: decide the type scale first and derive the rows from it.

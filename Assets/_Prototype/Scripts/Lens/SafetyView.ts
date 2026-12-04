@@ -6,14 +6,16 @@
 //   - the low two-note tone from that same spot (AudioCues, spatial),
 //   - a thin `cue` leader line from the ring to the card,
 //   - the card, right of the console in the same tilted plane, with the
-//     console's height so their top and bottom edges align: the headline
-//     ("Too dense" in `conflict`), the detail ("0.1 m apart · min 1.5 m",
-//     shown on two lines broken at its own separator because the full line
-//     is wider than the card at the label size) and the one fix button, in
-//     UIKit's Primary style: "Respace" or "Slow down", or "Fix all · N" when
-//     the show has N > 1 issue groups (P4 review). Every issue the checker
-//     can raise has a fix, so the button is always there.
-// The card fades in over 180 ms with a 0.96 -> 1 scale (theme motion).
+//     console's height so their top and bottom edges align, in the shared
+//     panel style (UI polish: 23 x 14 cm, 1.2 cm padding, the shared corner
+//     radius and cue hairline): the eyebrow "SAFETY", the headline ("Too
+//     dense" in `conflict`, 0.9 deg SemiBold), the detail as one meta line
+//     ("0.1 m apart · min 1.5 m", textMuted; broken at its own separators
+//     only when it is wider than the card) and the one fix button, full
+//     width in UIKit's Primary style: "Respace" or "Slow down", or "Fix all ·
+//     N" when the show has N > 1 issue groups (P4 review). Every issue the
+//     checker can raise has a fix, so the button is always there.
+// The card fades in over 220 ms with a 0.96 -> 1 scale (theme motion).
 //
 // Pressing the fix button swaps in the prepared fix (ShowPlayer.applyActiveFix),
 // then one green ripple (600 ms, `safe`) and the chime play at the ring, the
@@ -48,10 +50,12 @@
 
 import {Button} from "UIKit.lspkg/Scripts/Components/Button/Button"
 import {type ElementContent} from "UIKit.lspkg/Scripts/Components/Content/ElementContent"
+import {createChildSceneObjectWithParentLayer} from "UIKit.lspkg/Scripts/Utility/SceneUtilities"
 import {VisibilityGroup} from "UIKit.lspkg/Scripts/Utility/VisibilityGroup"
 
 import type {CompiledShow} from "../Core/Compiler"
 import {type FixResult, cardAfterFix} from "../Core/Fixes"
+import {labelWidthCm} from "../Core/LabelWidth"
 import {type SafetyIssue} from "../Core/Safety"
 import {Copy, Layout, type TokenColorName, smoothstep} from "../Core/Tokens"
 import {Sky, blendedSize} from "../Core/SiteProfile"
@@ -62,29 +66,30 @@ import {type RaisedIssue, ShowPlayer} from "./ShowPlayer"
 import * as Theme from "./SkycueTheme"
 import {SkyView} from "./SkyView"
 import {START_VIEWPOINT_LOCAL} from "./StagePlacement"
-import {FlexAlign, FlexDirection, brandLabel, findChild, fixedFrame, flex, item} from "./UiLayout"
+import {lineText} from "./PanelKit"
+import {brandLabel, findChild, fixedFrame} from "./UiLayout"
 import {RibbonMesh} from "./VenueBlueprint"
 
 const TAG = "[SafetyView]"
 
 /**
  * Card docked right of the console with the console's height, so top and
- * bottom edges align, cm. The three label lines get 1.7 cm rows (about 1.1 em
- * leading at the label size) above the 3 cm fix button: 3 x 1.7 + 3 x 0.1 + 3
- * = 8.4 of the 8.5 cm inner height. 13.5 cm wide (12.5 before P5): card
- * numbers near the limit keep two decimals (decision before P5), so the
- * widest line is now "Closest 1.58 m", 11.2 cm at the label size (Rethink
- * Sans advance widths, scaled from the 10.2 cm measured for "Closest 1.6 m"),
- * in an 11.5 cm inner width; the text never shrinks below the label size.
- * The full detail line (up to 20.2 cm) would push the card out of view at -20 deg.
+ * bottom edges align, cm (UI polish: the shared card size and padding). The
+ * heading block (eyebrow 1.5 cm over the 2 cm headline) is the console's, then
+ * the meta line(s) 1.5 cm each, and the 3 cm fix button at the bottom, full
+ * width. The meta is one line when it fits the 20.6 cm inner width at the
+ * label size ("0.1 m apart · min 1.5 m" 17.4 cm); a longer one ("Closest
+ * 1.58 m · 69 of 300 lit", 21.5 cm) breaks at its own separators. The text
+ * never shrinks below the label size.
  */
 export const CARD = {
-  widthCm: 13.5,
+  widthCm: Layout.cardWidthCm,
   heightCm: Layout.consoleHeightCm,
-  gapCm: 0.5,
+  gapCm: Layout.cardGapCm,
   marginCm: Layout.paddingCm,
-  line: 1.7,
-  rowGap: 0.1,
+  eyebrow: 1.5,
+  headline: 2.0,
+  line: 1.5,
 } as const
 const CARD_INNER_W = CARD.widthCm - 2 * CARD.marginCm
 const CARD_INNER_H = CARD.heightCm - 2 * CARD.marginCm
@@ -132,8 +137,12 @@ export class SafetyView extends BaseScriptComponent {
 
   private card: SceneObject | null = null
   private cardGroup: VisibilityGroup | null = null
-  private lines: Text[] = []
-  private lineTokens: TokenColorName[] = []
+  private eyebrowText: Text | null = null
+  private headlineText: Text | null = null
+  private metaText: Text | null = null
+  private headlineToken: TokenColorName = "conflict"
+  /** The card copy as logical lines: [headline, ...detail split at its separators] (tests read this). */
+  private copyLines: string[] = []
   private fixObj: SceneObject | null = null
   private fixButton: Button | null = null
   private fixContent: ElementContent | null = null
@@ -195,9 +204,12 @@ export class SafetyView extends BaseScriptComponent {
     return this.shown ? this.shown.shown : null
   }
 
-  /** Card lines as shown (tests read this). */
+  /**
+   * The card copy as lines (tests read this): the headline, then the detail
+   * split at its separators. The detail shows as one meta line when it fits.
+   */
   get cardText(): string[] {
-    return this.lines.map((t) => t.text)
+    return this.copyLines.slice()
   }
 
   /** Fix button label, or "" when the issue has no fix (tests read this). */
@@ -260,7 +272,9 @@ export class SafetyView extends BaseScriptComponent {
       o.enabled = false
     }
 
-    this.buildCard(card, panel, content, [headline, value, limit], fixObj)
+    // UI polish: the detail is one meta line (CardValue); CardLimit stays empty, the eyebrow is made at runtime.
+    limit.enabled = false
+    this.buildCard(card, panel, content, headline, value, fixObj)
 
     this.player.onIssue((issue) => (issue ? this.show(issue) : this.hide()))
     if (this.sky) {
@@ -303,12 +317,13 @@ export class SafetyView extends BaseScriptComponent {
     return (obj.getComponent("Component.RenderMeshVisual") as RenderMeshVisual).mainMaterial
   }
 
-  private buildCard(card: SceneObject, panel: SceneObject, content: SceneObject, lineObjs: SceneObject[], fixObj: SceneObject): void {
+  private buildCard(card: SceneObject, panel: SceneObject, content: SceneObject, headlineObj: SceneObject, metaObj: SceneObject, fixObj: SceneObject): void {
     // Docked to the console's right edge, top and bottom edges aligned, in the console's tilted plane.
     const x = CONSOLE_ZONE.widthCm / 2 + CARD.gapCm + CARD.widthCm / 2
     card.getTransform().setLocalPosition(new vec3(x, (CONSOLE_ZONE.heightCm - CARD.heightCm) / 2, 0))
     const eye = this.eyeWorld()
     this.cardDistanceCm = eye.distance(card.getTransform().getWorldPosition())
+    const d = this.cardDistanceCm
     // The console host is placed after this card is built; measure the fit on the next frame.
     const fit = this.createEvent("DelayedCallbackEvent")
     fit.bind(() => this.logFit(card))
@@ -316,29 +331,36 @@ export class SafetyView extends BaseScriptComponent {
 
     fixedFrame(panel, CARD_INNER_W, CARD_INNER_H, CARD.marginCm, (on) => this.console.noteHover(on), () => {
       this.cardReady = true
+      this.cardGroup?.refresh()
     })
     content.getTransform().setLocalPosition(new vec3(0, 0, CONTENT_Z_LIFT))
-    const column = flex(content, FlexDirection.Column, CARD_INNER_W, CARD_INNER_H, 0)
-    column.alignItems = FlexAlign.Stretch
-    column.rowGap = CARD.rowGap
-    const tokens: TokenColorName[] = ["conflict", "text", "textMuted"]
-    this.lineTokens = tokens.slice()
-    this.lines = lineObjs.map((o, i) => {
-      const t = o.createComponent("Component.Text") as Text
-      Theme.styleTextAt(t, "label", tokens[i], this.cardDistanceCm)
-      t.horizontalAlignment = HorizontalAlignment.Left
-      t.verticalAlignment = VerticalAlignment.Center
-      t.horizontalOverflow = HorizontalOverflow.Shrink
-      t.verticalOverflow = VerticalOverflow.Overflow
-      t.layoutRect = Rect.create(-CARD_INNER_W / 2, CARD_INNER_W / 2, -CARD.line / 2, CARD.line / 2)
-      return t
-    })
+    const top = CARD_INNER_H / 2
+    const eyebrowObj = createChildSceneObjectWithParentLayer("CardEyebrow", content)
+    eyebrowObj.getTransform().setLocalPosition(new vec3(0, top - CARD.eyebrow / 2, 0))
+    this.eyebrowText = lineText(eyebrowObj, "label", "textMuted", d, CARD_INNER_W, CARD.eyebrow)
+    Theme.styleEyebrowAt(this.eyebrowText, d)
+    this.eyebrowText.text = Copy.eyebrowSafety
+    headlineObj.getTransform().setLocalPosition(new vec3(0, top - CARD.eyebrow - CARD.headline / 2, 0))
+    this.headlineText = lineText(headlineObj, "heading", this.headlineToken, d, CARD_INNER_W, CARD.headline)
+    // Meta: one or two lines from the top of its row, left aligned, never shrunk.
+    const metaTop = top - CARD.eyebrow - CARD.headline
+    metaObj.getTransform().setLocalPosition(new vec3(0, 0, 0))
+    const meta = metaObj.createComponent("Component.Text") as Text
+    Theme.styleTextAt(meta, "label", "textMuted", d)
+    meta.horizontalAlignment = HorizontalAlignment.Left
+    meta.verticalAlignment = VerticalAlignment.Top
+    meta.horizontalOverflow = HorizontalOverflow.Overflow
+    meta.verticalOverflow = VerticalOverflow.Overflow
+    meta.lineSpacing = 0.77
+    meta.layoutRect = Rect.create(-CARD_INNER_W / 2, CARD_INNER_W / 2, metaTop - 2 * CARD.line - 0.5, metaTop)
+    this.metaText = meta
 
+    fixObj.getTransform().setLocalPosition(new vec3(0, -CARD_INNER_H / 2 + FIX_BUTTON.h / 2, 0))
     const button = fixObj.createComponent(Button.getTypeName()) as Button
     button.setVariant({theme: "System3", shape: "Capsule", style: "Primary"})
     button.size = new vec3(FIX_BUTTON.w, FIX_BUTTON.h, 1)
     button.initialize()
-    this.fixContent = brandLabel(this, fixObj, Copy.respace, Theme.textSize("label", this.cardDistanceCm), this.font, Theme.fontWeight("label"))
+    this.fixContent = brandLabel(this, fixObj, Copy.respace, Theme.textSize("label", d), this.font, Theme.fontWeight("label"))
     button.onTriggerDown.add(() => {
       this.audio.playTick()
       this.console.notePress()
@@ -347,11 +369,6 @@ export class SafetyView extends BaseScriptComponent {
     button.onHoverExit.add(() => this.console.noteHover(false))
     button.onTriggerUp.add(() => this.pressFix())
     this.fixButton = button
-
-    column.addItems([
-      ...lineObjs.map((o) => item(o, CARD_INNER_W, CARD.line)),
-      item(fixObj, FIX_BUTTON.w, FIX_BUTTON.h),
-    ])
   }
 
   /** Horizontal and vertical angles of the card's far corners from the start pose at 0 and -20 deg gaze. */
@@ -521,14 +538,25 @@ export class SafetyView extends BaseScriptComponent {
     print(`${TAG} Fixed card hidden: ${why}`)
   }
 
-  /** Writes the card lines; the headline takes `headlineToken`. Rebaselines the fade group after a tint change. */
+  /**
+   * Writes the card: the headline in `headlineToken`, the detail as one meta
+   * line when it fits the card, else broken at its separators. `lines` is
+   * [headline, ...detail split at its separators]. Rebaselines the fade group after a tint change.
+   */
   private setLines(lines: string[], headlineToken: TokenColorName): void {
-    for (let i = 0; i < this.lines.length; i++) {
-      this.lines[i].text = lines[i] ?? ""
+    this.copyLines = lines.slice()
+    if (this.headlineText) {
+      this.headlineText.text = lines[0] ?? ""
     }
-    if (this.lines.length > 0 && this.lineTokens[0] !== headlineToken) {
-      this.lineTokens[0] = headlineToken
-      this.lines[0].textFill.color = Theme.color(headlineToken)
+    if (this.metaText) {
+      const detail = lines.slice(1)
+      const one = detail.join(" · ")
+      const fits = labelWidthCm(one, Theme.capCm("label", this.cardDistanceCm)) <= CARD_INNER_W
+      this.metaText.text = fits ? one : detail.join("\n")
+    }
+    if (this.headlineText && this.headlineToken !== headlineToken) {
+      this.headlineToken = headlineToken
+      this.headlineText.textFill.color = Theme.color(headlineToken)
       this.cardGroup?.refresh()
     }
   }
@@ -600,7 +628,7 @@ export class SafetyView extends BaseScriptComponent {
     const toLocal = this.getSceneObject().getTransform().getInvertedWorldTransform()
     const cardW = this.card.getTransform().getWorldTransform()
     // Anchor: the card's left edge, at the headline row.
-    const anchorLocalY = CARD.heightCm / 2 - CARD.marginCm - CARD.line / 2
+    const anchorLocalY = CARD.heightCm / 2 - CARD.marginCm - CARD.eyebrow - CARD.headline / 2
     const anchor = cardW.multiplyPoint(new vec3(-CARD.widthCm / 2, anchorLocalY, CONTENT_Z_LIFT))
     const dir = anchor.sub(this.ringWorld).normalize()
     const from = this.ringWorld.add(dir.uniformScale((RING.radiusCm * (1 + RING.pulseScale) + 0.2) * this.ringK))

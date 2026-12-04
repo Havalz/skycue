@@ -120,3 +120,33 @@ export function labelWidthCm(text: string, capCm: number): number {
   }
   return sum * capCm
 }
+
+/**
+ * Width of an eyebrow (UI polish): caps with `trackingEm` of extra letter spacing (a fraction of the
+ * em) between glyphs. The em is the cap height / 0.7 (Rethink Sans: capHeight 700 per 1000 units).
+ */
+export function trackedWidthCm(text: string, capCm: number, trackingEm: number): number {
+  const gaps = Math.max(0, text.length - 1)
+  return labelWidthCm(text, capCm) + gaps * trackingEm * (capCm / 0.7)
+}
+
+/**
+ * `text` as it fits `widthCm`, measured by `measure`: whole when it fits, else cut at a character with
+ * "…" (trailing spaces and separators dropped before the "…"). Text is never shrunk to fit.
+ */
+export function fitLabel(text: string, widthCm: number, measure: (s: string) => number): string {
+  if (measure(text) <= widthCm) {
+    return text
+  }
+  for (let n = text.length - 1; n >= 1; n--) {
+    const cut = text.slice(0, n).replace(/[\s·.,;:_-]+$/, "")
+    if (cut.length === 0) {
+      continue
+    }
+    const s = `${cut}…`
+    if (measure(s) <= widthCm) {
+      return s
+    }
+  }
+  return `${text.slice(0, 1)}…`
+}

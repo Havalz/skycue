@@ -42,7 +42,7 @@ import {expect} from "Leaf.lspkg/Utils/common/Expect"
 import {sleep} from "Leaf.lspkg/Utils/common/Utils"
 import {PROMPT_MAX_CHARS, cleanPrompt, collapsePrompt} from "../../_Prototype/Scripts/Core/ShowSpec"
 import {Copy} from "../../_Prototype/Scripts/Core/Tokens"
-import {SAMPLE_TITLES} from "../../_Prototype/Scripts/Lens/ComposeFlow"
+import {SAMPLE_PROMPTS, SAMPLE_TITLES} from "../../_Prototype/Scripts/Lens/ComposeFlow"
 import {PROMPT_CARD} from "../../_Prototype/Scripts/Lens/PromptCard"
 import {AI_LIVE2_PROMPT1} from "./AiFixtures"
 import {CONTROL, ConsoleInteractor, type ConsoleRig, ready} from "./ConsoleRig"
@@ -102,7 +102,13 @@ export class TypedPromptScenario extends Scenario {
       await sleep(250)
       expect(flow.currentStage).toBe("choosing")
       expect(card.shownMode).toBe("chooser")
-      expect(card.text[0]).toBe(Copy.nextSample(SAMPLE_TITLES[flow.nextSampleIndex]))
+      // UI polish: the chooser is a list card: COMPOSE over three rows; the Sample row's muted line is the next sample prompt, cut with …
+      expect(card.text[0]).toBe(Copy.eyebrowCompose)
+      expect(card.eyebrowText).toBe(Copy.eyebrowCompose)
+      const sampleLine = card.text[1]
+      expect(sampleLine.length).toBeGreaterThan(0)
+      expect(SAMPLE_PROMPTS[flow.nextSampleIndex].startsWith(sampleLine.replace(/…$/, ""))).toBe(true)
+      expect(SAMPLE_TITLES.length).toBe(SAMPLE_PROMPTS.length)
       const live = r.ui.liveTargets
       // L1: a third choice, Logos; the scrub recedes so 6 targets stay live.
       expect(live.join(",")).toBe(["PlayPause", "Sky", "Compose", CONTROL.useSample, CONTROL.yourIdea, CONTROL.logos].join(","))

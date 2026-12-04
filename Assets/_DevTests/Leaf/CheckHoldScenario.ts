@@ -62,13 +62,15 @@ export class CheckHoldScenario extends Scenario {
     expect(jumped).toBe(true)
     expect(r.player.isWaitingForCheck).toBe(true)
     await sleep(100)
-    const status = r.ui.statusText
+    // UI polish: "Checking…" is the pill's state now, in warn, not a row-1 status.
+    const status = r.ui.pillState.text
     const heldAt = r.player.time
     print(
       `${TAG} held at ${heldAt.toFixed(3)} s with "${status}", playing ${r.player.isPlaying}, report ` +
         `${r.player.safety ? "ready" : "not ready"}, ticks ${r.ui.issueTickTimes.length}, card ${r.safety.isShowing}`,
     )
     expect(status).toBe(Copy.checking)
+    expect(r.ui.pillState.token).toBe("warn")
     expect(r.player.isPlaying).toBe(false)
     expect(heldAt).toBeLessThan(FIRST_ISSUE_S)
     expect(r.safety.isShowing).toBe(false)

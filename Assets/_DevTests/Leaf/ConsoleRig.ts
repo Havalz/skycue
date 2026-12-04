@@ -37,7 +37,9 @@ export interface ConsoleRig {
   audio: AudioCues
   ui: ConsoleUI
   safety: SafetyView
+  /** Row 1 of the console: the eyebrow, or a status during its hold (UI polish). */
   sceneLabel: Text
+  /** The scrub row's left end: elapsed time (UI polish; the total sits at the right end). */
   timeLabel: Text
 }
 
@@ -112,10 +114,10 @@ export async function prepared(r: ConsoleRig, timeoutMs: number = 8000): Promise
   throw new Error("staged compile did not finish")
 }
 
-/** Waits until a safety verdict on the status row has given way to the scene label. */
+/** Waits until a status on row 1 has given way to the eyebrow and row 2 shows the player's title (UI polish). */
 export async function labelSettled(r: ConsoleRig, timeoutMs: number = 4000): Promise<void> {
   for (let waited = 0; waited < timeoutMs; waited += 100) {
-    if (r.sceneLabel.text === r.player.label) {
+    if (!r.ui.isShowingStatus && r.ui.statusText === r.ui.eyebrow && r.ui.title === r.player.heading.title) {
       return
     }
     await sleep(100)

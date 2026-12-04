@@ -25,7 +25,9 @@
 //               the chooser closes and the show plays on.
 //
 // Parameter phase: "check" (default) runs all of the above. "chooser" and
-// "list" leave the chooser or the Logos card up for a screenshot. "finale"
+// "list" leave the chooser or the Logos card up for a screenshot; "loading"
+// lists, then shows the loading placeholders again and leaves them up (the
+// mocked listing takes 4 ms, too short to capture; UI polish). "finale"
 // applies peaks to Opening, fixes its issue, and pauses in the logo hold for
 // the table screenshot; "finale-sky" does the same, then turns Sky view on
 // (run it in Evening Outdoor). LEAF's result overlay hides after 1 s in the
@@ -75,11 +77,15 @@ export class LogosScenario extends Scenario {
     }
     let leaveUp = false
     try {
-      if (phase === "chooser" || phase === "list") {
+      if (phase === "chooser" || phase === "list" || phase === "loading") {
         await hand.press(CONTROL.compose)
-        if (phase === "list") {
+        if (phase !== "chooser") {
           await hand.press(CHOOSER_NAMES.logos)
           await this.listed(card)
+        }
+        if (phase === "loading") {
+          card.showLogos("loading", [])
+          expect(card.logoCardState).toBe("loading")
         }
         await sleep(400)
         leaveUp = true
@@ -145,8 +151,14 @@ export class LogosScenario extends Scenario {
     expect(tiles[0].dots).toBeGreaterThan(20)
     expect(tiles[1].id).toBe("badge.svg")
     expect(tiles[1].dots).toBe(0)
-    expect(tiles[1].token).toBe("textMuted")
-    expect(card.text[0]).toBe(Copy.pickLogo)
+    // UI polish: a rejected tile shows a warn "Rejected" badge over its one-line reason, no name.
+    expect(tiles[1].token).toBe("warn")
+    expect(tiles[1].name).toBe("")
+    // The tile holds 9.25 cm of text: the reason (11.9 cm at 0.68°) is cut with …; the card shows it whole on tap (step 4).
+    expect(tiles[1].reason.endsWith("…")).toBe(true)
+    expect("has a transform".startsWith(tiles[1].reason.slice(0, -1))).toBe(true)
+    expect(card.text[0]).toBe(Copy.eyebrowLogos)
+    expect(card.eyebrowText).toBe(Copy.eyebrowLogos)
     const listLive = r.ui.liveTargets
     expect(listLive.join(",")).toBe(["Sky", LOGO_CARD_NAMES.tile(0), LOGO_CARD_NAMES.tile(1), LOGO_CARD_NAMES.back].join(","))
     expect(listLive.length).toBeLessThan(7)

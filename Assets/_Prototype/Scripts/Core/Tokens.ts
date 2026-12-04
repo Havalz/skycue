@@ -78,6 +78,13 @@ export const Intensity = {
   consoleDimmed: 0.5,
   /** Soft fill behind a status pill or card: the token at low intensity. */
   pillFill: 0.16,
+  /** Panel hairline (UI polish): the `cue` border around the console and every card, at about 20 %. */
+  hairline: 0.2,
+  /** Logos card while loading: placeholder tiles pulse slowly between these opacities. */
+  loadingMin: 0.25,
+  loadingMax: 0.55,
+  /** A rejected logo's placeholder preview. */
+  rejectedPreview: 0.3,
 } as const
 
 /**
@@ -101,23 +108,59 @@ export const Typography = {
   weightMin: 500,
   /** Cap height, degrees of visual angle from the start pose. */
   titleCapDeg: 1.15,
+  /**
+   * Panel headings (UI polish): the console's scene name and a card's headline, SemiBold.
+   * 0.9 deg rather than the brief's 1.0 so the scene name and the status pill share one row
+   * of the 21.6 cm content width (decision during the UI polish).
+   */
+  headingCapDeg: 0.9,
   bodyCapDeg: 0.74,
   /** Labels and numbers: at least this. */
   labelCapDeg: 0.68,
   /** Wordmark letter spacing, as a fraction of the em. */
   wordmarkTracking: 0.08,
+  /** Eyebrow letter spacing (UI polish): caps at the label size, +12 % of the em, in textMuted. */
+  eyebrowTracking: 0.12,
   /** Review boards in _DevTests are read at about this distance; product UI uses its real distance. */
   reviewDistanceCm: 70,
 } as const
 
 /** Layout and targets (spec section 3). All values in cm. */
 export const Layout = {
-  /** Console Frame, cm (spec section 3: 18 x 8, grown to 21 x 10.5 for visual-angle text and row spacing after P3). */
-  consoleWidthCm: 21,
-  consoleHeightCm: 10.5,
+  /**
+   * Console Frame, cm (spec section 3: 18 x 8, grown to 21 x 10.5 for visual-angle text and row spacing
+   * after P3, and to 24 x 15 for the five-row layout of the UI polish: 14 cm was asked, 15 cm gives
+   * two-line rows at the fixed 0.68 deg label size room for descenders; the section 4 fit checks pass).
+   */
+  consoleWidthCm: 24,
+  consoleHeightCm: 15,
+  /**
+   * Two label lines in one block (a title over a muted line, a badge over a reason): centers 0.9 cm
+   * above and 0.76 cm below the block's middle. At 0.68 deg (cap 1.16 cm) the 1.66 cm pitch keeps the
+   * upper line's descenders 0.15 cm clear of the lower line, and the lower line's descenders clear of a
+   * 3.5 cm row's border (UI polish, measured in the chooser screenshot).
+   */
+  twoLineUpCm: 0.9,
+  twoLineDownCm: 0.76,
+  /**
+   * Every card in the slot right of the console (safety, prompt, chooser, Logos), cm. One width so the
+   * chooser's longest muted line ("Add a client logo finale", 17.2 cm at the label size) fits on one line
+   * beside its icon; the height matches the console so top and bottom edges align.
+   */
+  cardWidthCm: 23,
   /** Rows of the console stay at least this far apart (P3 review). */
   rowGapMinCm: 0.3,
-  paddingCm: 1,
+  /** One padding for the console and every card (UI polish: 1.2 cm). */
+  paddingCm: 1.2,
+  /** One corner radius for the console and every card (the UIKit Frame's own setter). */
+  panelRadiusCm: 1.0,
+  /** The cue hairline around every panel. */
+  hairlineCm: 0.05,
+  /** Gap between the console and the card slot. */
+  cardGapCm: 0.5,
+  /** Every icon button (Sky, Compose, Back) and every icon on a button: one size. */
+  iconButtonCm: 3,
+  iconCm: 1.5,
   gridCm: 0.5,
   primaryButtonMinHeightCm: 3,
   /** At most this many interactive targets visible at once. */
@@ -126,9 +169,15 @@ export const Layout = {
 
 /** Motion (spec section 3). Durations in ms, rates in Hz. */
 export const Motion = {
-  uiFadeMs: 180,
+  /** Panels enter with this fade and a 0.96 -> 1 scale (UI polish: 220 ms). */
+  uiFadeMs: 220,
   uiScaleFrom: 0.96,
+  /** List items (chooser rows, Logos tiles) enter this far apart. */
   uiStaggerMs: 30,
+  /** A hovered tile or list row lifts toward the eye by this much, cm, over the UI fade. */
+  hoverLiftCm: 0.3,
+  /** Loading tiles pulse at this rate. */
+  loadingPulseHz: 0.6,
   dronePowerOnMs: 300,
   /** Twinkle: +/- 8 % brightness. It must stay subtle. */
   twinkleAmplitude: 0.08,
@@ -160,6 +209,36 @@ export function smoothstep(t: number): number {
 /** UI copy (spec section 3). English, calm and short. */
 export const Copy = {
   idle: (droneCount: number): string => `${droneCount} drones ready`,
+  // Console heading (UI polish): an eyebrow (the show in caps with where playback is) over the scene title.
+  /** Eyebrow: "<SHOW> · <where>", the show title fitted to the row first; the show alone when there is no where. */
+  eyebrow: (showCaps: string, where: string): string => (where ? `${showCaps} · ${where}` : showCaps),
+  /** Where playback is, for the eyebrow: "2 OF 4", "4×" on the pad, nothing before and after (the title says Ready). */
+  eyebrowScene: (sceneIndex: number, sceneCount: number): string => `${sceneIndex} OF ${sceneCount}`,
+  eyebrowPad: "4×",
+  eyebrowReady: "",
+  /** Titles on the pad and before or after the show. Idle is "Ready", not "300 drones": the count (11.8 cm at 0.9°) and the pill do not share the 21.6 cm row. */
+  titleTakeoff: "Takeoff",
+  titleLanding: "Landing",
+  titleIdle: "Ready",
+  /** The play button's label. */
+  play: "Play",
+  pause: "Pause",
+  /** Status pill (UI polish) beside the scene title: the safety verdict of the loaded show. */
+  pillIssues: (count: number): string => `${count} issue${count === 1 ? "" : "s"}`,
+  // Card eyebrows (UI polish), shown in caps.
+  eyebrowCompose: "COMPOSE",
+  eyebrowLogos: "LOGOS",
+  eyebrowSafety: "SAFETY",
+  /** Compose chooser rows (UI polish): a title and one muted line each. */
+  sampleRow: "Sample",
+  yourIdeaLine: "Type a prompt",
+  logosLine: "Add a client logo finale",
+  /** The Logos card's meta, under its eyebrow. */
+  logosSource: "From Snap Cloud",
+  /** Under "No logos yet". */
+  noLogosHint: "Upload SVG files to the logos bucket",
+  /** Badge on a rejected tile, in warn, over its reason. */
+  rejectedBadge: "Rejected",
   playing: (sceneIndex: number, sceneCount: number, sceneName: string): string =>
     `Scene ${sceneIndex} of ${sceneCount} · ${sceneName}`,
   /** Takeoff and landing play at Motion.padPlaybackRate (decision after P5r); the label says so. */
@@ -225,6 +304,8 @@ export const Copy = {
    * and shows two decimals within 0.1 of the limit ("Safe · closest pass 1.53 m"). `minM` is the separation limit.
    */
   safe: (closestPassM: number, minM: number): string => `Safe · closest pass ${closestCardText(closestPassM, minM)}`,
+  /** The status pill's short form (UI polish): "Safe · 1.52 m", same number rule. */
+  pillSafe: (closestPassM: number, minM: number): string => `Safe · ${closestCardText(closestPassM, minM)}`,
   // Safety card (spec section 3, P3 review): a headline, then one detail
   // line. The card is narrower than the detail at the label size, so it
   // breaks the detail at its own " · " separator (cardLines); the words never

@@ -48,6 +48,8 @@ import {
   formatClockPair,
   playbackRateAt,
   sceneLabelAt,
+  consoleHeadingAt,
+  formatClockEnds,
 } from "../Assets/_Prototype/Scripts/Core/Evaluate"
 import {
   FIX_ALL_KEY,
@@ -88,7 +90,7 @@ import {
 import {buildFormation, extentOf} from "../Assets/_Prototype/Scripts/Core/Shapes"
 import {CURVE_STEPS, cumulativeLength, parseSvgPath, sampleByArcLength} from "../Assets/_Prototype/Scripts/Core/SvgPath"
 import {LOGO_MARK} from "../Assets/_Prototype/Scripts/Core/LogoMark"
-import {labelWidthCm} from "../Assets/_Prototype/Scripts/Core/LabelWidth"
+import {fitLabel, labelWidthCm, trackedWidthCm} from "../Assets/_Prototype/Scripts/Core/LabelWidth"
 import {
   LOGO_MAX_BYTES,
   LogoReject,
@@ -116,7 +118,7 @@ import {
   collapsePrompt,
   validateShowSpec,
 } from "../Assets/_Prototype/Scripts/Core/ShowSpec"
-import {Copy, Motion, SHOW_COLOR_NAMES, ShowPalette, cardNumbers, formatNumber} from "../Assets/_Prototype/Scripts/Core/Tokens"
+import {Copy, Layout, Motion, SHOW_COLOR_NAMES, ShowPalette, Typography, cardNumbers, formatNumber} from "../Assets/_Prototype/Scripts/Core/Tokens"
 import {Venue, type Vec3M} from "../Assets/_Prototype/Scripts/Core/Venue"
 import {BAKED_FILE, BAKED_SIZE_LIMIT_BYTES, bakeAll, bakeInputsHash} from "./bake-common"
 import {LOGO_TS_FILE, extractLogoPaths, readLogoMark, renderLogoMarkFile} from "./logo-common"
@@ -659,6 +661,15 @@ section("Evaluate: pure function of time")
   check("label during landing is Landing · 4×", sceneLabelAt(show, landing.t0 + 1) === "Landing · 4×", sceneLabelAt(show, landing.t0 + 1))
   check("clock format", formatClock(0) === "0:00" && formatClock(44) === "0:44" && formatClock(61.9) === "1:01")
   check("elapsed / total", formatClockPair(31.4, 72) === "0:31 / 1:12", formatClockPair(31.4, 72))
+  // UI polish: the console heading splits the same segments into the eyebrow's "where" and the title.
+  const h = (t: number) => consoleHeadingAt(show, t)
+  check("heading at 0: the show alone over Ready", h(0).where === "" && h(0).title === "Ready" && Copy.eyebrow("OPENING", h(0).where) === "OPENING",
+    JSON.stringify(h(0)))
+  check("heading during takeoff: 4× over Takeoff", h(1).where === "4×" && h(1).title === "Takeoff", JSON.stringify(h(1)))
+  check("heading during the Sun hold: 1 OF 4 over Sun", h(sunHold.t0 + 1).where === "1 OF 4" && h(sunHold.t0 + 1).title === "Sun",
+    JSON.stringify(h(sunHold.t0 + 1)))
+  check("heading during landing: 4× over Landing", h(landing.t0 + 1).where === "4×" && h(landing.t0 + 1).title === "Landing")
+  check("clock ends: elapsed and total", JSON.stringify(formatClockEnds(31.4, 72)) === JSON.stringify({elapsed: "0:31", total: "1:12"}))
 }
 
 // ---------------------------------------------------------------- 4x takeoff and landing
@@ -2272,25 +2283,72 @@ section("Logos: client SVGs, checked like any scene (L1)")
   const allReasons = fixedReasons.concat([LogoReject.element("foreignobject"), "download failed"])
   check("card copy: Logo rejected · <reason>, split at its separator",
     Copy.cardLines(Copy.logoRejected(LogoReject.transform)).join("|") === "Logo rejected|has a transform")
-  check("card copy: every reason fits one line of the 14 cm card", allReasons.every((r) => labelWidthCm(r, cardCap) <= 14),
-    allReasons.filter((r) => labelWidthCm(r, cardCap) > 14).join(", "))
+  // UI polish geometry: card inner width 23 - 2 x 1.2 = 20.6 cm, console content 24 - 2 x 1.2 = 21.6 cm.
+  const cardInner = Layout.cardWidthCm - 2 * Layout.paddingCm
+  const consoleInner = Layout.consoleWidthCm - 2 * Layout.paddingCm
+  const tileW = (cardInner - Layout.gridCm) / 2
+  check("geometry: card inner 20.6 cm, console content 21.6 cm, tiles 10.05 cm",
+    Math.abs(cardInner - 20.6) < 1e-9 && Math.abs(consoleInner - 21.6) < 1e-9 && Math.abs(tileW - 10.05) < 1e-9)
+  check("card copy: every reason fits one meta line of the card", allReasons.every((r) => labelWidthCm(r, cardCap) <= cardInner),
+    allReasons.filter((r) => labelWidthCm(r, cardCap) > cardInner).join(", "))
+  const tileReasonW = tileW - 0.8
+  const fittedReasons = allReasons.map((r) => fitLabel(r, tileReasonW, (x) => labelWidthCm(x, cardCap)))
+  check("tile: a reason is whole or cut with … within the tile's 9.25 cm, never shrunk",
+    fittedReasons.every((r, i) => (r === allReasons[i] || r.endsWith("…")) && labelWidthCm(r, cardCap) <= tileReasonW), fittedReasons.join(" | "))
+  check("tile: the Rejected badge fits the tile with its padding", labelWidthCm(Copy.rejectedBadge, cardCap) + 0.9 <= tileReasonW)
   check("card copy: Logos unavailable", Copy.cardLines(Copy.logosUnavailable)[0] === "Logos unavailable" &&
-    Copy.cardLines(Copy.logosUnavailable).every((l) => labelWidthCm(l, cardCap) <= 14))
-  check("card copy: the Logos card's top line fits beside Back (8.5 cm), the tile-area lines the card (14 cm)",
-    labelWidthCm(Copy.pickLogo, cardCap) <= 8.5 && [Copy.logosLoading, Copy.noLogos].every((t) => labelWidthCm(t, cardCap) <= 14))
+    Copy.cardLines(Copy.logosUnavailable).every((l) => labelWidthCm(l, cardCap) <= cardInner))
+  check("card copy: the Logos header (eyebrow and meta) fits beside Back, the empty note the card",
+    trackedWidthCm(Copy.eyebrowLogos, cardCap, Typography.eyebrowTracking) <= cardInner - 3.5 &&
+      labelWidthCm(Copy.logosSource, cardCap) <= cardInner - 3.5 && labelWidthCm(Copy.noLogos, cardCap) <= cardInner)
+  const rowText = cardInner - 2 * 0.5 - Layout.iconCm - 0.5
+  check("chooser: every row's title and muted line fit one line of the 17.6 cm text column",
+    [Copy.sampleRow, Copy.yourIdea, Copy.yourIdeaLine, Copy.logos, Copy.logosLine].every((t) => labelWidthCm(t, cardCap) <= rowText),
+    `${labelWidthCm(Copy.logosLine, cardCap).toFixed(2)} of ${rowText.toFixed(2)}`)
+  check("safety card: the issue detail is one meta line; a long Fixed detail breaks at its separators",
+    labelWidthCm(Copy.tooDense(0.1, 1.5), cardCap) <= cardInner && labelWidthCm(Copy.respaced(1.58, 69, 300, 1.5), cardCap) > cardInner &&
+      Copy.cardLines(Copy.respaced(1.58, 69, 300, 1.5)).every((l) => labelWidthCm(l, cardCap) <= cardInner))
+  // Console: eyebrow over title with the pill (dot 0.45 + gap 0.4 + padding 2 x 0.5 + text), 0.5 cm from the title.
+  const headCap = 96.3 * Math.tan((Typography.headingCapDeg * Math.PI) / 180)
+  const pillW = (t: string) => labelWidthCm(t, consoleCap) + 0.45 + 0.4 + 1.0
+  check("pill copy: Safe · 1.52 m, issue counts, Checking…",
+    Copy.pillSafe(1.5251, 1.5) === "Safe · 1.52 m" && Copy.pillSafe(2.14, 1.5) === "Safe · 2.1 m" &&
+      Copy.pillIssues(1) === "1 issue" && Copy.pillIssues(3) === "3 issues" && Copy.checking === "Checking…")
+  const presetTitles = [Copy.titleIdle, Copy.titleTakeoff, Copy.titleLanding, ...[OPENING, CELEBRATION].flatMap((s) => compileShow(s).scenes.map((sc) => sc.label))]
+  const roomFor = (pill: string) => consoleInner - 0.5 - pillW(pill)
+  check("title row: every preset title (SemiBold, +4 %) fits whole beside the Safe · 1.52 m and 3 issues pills",
+    presetTitles.every((t) => 1.04 * labelWidthCm(t, headCap) <= Math.min(roomFor(Copy.pillSafe(1.5251, 1.5)), roomFor(Copy.pillIssues(3)))),
+    presetTitles.map((t) => `${t} ${(1.04 * labelWidthCm(t, headCap)).toFixed(1)}`).join(" | ") + ` room ${roomFor(Copy.pillSafe(1.5251, 1.5)).toFixed(2)}`)
+  check("title row: the old idle title 300 drones would not fit beside the pill (why idle says Ready)",
+    1.04 * labelWidthCm("300 drones", headCap) > roomFor(Copy.pillSafe(1.5251, 1.5)))
+  const eyebrows = [OPENING, CELEBRATION].flatMap((spec) => {
+    const caps = spec.title.toUpperCase()
+    return [Copy.eyebrow(caps, Copy.eyebrowScene(spec.scenes.length, spec.scenes.length)), Copy.eyebrow(caps, Copy.eyebrowReady), Copy.eyebrow(caps, Copy.eyebrowPad)]
+  })
+  check("eyebrow: every preset eyebrow fits the content width whole (caps, +12 %)",
+    eyebrows.every((e) => trackedWidthCm(e, consoleCap, Typography.eyebrowTracking) <= consoleInner),
+    eyebrows.map((e) => `${e} ${trackedWidthCm(e, consoleCap, Typography.eyebrowTracking).toFixed(1)}`).join(" | "))
+  const aiTitle = "A VERY LONG AI SHOW TITLE ABOUT A WEDDING"
+  const fitTitle = fitLabel(aiTitle, consoleInner, (x) => trackedWidthCm(`${x} · 3 OF 5`, consoleCap, Typography.eyebrowTracking))
+  check("eyebrow: a long AI show title is cut with … and the row still fits",
+    fitTitle.endsWith("…") && trackedWidthCm(Copy.eyebrow(fitTitle, "3 OF 5"), consoleCap, Typography.eyebrowTracking) <= consoleInner, fitTitle)
+  check("eyebrow tracking: +12 % of the em is 0.12 / 1.302 of letterSpacing", Math.abs(Typography.eyebrowTracking / 1.302 - 0.0922) < 1e-3)
+  check("motion: panels 220 ms, 0.96 -> 1; lists 30 ms apart; hover lift 0.3 cm",
+    Motion.uiFadeMs === 220 && Motion.uiScaleFrom === 0.96 && Motion.uiStaggerMs === 30 && Motion.hoverLiftCm === 0.3)
 
-  // Status row: "Logo · <name> · N drones" on the 19 cm row, never shrunk; the name gives way.
+  // Status row: "Logo · <name> · N drones" on the 21.6 cm row, never shrunk; the name gives way.
   check("status: peaks fits whole at 300 drones",
-    fitLogoName("peaks.svg", (n) => Copy.logoStatus(n, 300), 19, consoleCap) === "peaks" &&
-      labelWidthCm(Copy.logoStatus("peaks", 300), consoleCap) <= 19, labelWidthCm(Copy.logoStatus("peaks", 300), consoleCap).toFixed(2))
-  const longName = fitLogoName("a-very-long-client-name.svg", (n) => Copy.logoStatus(n, 300), 19, consoleCap)
+    fitLogoName("peaks.svg", (n) => Copy.logoStatus(n, 300), consoleInner, consoleCap) === "peaks" &&
+      labelWidthCm(Copy.logoStatus("peaks", 300), consoleCap) <= consoleInner, labelWidthCm(Copy.logoStatus("peaks", 300), consoleCap).toFixed(2))
+  const longName = fitLogoName("a-very-long-client-name.svg", (n) => Copy.logoStatus(n, 300), consoleInner, consoleCap)
   check("status: a long name is cut with … so the row fits at the label size",
-    longName.endsWith("…") && labelWidthCm(Copy.logoStatus(longName, 300), consoleCap) <= 19, longName)
+    longName.endsWith("…") && labelWidthCm(Copy.logoStatus(longName, 300), consoleCap) <= consoleInner, longName)
   check("status: names lose folders, .svg and control characters", logoBaseName("a/b/Ring.SVG") === "Ring" && logoBaseName("x\u0007y.svg") === "xy" &&
     logoBaseName(".svg") === "logo")
   check("status: a name always keeps a character", fitLogoName("WWWWWWWWWW.svg", (n) => `${"W".repeat(40)}${n}`, 1, consoleCap) === "W…")
-  check("tile: peaks and badge fit a tile's 6.15 cm whole",
-    fitLogoName("peaks.svg", (n) => n, 6.15, cardCap) === "peaks" && fitLogoName("badge.svg", (n) => n, 6.15, cardCap) === "badge")
+  const tileNameW = tileW - 3.8 - 0.3 - 0.4
+  check("tile: peaks and badge fit a tile's 5.55 cm name column whole",
+    fitLogoName("peaks.svg", (n) => n, tileNameW, cardCap) === "peaks" && fitLogoName("badge.svg", (n) => n, tileNameW, cardCap) === "badge")
   check("label widths: the table is an upper bound of the measured font (Logo · summit · 106 drones = 20.12 cm at 96.3 cm)",
     Math.abs(labelWidthCm("Logo · summit · 106 drones", consoleCap) - 20.12) < 0.05, labelWidthCm("Logo · summit · 106 drones", consoleCap).toFixed(3))
 

@@ -1,63 +1,65 @@
-// ConsoleUI (spec v1, sections 3, 4 and 10, P2 to P4).
+// ConsoleUI (spec v1, sections 3, 4 and 10, P2 to P4; restyled in the UI polish).
 //
-// The compact console: one fixed UIKit Frame, 21 x 10.5 cm (grown from 18 x 8
-// for visual-angle text after P2, and to 10.5 cm for row spacing after P3),
-// with a 1 cm margin (the spec's padding), so the content area is 19 x 8.5 cm.
-// It sits in the zone verified in P1b: top edge 4 cm in front of the venue's
-// near edge and 3 cm below the venue plane, tilted to face the start
-// viewpoint. It never covers the venue, pad, stage or audience arc.
+// The compact console: one fixed UIKit Frame, 24 x 14 cm (grown from 21 x 10.5
+// in the UI polish for five rows at visual-angle text sizes; every section 4
+// fit check passed), with the shared 1.2 cm padding, corner radius and cue
+// hairline (PanelKit), so the content area is 21.6 x 11.6 cm. It sits in the
+// zone verified in P1b: top edge 4 cm in front of the venue's near edge and
+// 3 cm below the venue plane, tilted to face the start viewpoint. It never
+// covers the venue, pad, stage or audience arc.
 //
-//   StatusRow   scene label, or a verdict for 3 s                         (1.75 cm)
-//   ControlRow  [play/pause] [Sky] ScrubColumn [Compose]                   (3.0 cm)
-//                                       slider with a distinct knob and
-//                                       thin `conflict` ticks at issue times
-//                                       elapsed / total, right
-//   PresetRow   [Opening] [Celebration]                                    (2.0 cm)
-//   Rows are 0.875 cm apart (at least 0.3 cm, P3 review).
+//   Row 1  eyebrow: "CELEBRATION · 2 OF 3" (caps, +12 % tracking, textMuted),     1.5 cm
+//          or a status for 3 s in its token ("Sky view · 175 m away")
+//   Row 2  scene title (0.9 deg, SemiBold) left, status pill right                2.0 cm
+//          ("Safe · 1.52 m" in safe, "3 issues" in conflict, "Checking…" in warn)
+//   Row 3  [ > Play          ] [Sky] [Compose]                                  3.0 cm
+//   Row 4  0:31  ----o------------------------  1:36                             1.5 cm
+//   Row 5  [   Opening   |   Celebration   ]  segmented control                  2.0 cm
+//   Rows 1 and 2 form the heading; the other rows are 0.5 cm apart.
 //
-// All text is the label role (0.68 deg cap height) at the console's real
-// distance from the start pose, so it reads the same wherever the console is.
+// Eyebrow, meta and button text is the label role (0.68 deg cap height) at the
+// console's real distance from the start pose; the title is the heading role.
 //
-// Six interactive targets, the limit: play, Sky, scrub, two chips and
-// Compose (3 x 3 cm, round, with the original sparkle glyph in `cue`, the AI
-// glyph). Sky (spec section 13) replaced Restart: a round toggle with the dome
-// of the SKYCUE mark as an original 2 px outline glyph in `text`; it lifts the
-// swarm into the sky and back (SkyView). Play at the end of a show restarts it.
-// Controls use UIKit System 3.0 as-is; media icons are Icons.lspkg
-// glyphs. System 3.0 hides the slider knob, so the console gives it its own
-// knob: a round token-colored RoundedRectangleVisual. The scrub track shows a
-// thin `conflict` tick at the time of each issue of the loaded show, so issues
-// are visible before playback reaches them; a safe show has none and ticks
-// are not targets.
+// Six interactive targets, the limit: play, Sky, scrub, the two segments and
+// Compose. Play is the largest (14.6 x 3 cm, UIKit Primary capsule with its
+// icon and label); Sky and Compose are equal 3 x 3 cm round icon buttons with
+// original glyphs at one size (Layout.iconCm): the dome of the SKYCUE mark in
+// `text` and the AI sparkle in `cue`. Sky (spec section 13) lifts the swarm
+// into the sky and back (SkyView). Play at the end of a show restarts it.
+// System 3.0 hides the slider knob, so the console gives it its own knob: a
+// round token-colored RoundedRectangleVisual. The scrub track shows a thin
+// `conflict` tick at the time of each issue of the loaded show; ticks are not
+// targets. The segmented control is a hairline capsule track with two UIKit
+// Ghost toggles (Opening and Celebration) in one ToggleGroup.
 //
-// While an issue card is open, the chips and Compose recede to 50 % opacity
+// While an issue card is open, the segments and Compose recede to 50 % opacity
 // with inputPaused, so only play, Sky, scrub and the fix stay live. While
 // the AI composes, every control keeps its look but takes no input
 // (Element.inputPaused). Compose itself is ComposeFlow (P4); the prompt and
 // the AI fallback message show on the PromptCard in the card slot. Compose
-// opens a chooser on that card (decision after P5r: "Use sample" or "Your
-// idea", the typed prompt; and "Logos", L1). While the chooser is up the
-// chips and the scrub recede and pause, so the live targets are play, Sky,
-// Compose (which closes it) and the three choices: 6. While typing, the chips
-// recede (play, Sky, scrub and Compose stay). The Logos card (L1) takes the
-// most room: chips, Compose, play and scrub recede, leaving Sky, up to four
-// logo tiles and Back: 6.
+// opens a chooser on that card (Sample, Your idea, Logos). While the chooser
+// is up the segments and the scrub row recede and pause, so the live targets
+// are play, Sky, Compose (which closes it) and the three choices: 6. While
+// typing, the segments recede (play, Sky, scrub and Compose stay). The Logos
+// card takes the most room: segments, Compose, play and scrub recede, leaving
+// Sky, up to four logo tiles and Back: 6.
 //
 // Every press plays the UI tick (on trigger down) and its action changes the
 // status on trigger up. The scrub slider pauses while dragged (isDragging)
 // and resumes on release if the show was playing; trigger end outside and
 // cancel end a drag the same way. During playback the console dims to 50 %
-// after 4 s without hover, and comes back on hover.
+// after 4 s without hover, and comes back on hover. The console enters with
+// the panel motion: 220 ms fade and 0.96 -> 1 scale, smoothstep.
 //
-// Hosts are authored in the scene (Console > Panel, Content > rows > controls)
-// and found by name; the Compose host, the ticks and the prompt card are made
-// at runtime. UIKit components are attached at runtime.
+// Hosts are authored in the scene (Console > Panel, Content > StatusRow,
+// ControlRow, PresetRow and their controls) and found by name; the title row,
+// the total time, the Compose host, the segmented track, the ticks and the
+// prompt card are made at runtime, and ScrubColumn moves to its own row at
+// runtime. UIKit components are attached at runtime.
 
 import {Button} from "UIKit.lspkg/Scripts/Components/Button/Button"
 import {type ElementContent} from "UIKit.lspkg/Scripts/Components/Content/ElementContent"
-import {addContentToElement} from "UIKit.lspkg/Scripts/Components/Content/ElementContentFactory"
 import {type Frame} from "UIKit.lspkg/Scripts/Components/Frame/Frame"
-import {type FlexItem} from "UIKit.lspkg/Scripts/Components/Layout2D/Flex/FlexItem"
 import {Slider} from "UIKit.lspkg/Scripts/Components/Slider/Slider"
 import {ToggleGroup} from "UIKit.lspkg/Scripts/Components/Toggle/ToggleGroup"
 import {CanvasController} from "UIKit.lspkg/Scripts/Utility/CanvasController"
@@ -68,24 +70,26 @@ import {
   type RoundedRectangleVisualParameters,
 } from "UIKit.lspkg/Scripts/Visuals/RoundedRectangle/RoundedRectangleVisual"
 
+import {fitLabel, labelWidthCm, trackedWidthCm} from "../Core/LabelWidth"
 import {PRESETS, type PresetId} from "../Core/Presets"
-import type {SafetyReport} from "../Core/Safety"
-import {Copy, Intensity, Layout, type TokenColorName, smoothstep} from "../Core/Tokens"
+import {type SafetyReport, groupIssues} from "../Core/Safety"
+import {Copy, Intensity, Layout, type TokenColorName, Typography, smoothstep} from "../Core/Tokens"
 import {Venue, toCm} from "../Core/Venue"
 import {AudioCues} from "./AudioCues"
 import {CHOREOGRAPH_DEV_MISSING_FUNCTION, CHOREOGRAPH_FUNCTION, ChoreographClient} from "./ChoreographClient"
 import {type ChooseMode, ComposeFlow} from "./ComposeFlow"
 import {LogoLibrary} from "./LogoLibrary"
+import {StatusPill, iconGlyph, lineText, roundRect} from "./PanelKit"
 import {PromptCard} from "./PromptCard"
 import {ShowPlayer} from "./ShowPlayer"
 import * as Theme from "./SkycueTheme"
 import {SkyView} from "./SkyView"
 import {START_VIEWPOINT_LOCAL} from "./StagePlacement"
-import {FlexAlign, FlexDirection, FlexJustify, brandLabel, findChild, fixedFrame, flex, item} from "./UiLayout"
+import {brandLabel, findChild, fixedFrame} from "./UiLayout"
 
 const TAG = "[ConsoleUI]"
 
-/** Console zone (spec sections 3 and 4, verified in P1b, resized in P3), cm. */
+/** Console zone (spec sections 3 and 4, verified in P1b, resized in P3 and the UI polish), cm. */
 export const CONSOLE_ZONE = {
   widthCm: Layout.consoleWidthCm,
   heightCm: Layout.consoleHeightCm,
@@ -95,27 +99,44 @@ export const CONSOLE_ZONE = {
   dropCm: 3,
   /**
    * Horizontal shift of the console (and the cards docked at its right edge),
-   * negative = left. The 16 cm prompt card cannot get narrower (prompt 1 needs
-   * 14 cm of inner width for 5 label-size lines), so the group moves left to
-   * keep its right edge at least 1 deg inside the view at -20 deg gaze (P4 review).
+   * negative = left. The console and the 23 cm card slot form one 47.5 cm
+   * group; it is centered on the view axis so both outer edges keep the same
+   * margin (at least 1 deg inside the view at -20 deg gaze, P4 review).
    */
-  shiftXCm: -2,
-  /** Frame margin = the spec's 1 cm padding around the content. */
+  shiftXCm: -(Layout.cardGapCm + Layout.cardWidthCm) / 2,
+  /** Frame margin = the shared padding around the content. */
   marginCm: Layout.paddingCm,
 } as const
 
 const CONTENT_W = CONSOLE_ZONE.widthCm - 2 * CONSOLE_ZONE.marginCm
 const CONTENT_H = CONSOLE_ZONE.heightCm - 2 * CONSOLE_ZONE.marginCm
-/** Row heights inside the 19 x 8.5 cm content area, cm; the two gaps share what is left (0.875 cm each). */
-const ROW_H = {status: 1.75, controls: 3.0, presets: 2.0}
-const ROWS = {...ROW_H, gap: (CONTENT_H - ROW_H.status - ROW_H.controls - ROW_H.presets) / 2}
-const PRIMARY = Layout.primaryButtonMinHeightCm
-const COLUMN_GAP = 0.5
-/**
- * Scrub column between Sky and Compose: the slider on top, elapsed /
- * total under it (8.5 cm; "1:24 / 1:24" measures 8.0 cm at the label size).
- */
-const SCRUB = {w: CONTENT_W - 3 * PRIMARY - 3 * COLUMN_GAP, slider: 1.5, time: 1.5, trackH: 1.0, knob: 1.5}
+/** Row heights, cm. Eyebrow and title form the heading; the other rows are ROW_GAP apart (0.5 cm grid). */
+const ROW = {eyebrow: 1.5, title: 2.0, transport: 3.0, scrub: 1.5, segments: 2.0}
+const ROW_GAP = Layout.gridCm
+/** Row centers from the content's top edge; what is left over (0.6 cm at 15 cm) is shared above and below. */
+const ROW_Y = (() => {
+  const used = ROW.eyebrow + ROW.title + ROW.transport + ROW.scrub + ROW.segments + 4 * ROW_GAP
+  let y = CONTENT_H / 2 - (CONTENT_H - used) / 2
+  const at = (h: number, gap: number): number => {
+    const c = y - h / 2
+    y -= h + gap
+    return c
+  }
+  return {
+    eyebrow: at(ROW.eyebrow, ROW_GAP),
+    title: at(ROW.title, ROW_GAP),
+    transport: at(ROW.transport, ROW_GAP),
+    scrub: at(ROW.scrub, ROW_GAP),
+    segments: at(ROW.segments, 0),
+  }
+})()
+const ICON_BUTTON = Layout.iconButtonCm
+const COLUMN_GAP = Layout.gridCm
+/** Play fills what Sky and Compose leave: 21.6 - 2 x 3 - 2 x 0.5 = 14.6 cm. */
+const PLAY_W = CONTENT_W - 2 * ICON_BUTTON - 2 * COLUMN_GAP
+/** Elapsed and total at the two ends of the scrub row ("1:36" measures 3.25 cm at the label size). */
+const TIME_W = 3.5
+const SCRUB = {w: CONTENT_W - 2 * TIME_W - 2 * COLUMN_GAP, trackH: 1.0, knob: 1.5}
 /**
  * Issue ticks on the scrub track: thin, track height. UIKit's Slider draws
  * developer children last, so layering is by depth: the fill sits at z 0.01
@@ -123,19 +144,14 @@ const SCRUB = {w: CONTENT_W - 3 * PRIMARY - 3 * COLUMN_GAP, slider: 1.5, time: 1
  * the fill and hides under the knob.
  */
 const TICK = {w: 0.12, h: SCRUB.trackH, z: 0.0125}
-/** The sparkle glyph on Compose, cm, and its render size in pixels. */
-const SPARKLE = {cm: 1.6, px: 256, z: 0.3}
-/** The dome glyph on Sky (same grid and stroke as the sparkle). */
-const DOME = {cm: 1.6, px: 256, z: 0.3}
-/**
- * Chips sized to their labels in Rethink Sans at the label size (measured:
- * "Opening" 6.31 cm, "Celebration" 8.75 cm) plus UIKit's 0.8 cm padding per
- * side, on the 0.5 cm grid, filling the 19 cm row with the 0.5 cm gap.
- */
-const CHIP = {h: ROWS.presets, w: {opening: 8.0, celebration: 10.5} as Record<PresetId, number>}
-const ICON_CM = 1.5
+/** Glyphs sit in front of the button face. */
+const GLYPH_Z = 0.3
+/** Segmented control: two equal Ghost toggles filling the hairline track. */
+const SEGMENT = {w: CONTENT_W / 2, h: ROW.segments}
 /** Content sits in front of the Frame plate so they never z-fight. */
 const CONTENT_Z_LIFT = 0.6
+/** Gap between the title and the status pill. */
+const PILL_GAP = 0.5
 
 @component
 export class ConsoleUI extends BaseScriptComponent {
@@ -159,10 +175,22 @@ export class ConsoleUI extends BaseScriptComponent {
   iconSky: VectorComposite
 
   @input
-  @hint("Assets/_Prototype/Icons/icon_sparkle.svg, the AI glyph on Compose")
+  @hint("Assets/_Prototype/Icons/icon_sparkle.svg, the AI glyph on Compose and the chooser's Sample row")
   iconSparkle: VectorComposite
   @input
-  @hint("Assets/_Prototype/Materials/IconTint.mat, cloned to tint the sparkle")
+  @hint("Assets/_Prototype/Icons/icon_idea.svg, the chooser's Your idea row")
+  iconIdea: VectorComposite
+  @input
+  @hint("Assets/_Prototype/Icons/icon_logos.svg, the chooser's Logos row")
+  iconLogos: VectorComposite
+  @input
+  @hint("Assets/_Prototype/Icons/icon_back.svg, Back on the Logos card")
+  iconBack: VectorComposite
+  @input
+  @hint("Assets/_Prototype/Icons/icon_drone_dot.svg, before a tile's drone count")
+  iconDroneDot: VectorComposite
+  @input
+  @hint("Assets/_Prototype/Materials/IconTint.mat, cloned to tint every glyph")
   iconMaterial: Material
 
   /**
@@ -173,8 +201,12 @@ export class ConsoleUI extends BaseScriptComponent {
   @input devForceAiFailure: boolean = false
 
   private frame: Frame | null = null
+  /** Row 1: the eyebrow, or a status for its hold time (the authored SceneLabel). */
   private sceneLabel: Text | null = null
-  private timeLabel: Text | null = null
+  private titleLabel: Text | null = null
+  private pill: StatusPill | null = null
+  private elapsedLabel: Text | null = null
+  private totalLabel: Text | null = null
   private playButton: Button | null = null
   private playContent: ElementContent | null = null
   private slider: Slider | null = null
@@ -184,6 +216,7 @@ export class ConsoleUI extends BaseScriptComponent {
   private readonly chips = new Map<PresetId, Button>()
   /** The chips as a list, for the per-frame mirror of the player (no Map iterator per frame). */
   private readonly chipList: Array<{id: PresetId; button: Button}> = []
+  /** The segments and their track: they recede together. */
   private readonly chipObjs: SceneObject[] = []
   private tickRoot: SceneObject | null = null
   private ticks: SceneObject[] = []
@@ -198,8 +231,8 @@ export class ConsoleUI extends BaseScriptComponent {
   private issueOpen = false
   private chooseMode: ChooseMode = "none"
   /**
-   * Recede (1 -> 0.5 over the UI fade, with inputPaused): the chips (issue open or anything in the card slot),
-   * Compose (issue open, Logos card), the scrub column (chooser, Logos card) and play (Logos card).
+   * Recede (1 -> 0.5 over the UI fade, with inputPaused): the segments (issue open or anything in the card slot),
+   * Compose (issue open, Logos card), the scrub row (chooser, Logos card) and play (Logos card).
    */
   private readonly chipRecede = {level: 1, from: 1, to: 1, start: 0}
   private readonly composeRecede = {level: 1, from: 1, to: 1, start: 0}
@@ -216,7 +249,16 @@ export class ConsoleUI extends BaseScriptComponent {
   private eyeDistanceCm = 96
   private status: {text: string; token: TokenColorName; until: number} | null = null
   private readonly statusQueue: Array<{text: string; token: TokenColorName}> = []
-  private shownToken: TokenColorName = "text"
+  private shownToken: TokenColorName = "textMuted"
+  private shownTracked = true
+  /** The eyebrow and title as last built, keyed by the player's cached heading and show. */
+  private headingKey: unknown = null
+  private headingShow: unknown = null
+  private eyebrowText = ""
+  private titleText = ""
+  /** The pill as last built, keyed by the report it shows (and the check hold). */
+  private pillKey: unknown = undefined
+  private pillWaiting = false
 
   private hoverCount = 0
   private lastActivity = 0
@@ -225,6 +267,10 @@ export class ConsoleUI extends BaseScriptComponent {
   private fadeFrom = 1
   private fadeTo = 1
   private fadeStart = 0
+  /** Panel entry (220 ms fade, 0.96 -> 1 scale); 1 once done. */
+  private introAt = -1
+  private intro = 0
+  private readonly introScale = new vec3(1, 1, 1)
   private presses = 0
 
   onAwake(): void {
@@ -252,9 +298,34 @@ export class ConsoleUI extends BaseScriptComponent {
     return this.eyeDistanceCm
   }
 
-  /** The status row text as shown (tests read this). */
+  /** Row 1 as shown: the eyebrow, or a status during its hold (tests read this). */
   get statusText(): string {
     return this.sceneLabel ? this.sceneLabel.text : ""
+  }
+
+  /** True while row 1 shows a status instead of the eyebrow (tests read this). */
+  get isShowingStatus(): boolean {
+    return this.status !== null
+  }
+
+  /** The eyebrow as built for the current heading, shown or not (tests read this). */
+  get eyebrow(): string {
+    return this.eyebrowText
+  }
+
+  /** Row 2's title as shown (tests read this). */
+  get title(): string {
+    return this.titleLabel ? this.titleLabel.text : ""
+  }
+
+  /** The status pill as shown: its text and token (tests read this). */
+  get pillState(): {text: string; token: TokenColorName | null} {
+    return {text: this.pill ? this.pill.text : "", token: this.pill ? this.pill.token : null}
+  }
+
+  /** Elapsed and total as shown, "0:31 / 1:36" (tests read this). */
+  get clockText(): string {
+    return this.elapsedLabel && this.totalLabel ? Copy.clock(this.elapsedLabel.text, this.totalLabel.text) : ""
   }
 
   /** Issue tick times on the scrub track, seconds (tests read this). */
@@ -262,7 +333,7 @@ export class ConsoleUI extends BaseScriptComponent {
     return this.tickTimes.slice()
   }
 
-  /** Opacity of the chips: 1, or 0.5 while an issue is open or the Compose chooser is up (tests read this). */
+  /** Opacity of the segments: 1, or 0.5 while an issue is open or the Compose chooser is up (tests read this). */
   get recedeLevel(): number {
     return this.chipRecede.level
   }
@@ -272,7 +343,7 @@ export class ConsoleUI extends BaseScriptComponent {
     return this.composeRecede.level
   }
 
-  /** Opacity of the scrub column: 1, or 0.5 while the chooser or the Logos card is up (tests read this). */
+  /** Opacity of the scrub row: 1, or 0.5 while the chooser or the Logos card is up (tests read this). */
   get scrubRecedeLevel(): number {
     return this.scrubRecede.level
   }
@@ -352,8 +423,8 @@ export class ConsoleUI extends BaseScriptComponent {
   }
 
   /**
-   * Shows a verdict on the status row for the status hold time. With `queue`,
-   * it waits until the verdict before it has had its time.
+   * Shows a status on row 1 (in place of the eyebrow) for the status hold
+   * time. With `queue`, it waits until the status before it has had its time.
    */
   flashStatus(text: string, token: TokenColorName, queue: boolean = false): void {
     if (queue && this.status) {
@@ -391,8 +462,9 @@ export class ConsoleUI extends BaseScriptComponent {
   // ------------------------------------------------------------ build
 
   private start(): void {
-    if (!this.player || !this.audio || !this.font || !this.iconPlay || !this.iconPause || !this.iconSky || !this.iconSparkle || !this.iconMaterial || !this.sky) {
-      print(`${TAG} ERROR: an input is not wired (player, audio, sky, font, icons, sky dome, sparkle, icon material)`)
+    const icons = [this.iconPlay, this.iconPause, this.iconSky, this.iconSparkle, this.iconIdea, this.iconLogos, this.iconBack, this.iconDroneDot]
+    if (!this.player || !this.audio || !this.font || icons.some((i) => !i) || !this.iconMaterial || !this.sky) {
+      print(`${TAG} ERROR: an input is not wired (player, audio, sky, font, icons, icon material)`)
       return
     }
     const host = this.getSceneObject()
@@ -415,66 +487,91 @@ export class ConsoleUI extends BaseScriptComponent {
     Theme.useFont(this.font)
     this.place(host)
     new CanvasController(host).ensure(new vec2(CONSOLE_ZONE.widthCm, CONSOLE_ZONE.heightCm))
-    this.frame = fixedFrame(panel, CONTENT_W, CONTENT_H, CONSOLE_ZONE.marginCm, (on) => this.hover(on), () =>
-      print(`${TAG} frame ready: inner ${CONTENT_W} x ${CONTENT_H} cm, margin ${CONSOLE_ZONE.marginCm} cm`),
-    )
+    this.frame = fixedFrame(panel, CONTENT_W, CONTENT_H, CONSOLE_ZONE.marginCm, (on) => this.hover(on), () => {
+      // The panel chrome (hairline) was just added: the fade group must pick it up.
+      this.fade?.refresh()
+      print(`${TAG} frame ready: inner ${CONTENT_W} x ${CONTENT_H} cm, margin ${CONSOLE_ZONE.marginCm} cm, radius ${Layout.panelRadiusCm} cm`)
+    })
     content.getTransform().setLocalPosition(new vec3(0, 0, CONTENT_Z_LIFT))
+    const row = (obj: SceneObject, y: number) => obj.getTransform().setLocalPosition(new vec3(0, y, 0))
+    const at = (obj: SceneObject, x: number) => obj.getTransform().setLocalPosition(new vec3(x, 0, 0))
+    const left = -CONTENT_W / 2
+    const d = this.eyeDistanceCm
 
-    // Column of three rows filling the 19 x 8.5 cm content area.
-    const column = flex(content, FlexDirection.Column, CONTENT_W, CONTENT_H, 0)
-    column.alignItems = FlexAlign.Stretch
-    column.rowGap = ROWS.gap
-    const statusFlex = flex(statusRow, FlexDirection.Row, CONTENT_W, ROWS.status, 0)
-    const controlFlex = flex(controlRow, FlexDirection.Row, CONTENT_W, ROWS.controls, COLUMN_GAP)
-    const presetFlex = flex(presetRow, FlexDirection.Row, CONTENT_W, ROWS.presets, COLUMN_GAP)
-    column.addItems([item(statusRow, -1, ROWS.status), item(controlRow, -1, ROWS.controls), item(presetRow, -1, ROWS.presets)])
+    // Row 1: the eyebrow (or a status), full width.
+    row(statusRow, ROW_Y.eyebrow)
+    at(sceneLabelObj, 0)
+    this.sceneLabel = lineText(sceneLabelObj, "label", "textMuted", d, CONTENT_W, ROW.eyebrow)
+    Theme.styleEyebrowAt(this.sceneLabel, d)
 
-    // Status row: the scene label, full width (the safety verdicts need about 18.9 cm).
-    this.sceneLabel = this.text(sceneLabelObj, "text", CONTENT_W, ROWS.status, HorizontalAlignment.Left)
-    statusFlex.addItems([item(sceneLabelObj, CONTENT_W, ROWS.status)])
+    // Row 2: the scene title, and the status pill at the right edge.
+    const titleRow = createChildSceneObjectWithParentLayer("TitleRow", content)
+    row(titleRow, ROW_Y.title)
+    const titleObj = createChildSceneObjectWithParentLayer("SceneTitle", titleRow)
+    this.titleLabel = lineText(titleObj, "heading", "text", d, CONTENT_W, ROW.title)
+    const pillObj = createChildSceneObjectWithParentLayer("StatusPill", titleRow)
+    at(pillObj, CONTENT_W / 2)
+    this.pill = new StatusPill(pillObj, Theme.capCm("label", d), d)
 
-    // Control row: play/pause, Sky, and the scrub column (slider over elapsed / total).
-    const play = this.iconButton(playObj, this.iconPlay, "Primary")
-    this.playButton = play.button
-    this.playContent = play.content
-    play.button.onTriggerUp.add(() => this.press("play/pause", () => this.player.togglePlay()))
+    // Row 3: Play (Primary capsule, icon and label), then Sky and Compose (3 cm round icon buttons).
+    row(controlRow, ROW_Y.transport)
+    at(playObj, left + PLAY_W / 2)
+    this.buildPlay(playObj)
+    at(skyObj, left + PLAY_W + COLUMN_GAP + ICON_BUTTON / 2)
     this.buildSky(skyObj)
-    const scrubFlex = flex(scrubColumnObj, FlexDirection.Column, SCRUB.w, ROWS.controls, 0)
-    scrubFlex.alignItems = FlexAlign.Stretch
-    scrubFlex.justifyContent = FlexJustify.Center
+    const composeObj = createChildSceneObjectWithParentLayer("Compose", controlRow)
+    at(composeObj, CONTENT_W / 2 - ICON_BUTTON / 2)
+    this.buildCompose(composeObj)
+
+    // Row 4: elapsed, the scrub slider, total. ScrubColumn becomes the row (it recedes as one).
+    scrubColumnObj.setParent(content)
+    row(scrubColumnObj, ROW_Y.scrub)
+    at(timeLabelObj, left + TIME_W / 2)
+    this.elapsedLabel = lineText(timeLabelObj, "label", "textMuted", d, TIME_W, ROW.scrub, HorizontalAlignment.Left)
+    at(scrubObj, 0)
     this.slider = this.buildSlider(scrubObj, SCRUB.w)
     this.tickRoot = createChildSceneObjectWithParentLayer("ScrubTicks", scrubObj)
-    this.timeLabel = this.text(timeLabelObj, "textMuted", SCRUB.w, SCRUB.time, HorizontalAlignment.Right)
-    scrubFlex.addItems([item(scrubObj, SCRUB.w, SCRUB.slider), item(timeLabelObj, SCRUB.w, SCRUB.time)])
-    const composeObj = createChildSceneObjectWithParentLayer("Compose", controlRow)
-    this.buildCompose(composeObj)
-    controlFlex.addItems([
-      item(playObj, PRIMARY, PRIMARY),
-      item(skyObj, PRIMARY, PRIMARY),
-      item(scrubColumnObj, SCRUB.w, ROWS.controls),
-      item(composeObj, PRIMARY, PRIMARY),
-    ])
+    const totalObj = createChildSceneObjectWithParentLayer("TimeTotal", scrubColumnObj)
+    at(totalObj, CONTENT_W / 2 - TIME_W / 2)
+    this.totalLabel = lineText(totalObj, "label", "textMuted", d, TIME_W, ROW.scrub, HorizontalAlignment.Right)
 
-    // Preset row: two exclusive chips.
+    // Row 5: the segmented control, a hairline capsule track with two exclusive Ghost toggles.
+    row(presetRow, ROW_Y.segments)
+    const track = createChildSceneObjectWithParentLayer("SegmentTrack", presetRow)
+    track.getTransform().setLocalPosition(new vec3(0, 0, -0.05))
+    roundRect(track, CONTENT_W, ROW.segments, ROW.segments / 2, null, {token: "textMuted", opacity: 0.35, sizeCm: Layout.hairlineCm})
+    this.chipObjs.push(track)
     const group = presetRow.createComponent(ToggleGroup.getTypeName()) as ToggleGroup
-    const chipSpecs: Array<[PresetId, SceneObject]> = [
-      ["opening", chipOpeningObj],
-      ["celebration", chipCelebrationObj],
+    const chipSpecs: Array<[PresetId, SceneObject, number]> = [
+      ["opening", chipOpeningObj, -SEGMENT.w / 2],
+      ["celebration", chipCelebrationObj, SEGMENT.w / 2],
     ]
-    const chipItems: FlexItem[] = []
-    for (const [id, obj] of chipSpecs) {
-      const chip = this.chip(obj, PRESETS[id].title, CHIP.w[id], id === this.player.presetId)
+    for (const [id, obj, x] of chipSpecs) {
+      at(obj, x)
+      const chip = this.segment(obj, PRESETS[id].title, id === this.player.presetId)
       group.registerToggleable(chip, id)
       chip.onTriggerUp.add(() => this.press(`preset ${id}`, () => this.player.load(id, true)))
       this.chips.set(id, chip)
       this.chipList.push({id, button: chip})
       this.chipObjs.push(obj)
-      chipItems.push(item(obj, CHIP.w[id], CHIP.h))
     }
-    presetFlex.addItems(chipItems)
 
     // The prompt card (card slot) and the Compose flow (P4).
-    this.card = new PromptCard(host, CONSOLE_ZONE.widthCm, this, this.font, {tick: () => this.tick(), hover: (on) => this.hover(on)})
+    this.card = new PromptCard(
+      host,
+      CONSOLE_ZONE.widthCm,
+      this,
+      this.font,
+      {tick: () => this.tick(), hover: (on) => this.hover(on)},
+      {
+        material: this.iconMaterial,
+        sparkle: this.iconSparkle,
+        idea: this.iconIdea,
+        logos: this.iconLogos,
+        back: this.iconBack,
+        droneDot: this.iconDroneDot,
+      },
+    )
     this.card.build()
     this.client = new ChoreographClient(this, CHOREOGRAPH_FUNCTION)
     this.library = new LogoLibrary(this, this.client)
@@ -504,22 +601,13 @@ export class ConsoleUI extends BaseScriptComponent {
 
     this.player.onChange(() => this.refresh())
     this.player.onShowStart(() => this.audio.playSwell())
+    // The safety verdict lives on the status pill (UI polish): it follows the player's report every frame.
+    // A runtime show loads before its check is done: no ticks and "Checking…" until its report arrives.
     this.player.onLoad((report) => {
-      // A runtime show loads before its check is done: no ticks and no verdict until its report arrives.
       this.setTicks(report)
-      if (report && report.issues.length === 0) {
-        this.flashStatus(Copy.safe(report.closestPassM, report.limits.minSeparationM), "safe")
-      } else {
-        this.clearStatus()
-      }
+      this.clearStatus()
     })
-    // The report of a show that plays while it is checked: ticks now, and the verdict after any status on the row.
-    this.player.onReport((report) => {
-      this.setTicks(report)
-      if (report.issues.length === 0) {
-        this.flashStatus(Copy.safe(report.closestPassM, report.limits.minSeparationM), "safe", true)
-      }
-    })
+    this.player.onReport((report) => this.setTicks(report))
     // The card says "Fixed" with the result and its cost; the track loses its ticks.
     this.player.onFix((fix) => this.setTicks(fix.report))
     this.player.onIssue((issue) => {
@@ -531,23 +619,20 @@ export class ConsoleUI extends BaseScriptComponent {
       }
       this.applyInputState()
     })
-    // The first show loaded before this subscription: show its verdict and ticks now.
+    // The first show loaded before this subscription: show its ticks now.
     const first = this.player.safety
     if (first) {
       this.setTicks(first)
-      if (first.issues.length === 0) {
-        this.flashStatus(Copy.safe(first.closestPassM, first.limits.minSeparationM), "safe")
-      }
     }
     this.lastActivity = getTime()
+    this.introAt = getTime()
     this.refresh()
     print(
       `${TAG} built: frame ${CONSOLE_ZONE.widthCm} x ${CONSOLE_ZONE.heightCm} cm, content ${CONTENT_W} x ${CONTENT_H} cm, ` +
-        `rows ${ROWS.status} / ${ROWS.controls} / ${ROWS.presets} cm, ${ROWS.gap} cm apart; ` +
-        `6 targets (play ${PRIMARY} cm, Sky ${PRIMARY} cm, slider ${SCRUB.w} cm with a ${SCRUB.knob} cm knob, ` +
-        `chips ${CHIP.w.opening} and ${CHIP.w.celebration} x ${CHIP.h} cm, Compose ${PRIMARY} cm); ` +
-        `label cap ${Theme.capCm("label", this.eyeDistanceCm).toFixed(3)} cm ` +
-        `(${Theme.capDeg("label")} deg at ${this.eyeDistanceCm.toFixed(1)} cm), text size ${Theme.textSize("label", this.eyeDistanceCm).toFixed(1)}`,
+        `rows ${ROW.eyebrow} + ${ROW.title} / ${ROW.transport} / ${ROW.scrub} / ${ROW.segments} cm, ${ROW_GAP} cm apart; ` +
+        `6 targets (play ${PLAY_W} x ${ICON_BUTTON} cm, Sky and Compose ${ICON_BUTTON} cm, slider ${SCRUB.w} cm with a ${SCRUB.knob} cm knob, ` +
+        `segments ${SEGMENT.w} x ${SEGMENT.h} cm); label cap ${Theme.capCm("label", d).toFixed(3)} cm ` +
+        `(${Theme.capDeg("label")} deg at ${d.toFixed(1)} cm), heading cap ${Theme.capCm("heading", d).toFixed(3)} cm (${Theme.capDeg("heading")} deg)`,
     )
   }
 
@@ -568,39 +653,28 @@ export class ConsoleUI extends BaseScriptComponent {
     )
   }
 
-  private text(obj: SceneObject, token: "text" | "textMuted", width: number, height: number, align: HorizontalAlignment): Text {
-    const t = obj.createComponent("Component.Text") as Text
-    Theme.styleTextAt(t, "label", token, this.eyeDistanceCm)
-    t.horizontalAlignment = align
-    t.verticalAlignment = VerticalAlignment.Center
-    t.horizontalOverflow = HorizontalOverflow.Shrink
-    t.verticalOverflow = VerticalOverflow.Overflow
-    t.layoutRect = Rect.create(-width / 2, width / 2, -height / 2, height / 2)
-    return t
-  }
-
-  private iconButton(obj: SceneObject, icon: Texture, style: "Primary" | "Secondary"): {button: Button; content: ElementContent} {
+  /** Play: the largest target, a UIKit Primary capsule with the media icon and its label. */
+  private buildPlay(obj: SceneObject): void {
     const button = obj.createComponent(Button.getTypeName()) as Button
-    button.setVariant({theme: "System3", shape: "Round", style})
-    button.size = new vec3(PRIMARY, PRIMARY, 1)
+    button.setVariant({theme: "System3", shape: "Capsule", style: "Primary"})
+    button.size = new vec3(PLAY_W, ICON_BUTTON, 1)
     button.initialize()
-    const content = addContentToElement(obj, {leadingIcon: icon})
-    content.leadingIconSize = ICON_CM
+    const content = brandLabel(this, obj, Copy.play, Theme.textSize("label", this.eyeDistanceCm), this.font, Theme.fontWeight("label"))
+    content.leadingIcon = this.iconPlay
+    content.leadingIconSize = Layout.iconCm
     this.wireFeedback(button)
-    return {button, content}
+    button.onTriggerUp.add(() => this.press("play/pause", () => this.player.togglePlay()))
+    this.playButton = button
+    this.playContent = content
   }
 
-  /** Compose: a round 3 cm Secondary button with the sparkle glyph in `cue` (the AI glyph). */
+  /** Compose: a round 3 cm Secondary icon button with the sparkle glyph in `cue` (the AI glyph). */
   private buildCompose(obj: SceneObject): void {
-    const button = obj.createComponent(Button.getTypeName()) as Button
-    button.setVariant({theme: "System3", shape: "Round", style: "Secondary"})
-    button.size = new vec3(PRIMARY, PRIMARY, 1)
-    button.initialize()
-    this.wireFeedback(button)
+    const button = this.iconButton(obj, false)
     button.onTriggerUp.add(() => this.press("compose", () => this.pressCompose()))
     this.composeButton = button
     this.composeObj = obj
-    this.glyph(obj, "ComposeSparkle", this.iconSparkle, SPARKLE, "cue")
+    this.glyph(obj, "ComposeSparkle", this.iconSparkle, "cue")
   }
 
   /**
@@ -609,15 +683,23 @@ export class ConsoleUI extends BaseScriptComponent {
    * The press shows the status at once: "Sky view · 175 m away" (the profile's distance) or "Table view".
    */
   private buildSky(obj: SceneObject): void {
-    const button = obj.createComponent(Button.getTypeName()) as Button
-    button.setVariant({theme: "System3", shape: "Round", style: "Secondary"})
-    button.setIsToggleable(true)
-    button.size = new vec3(PRIMARY, PRIMARY, 1)
-    button.initialize()
-    this.wireFeedback(button)
+    const button = this.iconButton(obj, true)
     button.onTriggerUp.add(() => this.press("sky", () => this.pressSky()))
     this.skyButton = button
-    this.glyph(obj, "SkyDome", this.iconSky, DOME, "text")
+    this.glyph(obj, "SkyDome", this.iconSky, "text")
+  }
+
+  /** One style for every icon button: UIKit System 3 Secondary, round, Layout.iconButtonCm. */
+  private iconButton(obj: SceneObject, toggle: boolean): Button {
+    const button = obj.createComponent(Button.getTypeName()) as Button
+    button.setVariant({theme: "System3", shape: "Round", style: "Secondary"})
+    if (toggle) {
+      button.setIsToggleable(true)
+    }
+    button.size = new vec3(ICON_BUTTON, ICON_BUTTON, 1)
+    button.initialize()
+    this.wireFeedback(button)
+    return button
   }
 
   private pressSky(): void {
@@ -625,35 +707,18 @@ export class ConsoleUI extends BaseScriptComponent {
     this.flashStatus(this.sky.isSky ? Copy.skyView(this.sky.site.audienceDistanceM) : Copy.tableView, "text")
   }
 
-  /** An original SVG glyph on a round button, drawn to a texture and tinted from a token. */
-  private glyph(
-    obj: SceneObject,
-    name: string,
-    icon: VectorComposite,
-    size: {cm: number; px: number; z: number},
-    token: TokenColorName,
-  ): void {
-    Theme.renderVectorIcon(icon, size.px)
-      .then((tex) => {
-        const glyph = createChildSceneObjectWithParentLayer(name, obj)
-        glyph.getTransform().setLocalPosition(new vec3(0, 0, size.z))
-        const visual = glyph.createComponent("Component.RenderMeshVisual") as RenderMeshVisual
-        visual.mesh = quadMesh(size.cm)
-        const material = this.iconMaterial.clone()
-        material.mainPass.baseTex = tex
-        material.mainPass.baseColor = Theme.color(token)
-        visual.mainMaterial = material
-        // A fade group that already exists must pick up the new glyph.
-        this.fade?.refresh()
-      })
-      .catch((e) => print(`${TAG} ERROR: ${name} glyph failed: ${e}`))
+  /** An original SVG glyph on a button, at the one icon size, tinted from a token. */
+  private glyph(obj: SceneObject, name: string, icon: VectorComposite, token: TokenColorName): void {
+    // A fade group that already exists must pick up the new glyph.
+    iconGlyph(obj, name, icon, this.iconMaterial, token, Layout.iconCm, GLYPH_Z, () => this.fade?.refresh())
   }
 
-  private chip(obj: SceneObject, label: string, width: number, on: boolean): Button {
+  /** One segment of the segmented control: a UIKit Ghost capsule toggle filling half the track. */
+  private segment(obj: SceneObject, label: string, on: boolean): Button {
     const button = obj.createComponent(Button.getTypeName()) as Button
-    button.setVariant({theme: "System3", shape: "Capsule", style: "Secondary"})
+    button.setVariant({theme: "System3", shape: "Capsule", style: "Ghost"})
     button.setIsToggleable(true)
-    button.size = new vec3(width, CHIP.h, 1)
+    button.size = new vec3(SEGMENT.w, SEGMENT.h, 1)
     button.initialize()
     brandLabel(this, obj, label, Theme.textSize("label", this.eyeDistanceCm), this.font, Theme.fontWeight("label"))
     if (on) {
@@ -790,7 +855,7 @@ export class ConsoleUI extends BaseScriptComponent {
     }
   }
 
-  /** While composing every control pauses; while an issue is open the chips and Compose pause and recede. */
+  /** While composing every control pauses; while an issue is open the segments and Compose pause and recede. */
   private setBusy(busy: boolean): void {
     this.busy = busy
     this.applyInputState()
@@ -810,7 +875,7 @@ export class ConsoleUI extends BaseScriptComponent {
     if (this.slider) {
       this.slider.inputPaused = this.busy || scrubAway
     }
-    // The chooser keeps Compose live (it closes the chooser) and pauses the chips.
+    // The chooser keeps Compose live (it closes the chooser) and pauses the segments.
     for (const chip of this.chips.values()) {
       chip.inputPaused = this.busy || this.issueOpen || mode !== "none"
     }
@@ -818,7 +883,7 @@ export class ConsoleUI extends BaseScriptComponent {
       this.composeButton.inputPaused = this.busy || this.issueOpen || logos
     }
     const dim = Intensity.consoleDimmed
-    this.aimRecede(this.chipRecede, this.issueOpen || mode !== "none" ? dim : 1, "chips")
+    this.aimRecede(this.chipRecede, this.issueOpen || mode !== "none" ? dim : 1, "segments")
     this.aimRecede(this.composeRecede, this.issueOpen || logos ? dim : 1, "Compose")
     this.aimRecede(this.scrubRecede, scrubAway ? dim : 1, "scrub")
     this.aimRecede(this.playRecede, logos ? dim : 1, "play")
@@ -844,7 +909,10 @@ export class ConsoleUI extends BaseScriptComponent {
     this.presses++
     this.activity()
     action()
-    print(`${TAG} press ${name} -> "${this.statusText}" ${this.player.clock}${this.player.isPlaying ? " playing" : " paused"}`)
+    print(
+      `${TAG} press ${name} -> "${this.statusText}" / "${this.title}" [${this.pillState.text}] ${this.player.clock}` +
+        `${this.player.isPlaying ? " playing" : " paused"}`,
+    )
   }
 
   private hover(on: boolean): void {
@@ -856,40 +924,54 @@ export class ConsoleUI extends BaseScriptComponent {
     this.lastActivity = getTime()
   }
 
-  /** Status, icon and slider, right after any player change (well within 100 ms). */
+  /** Eyebrow, title, pill, clock, icon and slider, right after any player change (well within 100 ms). */
   private refresh(): void {
     const p = this.player
     if (this.status && getTime() >= this.status.until) {
       const next = this.statusQueue.shift()
       this.status = next ? {...next, until: getTime() + Theme.MotionS.statusHold} : null
     }
-    // Held for the safety check: that comes first, it explains why the show stopped.
-    const text = p.isWaitingForCheck ? Copy.checking : this.status ? this.status.text : p.label
-    const token: TokenColorName = p.isWaitingForCheck ? "warn" : this.status ? this.status.token : "text"
+    let rebaseline = this.refreshHeading()
     if (this.sceneLabel) {
+      // Row 1: a status in its token and mixed case, or the eyebrow (caps, tracked, textMuted).
+      const text = this.status ? this.status.text : this.eyebrowText
+      const token: TokenColorName = this.status ? this.status.token : "textMuted"
+      const tracked = this.status === null
       if (this.sceneLabel.text !== text) {
         this.sceneLabel.text = text
+      }
+      if (this.shownTracked !== tracked) {
+        this.shownTracked = tracked
+        this.sceneLabel.letterSpacing = tracked ? Theme.EYEBROW_LETTER_SPACING : 0
       }
       if (this.shownToken !== token) {
         this.shownToken = token
         this.sceneLabel.textFill.color = Theme.color(token)
-        // The fade group replays the colors it captured; rebaseline after a tint change.
-        this.fade?.refresh()
+        rebaseline = true
       }
     }
-    const clock = p.clock
-    if (this.timeLabel && this.timeLabel.text !== clock) {
-      this.timeLabel.text = clock
+    rebaseline = this.refreshPill() || rebaseline
+    if (rebaseline) {
+      // The fade group replays the colors it captured; rebaseline after a tint change.
+      this.fade?.refresh()
+    }
+    const ends = p.clockEnds
+    if (this.elapsedLabel && this.elapsedLabel.text !== ends.elapsed) {
+      this.elapsedLabel.text = ends.elapsed
+    }
+    if (this.totalLabel && this.totalLabel.text !== ends.total) {
+      this.totalLabel.text = ends.total
     }
     if (this.playContent && this.shownPlaying !== p.isPlaying) {
       this.shownPlaying = p.isPlaying
       this.playContent.leadingIcon = p.isPlaying ? this.iconPause : this.iconPlay
+      this.playContent.text = p.isPlaying ? Copy.pause : Copy.play
     }
     // Mirror the player: `isOn` is a silent set. `toggle()` is explicit, and the
-    // group (all-off not allowed) would turn the last chip back on while a dev
-    // show that has no chip is loaded.
+    // group (all-off not allowed) would turn the last segment back on while a dev
+    // show that has no segment is loaded.
     // Index loop over a list made once: iterating the Map made an iterator and a pair per chip every frame.
-    // Sky is on while the swarm is in the sky (or on its way); a silent set, like the chips.
+    // Sky is on while the swarm is in the sky (or on its way); a silent set, like the segments.
     if (this.skyButton && this.sky && this.skyButton.isOn !== this.sky.isSky) {
       this.skyButton.isOn = this.sky.isSky
     }
@@ -911,18 +993,100 @@ export class ConsoleUI extends BaseScriptComponent {
     }
   }
 
+  /**
+   * Eyebrow and title from the player's heading, rebuilt only when it changes
+   * (the player caches it per segment). The show title is fitted into the
+   * eyebrow and the scene title beside the pill with "…", never shrunk.
+   */
+  private refreshHeading(): boolean {
+    const p = this.player
+    const heading = p.heading
+    const show = p.compiled
+    if (heading === this.headingKey && show === this.headingShow) {
+      return false
+    }
+    this.headingKey = heading
+    this.headingShow = show
+    const cap = Theme.capCm("label", this.eyeDistanceCm)
+    const showCaps = show ? show.title.toUpperCase() : ""
+    const tail = heading.where ? ` · ${heading.where}` : ""
+    const measure = (s: string) => trackedWidthCm(s + tail, cap, Typography.eyebrowTracking)
+    this.eyebrowText = show ? Copy.eyebrow(fitLabel(showCaps, CONTENT_W, measure), heading.where) : ""
+    this.fitTitle()
+    return false
+  }
+
+  /** The title in what the pill leaves of row 2. SemiBold runs about 4 % wider than the Medium metrics. */
+  private fitTitle(): void {
+    if (!this.titleLabel) {
+      return
+    }
+    const cap = Theme.capCm("heading", this.eyeDistanceCm)
+    const room = CONTENT_W - (this.pill ? this.pill.widthCm + PILL_GAP : 0)
+    const title = fitLabel(this.player.heading.title, room, (s) => 1.04 * labelWidthCm(s, cap))
+    if (this.titleText !== title) {
+      this.titleText = title
+      this.titleLabel.text = title
+    }
+  }
+
+  /**
+   * The pill shows the loaded show's verdict: "Checking…" (warn) while its check
+   * runs or playback waits for it, "N issues" (conflict, N issue groups, as on
+   * Fix all) or "Safe · 1.52 m" (safe, the card number rule).
+   */
+  private refreshPill(): boolean {
+    if (!this.pill) {
+      return false
+    }
+    const p = this.player
+    const report = p.safety
+    const waiting = p.isWaitingForCheck
+    if (report === this.pillKey && waiting === this.pillWaiting) {
+      return false
+    }
+    this.pillKey = report
+    this.pillWaiting = waiting
+    let changed: boolean
+    if (waiting || !report) {
+      changed = this.pill.set(Copy.checking, "warn")
+    } else if (report.issues.length > 0) {
+      changed = this.pill.set(Copy.pillIssues(groupIssues(report).length), "conflict")
+    } else {
+      changed = this.pill.set(Copy.pillSafe(report.closestPassM, report.limits.minSeparationM), "safe")
+    }
+    // The pill's width changed: the title gets what is left.
+    this.fitTitle()
+    return changed
+  }
+
   private update(): void {
     if (!this.slider) {
       return
     }
     this.refresh()
+    this.updateIntro()
     this.updateDim()
     this.updateRecede()
     this.card?.update()
   }
 
+  /** Panel entry: 220 ms fade and 0.96 -> 1 scale, smoothstep, once after the build. */
+  private updateIntro(): void {
+    if (this.introAt < 0 || this.intro >= 1) {
+      return
+    }
+    const k = smoothstep((getTime() - this.introAt) / Theme.MotionS.uiFade)
+    this.intro = k
+    const s = Theme.MotionS.uiScaleFrom + (1 - Theme.MotionS.uiScaleFrom) * k
+    this.introScale.x = s
+    this.introScale.y = s
+    this.getSceneObject().getTransform().setLocalScale(this.introScale)
+    this.fadeGroup().opacity = this.opacity * k
+  }
+
   /**
-   * Chips (issue open or chooser up) and Compose (issue open): 50 %, through
+   * Segments (issue open or chooser up) and Compose (issue open): 50 %, through
    * the console's fade group so it composes with the dim.
    */
   private updateRecede(): void {
@@ -978,21 +1142,6 @@ export class ConsoleUI extends BaseScriptComponent {
     const group = this.fadeGroup()
     const k = smoothstep((now - this.fadeStart) / Theme.MotionS.uiFade)
     this.opacity = k >= 1 ? this.fadeTo : this.fadeFrom + (this.fadeTo - this.fadeFrom) * k
-    group.opacity = this.opacity
+    group.opacity = this.opacity * this.intro
   }
-}
-
-/** A square quad in the XY plane, facing +Z, with UVs. */
-function quadMesh(size: number): RenderMesh {
-  const builder = new MeshBuilder([
-    {name: "position", components: 3},
-    {name: "texture0", components: 2},
-  ])
-  builder.topology = MeshTopology.Triangles
-  builder.indexType = MeshIndexType.UInt16
-  const h = size / 2
-  builder.appendVerticesInterleaved([-h, -h, 0, 0, 0, h, -h, 0, 1, 0, h, h, 0, 1, 1, -h, h, 0, 0, 1])
-  builder.appendIndices([0, 1, 2, 0, 2, 3])
-  builder.updateMesh()
-  return builder.getMesh()
 }

@@ -1,6 +1,6 @@
 # SKYCUE prototype spec (v1)
 
-Status: approved by Haval for prototyping, Nov 23, 2026. Last updated after the P4 review decisions, Dec 3, 2026 (sections 3, 5, 6, 10: "Fixed" only with zero issues and the Partly fixed card, Respace for a move turning drones off, play while checking; then sections 5, 6, 8, 10: the frame rule for our chunks and engine pauses, a single fix keeps fixing what it causes, the fallback thinking level; then before P5, Dec 3, 2026, sections 3, 4, 5, 9 and 10: the two-frame show load, Evening Room in Preview 1, card numbers that never round to the limit, the third AI fixture; then after P5, Dec 3, 2026, sections 3, 4, 5 and 9: a shorter mono swell, a moving-average chunk planner, the card number rule for every number in the UI, the venue on the Evening Room coffee table; then after the P5 review, Dec 3, 2026, sections 3, 5, 8, 9, 10 and 12: takeoff and landing play at 4x, and a typed prompt, "Your idea", through the system keyboard; then after P5t, Dec 3, 2026, sections 3, 5, 8 and 10: the frame rule recorded as final, and the typing counter with the "Trimmed to 280 characters" notice; then P6, Dec 3, 2026, sections 3, 5, 7, 8, 9 and 10: the `logo` shape from a swappable SVG, Opening ending with the SKYCUE mark, and the console-reach-ik start pose; then S1, Dec 4, 2026, sections 3, 4, 9, 10 and the new section 13: Sky view, with the Sky button in place of Restart; then L1, Dec 4, 2026, sections 3, 5, 8, 9, 10, 12 and the new section 14: client logos from a private Snap Cloud Storage bucket as the show's finale).
+Status: approved by Haval for prototyping, Nov 23, 2026. Last updated after the P4 review decisions, Dec 3, 2026 (sections 3, 5, 6, 10: "Fixed" only with zero issues and the Partly fixed card, Respace for a move turning drones off, play while checking; then sections 5, 6, 8, 10: the frame rule for our chunks and engine pauses, a single fix keeps fixing what it causes, the fallback thinking level; then before P5, Dec 3, 2026, sections 3, 4, 5, 9 and 10: the two-frame show load, Evening Room in Preview 1, card numbers that never round to the limit, the third AI fixture; then after P5, Dec 3, 2026, sections 3, 4, 5 and 9: a shorter mono swell, a moving-average chunk planner, the card number rule for every number in the UI, the venue on the Evening Room coffee table; then after the P5 review, Dec 3, 2026, sections 3, 5, 8, 9, 10 and 12: takeoff and landing play at 4x, and a typed prompt, "Your idea", through the system keyboard; then after P5t, Dec 3, 2026, sections 3, 5, 8 and 10: the frame rule recorded as final, and the typing counter with the "Trimmed to 280 characters" notice; then P6, Dec 3, 2026, sections 3, 5, 7, 8, 9 and 10: the `logo` shape from a swappable SVG, Opening ending with the SKYCUE mark, and the console-reach-ik start pose; then S1, Dec 4, 2026, sections 3, 4, 9, 10 and the new section 13: Sky view, with the Sky button in place of Restart; then L1, Dec 4, 2026, sections 3, 5, 8, 9, 10, 12 and the new section 14: client logos from a private Snap Cloud Storage bucket as the show's finale; then U1 UI polish, Dec 5, 2026, section 3: one panel style, the eyebrow / title / meta type hierarchy, the five-row console, the list-card chooser, the Logos gallery tiles and the safety card layout; presentation only).
 Scope: a feasibility prototype. This spec authorizes work in `Assets/_Prototype/`, `Assets/_DevTests/`, `tools/`, `supabase/functions/` and `docs/`. The product brief comes later from plan-lens (`devpost/design-brief.md`) and this spec does not replace it. All project rules in `docs/PROJECT_RULES.md` apply.
 
 ---
@@ -56,13 +56,29 @@ Define them once in Core (plain hex) and convert them in the Lens theme. Never u
 ### Typography
 - Font: Rethink Sans (OFL), chosen in P0 because its digits are tabular by default and Lens Text has no `tnum` switch. The license is in `docs/licenses/`.
 - Weights: Medium (500) for body and SemiBold (600) for titles. Never use anything below 500, because thin strokes disappear on waveguides.
-- Size text by visual angle, not by a fixed distance: labels and numbers at least 0.68 degrees cap height, body 0.74, title 1.15, measured from the start pose. At the console's real distance (about 96 cm) that is about 1.15 cm for labels. Start large. Kiln & Wheel needed a 1.45x size increase after the fact.
+- Size text by visual angle, not by a fixed distance: labels and numbers at least 0.68 degrees cap height, body 0.74, title 1.15, measured from the start pose. At the console's real distance (about 97 cm) that is about 1.15 cm for labels. Start large. Kiln & Wheel needed a 1.45x size increase after the fact.
+- Hierarchy (U1), the same on the console and every card:
+  - **Eyebrow**: caps, +12 % tracking, `textMuted`, Medium 500, label size (0.68°). `OPENING · 2 OF 4`, `COMPOSE`, `LOGOS`, `SAFETY`.
+  - **Title**: SemiBold 600 at 0.9° cap (heading role, 1.53 cm at 97 cm). The console's scene name in `text`; a card's headline in its state color (`Too dense` in `conflict`, `Fixed` in `safe`, `Partly fixed` in `warn`).
+  - **Meta**: `textMuted`, label size, tabular numerals (times, distances, counts).
+- Two label lines in one block (a title over a muted line, a badge over a reason) sit 0.9 cm above and 0.76 cm below the block's middle, so descenders clear the next line at 0.68°. Text is never shrunk to fit: it is cut by measured width with `…`.
 - Times and distances use tabular numerals.
 - Wordmark "SKYCUE": a Text component with a Custom Material (5.25) giving a soft inner glow, letter spacing +8 %.
 
 ### Layout and targets
-- The console is one UIKit Frame, with 1 cm padding, on a 0.5 cm grid, using UIKit radii. It is about 21 x 10.5 cm (changed after P3), as long as the section 4 checks still pass. Rows are at least 0.3 cm apart, and pill labels keep their inner padding so no glyph touches the border.
-- The safety card sits to the right of the console with the same height. Its top and bottom edges align with the console's.
+- **One panel style (U1)** for the console and every card (safety, prompt, chooser, Logos): a fixed UIKit Frame with UIKit's own surface, one corner radius (1 cm, the Frame's setter), 1.2 cm padding, and a 0.05 cm `cue` hairline at 20 % intensity. Set through UIKit's own style and theme APIs; the package is never forked or edited. No dark fills as backgrounds. Spacing on a 0.5 cm grid.
+- **Console (U1)**: 24 x 15 cm (content 21.6 x 12.6 cm), five rows 0.5 cm apart:
+  1. Eyebrow: the show in caps with where playback is (`OPENING · 2 OF 4`, `OPENING · 4×` on takeoff and landing, `OPENING` alone before and after). Transient status messages (Sky view, AI result, logo picked) flash here for 3 s in their token, then the eyebrow returns.
+  2. Title (the scene name, `Takeoff`, `Landing`, or `Ready` when idle) with the status pill on the right: `Safe · 1.51 m` (`safe`), `3 issues` (`conflict`, issue groups as on Fix all) or `Checking…` (`warn`). The title gets the width the pill leaves and is cut with `…`.
+  3. Transport: Play (Capsule, 14.6 x 3 cm, the largest), then Sky and Compose as equal 3 cm round icon buttons.
+  4. Scrub: elapsed time left, total right (tabular), the slider between with a 1.5 cm knob and the issue ticks.
+  5. Opening / Celebration as a segmented control: two Ghost toggles in a hairline track.
+- The console is shifted 11.75 cm left of the stage center so the card slot fits on its right; with no card it sits left of center. Section 4 fit checks pass at 24 x 15 (FitCheck at the start pose, gaze −20°).
+- Every card in the slot right of the console is 23 x 15 cm, 0.5 cm from it. Its top and bottom edges align with the console's.
+- **Safety card (U1)**: `SAFETY` eyebrow, the headline in the state color, a `textMuted` meta line with the value and limit, and one full-width primary action (Respace, Slow down, Fix all · N) at the bottom. Fixed and Partly fixed have no button.
+- **Compose chooser (U1)**: a list card. `COMPOSE` eyebrow, then three 20.6 x 3.5 cm rows, each an icon, a title and one muted line: **Sample** (the next sample's prompt, cut with `…`), **Your idea** (`Type a prompt`), **Logos** (`Add a client logo finale`). Rows enter 30 ms apart and lift 0.3 cm on hover.
+- **Logos gallery (U1)**: `LOGOS` eyebrow, `From Snap Cloud` meta, a Back icon button top right, then a 2 x 2 grid of 10.05 x 3.8 cm tiles. A tile shows its dot preview in a 3.8 cm square at the left, the name and `● 106` (lit drones) beside it. States: loading (dot placeholders pulsing at 0.6 Hz), selected (`cue` border), rejected (a `Rejected` badge in `warn` over the reason in `textMuted`, cut with `…` to the tile, the full reason on the card after a tap; no preview), empty (`No logos yet` over `Upload SVG files to the logos bucket`) and unavailable.
+- Pill labels keep their 0.5 cm inner padding so no glyph touches the border.
 - Primary buttons are at least 3 cm tall.
 - The fix button is the only button on the card and uses UIKit's Primary style, so it is the most prominent control while an issue is open. If that style brings a color outside the tokens, show a screenshot before keeping it.
 - At most 6 interactive targets are visible at once, and each view has one accent.
@@ -73,7 +89,7 @@ Define them once in Core (plain hex) and convert them in the Lens theme. Never u
 
 ### Motion
 - Drone transitions use smoothstep, `3t^2 - 2t^3`. The speed check must use the exact same function. Its peak speed factor is 1.5.
-- UI fade 180 ms with scale 0.96 to 1.0, and a 30 ms stagger between items.
+- UI fade 220 ms (U1, was 180) with scale 0.96 to 1.0 and smoothstep, and a 30 ms stagger between list items. A hovered list row or tile lifts 0.3 cm toward the eye over the same fade. Only transform and opacity animate.
 - Drone power-on: 300 ms fade.
 - Twinkle: plus or minus 8 % brightness at 0.6 to 1.2 Hz, with a random phase per drone. It must stay subtle.
 - Conflict ring pulse: 1.2 Hz. Resolve: one green ripple, 600 ms.
@@ -89,28 +105,29 @@ All sounds are original and made with the CLAD build-sfx skill. No copyrighted a
 
 ### Icons
 - Media controls (play, pause) use the filled glyphs from Icons.lspkg, because filled media icons are the universal convention. (Restart was a media control until S1; Sky replaced it, and Play at the end of a show restarts it.)
-- Informational icons (drone dot, shield, sparkle for AI, and since S1 the dome on Sky, `Icons/icon_sky.svg`, the dome and horizon of the SKYCUE mark without the spark) are original SVGs drawn as 2 px outlines on a 64 px grid, with rounded caps, tinted from tokens.
+- Informational icons (drone dot, shield, sparkle for AI, and since S1 the dome on Sky, `Icons/icon_sky.svg`, the dome and horizon of the SKYCUE mark without the spark) are original SVGs drawn as 2 px outlines on a 64 px grid, with rounded caps, tinted from tokens. U1 adds `icon_idea.svg` (pencil), `icon_logos.svg` (tile grid) and `icon_back.svg` (chevron) in the same style.
+- One size for every icon button (U1): 3 cm round buttons (Sky, Compose, Back) with 1.5 cm icons. Media icons stay filled.
 
 ### Copy
 English, calm and short.
 
 | State | Text |
 |---|---|
-| Idle | `300 drones ready` |
-| Playing | `Scene 2 of 4 · Heart` |
-| Takeoff / landing | `Takeoff · 4×` / `Landing · 4×`, while they play at 4x speed (section 5) |
+| Idle | Eyebrow `OPENING`, title `Ready` (U1: `300 drones` does not fit beside the pill on the 21.6 cm row) |
+| Playing | Eyebrow `OPENING · 2 OF 4`, title `Heart` (U1; was `Scene 2 of 4 · Heart` on one row) |
+| Takeoff / landing | Eyebrow `OPENING · 4×`, title `Takeoff` / `Landing`, while they play at 4x speed (section 5) |
 | Sky view (S1) | On pressing Sky: `Sky view · 230 m away` (the site profile's distance), or `Table view` on the way back, for 3 s; then the scene label returns (section 13) |
-| Compose chooser | Prompt card: `Next: Wedding` (or `Launch`, `New Year`; in `textMuted`), with the buttons **Use sample**, **Your idea** and **Logos** (L1: the second row holds Your idea and Logos) |
-| Logos card (L1) | Prompt card: `Pick a logo` (in `textMuted`) beside **Back**, then up to 4 tiles, newest first, each a dot preview over the file name without `.svg` (in `text`; a rejected file's name in `textMuted`, no dots). While listing, or with an empty bucket, the tile area reads `Loading logos…` or `No logos yet`. Names that do not fit a tile (6.15 cm) are cut with `…`, never shrunk (section 14). |
+| Compose chooser | U1 list card: `COMPOSE`, then rows **Sample** (the next sample's prompt, muted), **Your idea** (`Type a prompt`) and **Logos** (`Add a client logo finale`) |
+| Logos card (L1, U1) | `LOGOS` eyebrow and `From Snap Cloud` meta beside **Back**, then up to 4 tiles, newest first, each a dot preview with the file name without `.svg` and `● 106` beside it (a rejected file: the `Rejected` badge over its reason, no dots). While listing the tiles pulse as placeholders; an empty bucket reads `No logos yet`. Names that do not fit the tile's 5.55 cm name column are cut with `…`, never shrunk (section 14). |
 | Logo picked (L1) | Status row: `Logo · peaks` (in `warn`) while it compiles, then `Logo · peaks · 106 drones` (in `cue`, the logo scene's lit drones) for 3 s, then the safety verdict. The name is fitted by width to the 19 cm row, about 5 characters (section 14). |
 | Logo rejected (L1) | Card: `Logo rejected` then the short reason (`has a transform`, `uses arcs`, `over 64 KB`, ...), for 3 s, then the tiles again. |
 | Logos unavailable (L1) | Card: `Logos unavailable` then `the show plays on`; the card closes and the show plays on. |
 | Typing | Prompt card: `Your idea` (in `cue`), then `Type your show, then Done` (in `textMuted`) until the first key, then the typed words in quotes, then a counter `214 / 280` (in `textMuted`) on the bottom row, from the moment the keyboard opens. When the text goes over 280 characters, the counter becomes `Trimmed to 280 characters` (in `warn`, two lines) before Done sends it, so nothing is cut silently; back under 280 it counts again. The counter counts the text as cleaned (section 8), the characters that are sent. The card keeps the last 28 characters in view (2 lines), or the last 14 (1 line) above the notice, starting at a word with `…`; over the limit these are the end of the 280 characters that will be sent. |
 | Composing | `Composing…`; the prompt card shows the prompt in quotes, at most 74 characters (every sample fits whole). A longer typed prompt shows its start, cut at a word, with `…`; the full text is sent. |
-| Checking | `Checking…` (in `warn`), while playback waits for the safety check of the part it reached (section 5) |
+| Checking | Pill `Checking…` (in `warn`, U1: moved from row 1 to the pill), while playback waits for the safety check of the part it reached (section 5) |
 | AI success | `Composed by AI · 6.2 s` |
 | AI fallback | `AI unavailable · playing Opening` |
-| Safe | `Safe · closest pass 2.1 m`; near the limit `Safe · closest pass 1.51 m` (Opening with the logo, 1.5111 m; 1.52 m before P6; see Card numbers below) |
+| Safe | Pill `Safe · 1.51 m` (U1: the verdict lives in the pill, no row-1 flash); before U1 `Safe · closest pass 2.1 m`; near the limit `Safe · closest pass 1.51 m` (Opening with the logo, 1.5111 m; 1.52 m before P6; see Card numbers below) |
 | Density issue | Card: `Too dense` (in `conflict`), then `0.1 m apart · min 1.5 m`, with the button **Respace**. Near the limit: `1.45 m apart · min 1.50 m` (see Card numbers below). |
 | Speed issue | Card: `Too fast` (in `conflict`), then `60 m/s · max 5 m/s`, with the button **Slow down** |
 | Several issues | When the show has more than one issue group, the card shows the issue that stopped playback and its single button reads **Fix all · N**, where N counts issue groups (issues with one cause and one fix count once, so Celebration's three density issues stay one **Respace**). Still one button. |

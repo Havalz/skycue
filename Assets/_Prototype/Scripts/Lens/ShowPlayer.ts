@@ -71,8 +71,10 @@ import {
   type ShowFrame,
   advanceShowTime,
   clampTime,
+  consoleHeadingAt,
   createShowFrame,
   evaluate,
+  formatClockEnds,
   formatClockPair,
   playbackRateAt,
   sceneLabelAt,
@@ -271,6 +273,9 @@ export interface RaisedIssue {
   groups: number
 }
 
+/** The heading while no show is loaded (one object, so a per-frame read allocates nothing). */
+const NO_HEADING: {where: string; title: string} = {where: "", title: ""}
+
 @component
 export class ShowPlayer extends BaseScriptComponent {
   @input swarm: SwarmRenderer
@@ -297,6 +302,8 @@ export class ShowPlayer extends BaseScriptComponent {
   private labelShow: CompiledShow | null = null
   private labelKey = -2
   private labelText = ""
+  private headingValue: {where: string; title: string} = {where: "", title: ""}
+  private clockEndsValue: {elapsed: string; total: string} = {elapsed: "", total: ""}
   private clockT = -1
   private clockD = -1
   private clockText = ""
@@ -434,8 +441,23 @@ export class ShowPlayer extends BaseScriptComponent {
       this.labelShow = show
       this.labelKey = key
       this.labelText = sceneLabelAt(show, this.t)
+      this.headingValue = consoleHeadingAt(show, this.t)
     }
     return this.labelText
+  }
+
+  /**
+   * The console heading (UI polish): where playback is, for the eyebrow, and the title under it.
+   * Cached with the label, so it changes with the same segments and is read every frame for free.
+   */
+  get heading(): {where: string; title: string} {
+    return this.label === "" ? NO_HEADING : this.headingValue
+  }
+
+  /** Elapsed and total as the scrub row's two ends; cached with the clock. */
+  get clockEnds(): {elapsed: string; total: string} {
+    this.clock
+    return this.clockEndsValue
   }
 
   /** Elapsed and total, "0:31 / 1:12". Rebuilt only when a shown second changes (read every frame). */
@@ -446,6 +468,7 @@ export class ShowPlayer extends BaseScriptComponent {
       this.clockT = t
       this.clockD = d
       this.clockText = formatClockPair(this.t, this.duration)
+      this.clockEndsValue = formatClockEnds(this.t, this.duration)
     }
     return this.clockText
   }

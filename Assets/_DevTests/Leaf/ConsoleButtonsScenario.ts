@@ -38,7 +38,8 @@ export class ConsoleButtonsScenario extends Scenario {
     expect(r.player.presetId).toBe("celebration")
     expect(r.player.isPlaying).toBe(true)
     expect(r.player.duration).toBe(84)
-    expect(r.sceneLabel.text).toBe(Copy.takeoff)
+    expect(r.player.label).toBe(Copy.takeoff)
+    expect(r.ui.title).toBe(Copy.titleTakeoff)
     await hand.press(CONTROL.opening)
     presses++
     await sleep(300)
