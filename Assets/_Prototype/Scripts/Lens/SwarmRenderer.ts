@@ -27,13 +27,15 @@
 // Sky view (spec section 13): SkyView moves this object to true scale in the
 // sky and drives two inputs. setDotHalfSizeCm sets the glow quad's half size
 // in world cm (the shader ignores object scale), so the core keeps a constant
-// visual angle; setReveal dims each drone by its elevation from the eye below
-// the skyline reveal angle. The LED level drawn is evaluate()'s level times
-// the reveal; the show itself is never changed.
+// visual angle; setReveal dims each drone by its direction from the eye: by
+// the site mask in the preview profile (S4: hidden behind the preview's
+// modeled objects), else below the skyline reveal angle. The LED level drawn
+// is evaluate()'s level times the reveal; the show itself is never changed.
+// The conflict ring is SafetyView's and is never masked.
 
 import {createChildSceneObjectWithParentLayer} from "UIKit.lspkg/Scripts/Utility/SceneUtilities"
 
-import {revealLevel, revealedLed} from "../Core/SiteProfile"
+import {OPEN_SITE, type SiteProfile, revealedLed, skyVisibility} from "../Core/SiteProfile"
 import {DEFAULT_SHOW_COLOR, Motion, smoothstep} from "../Core/Tokens"
 import {CM_PER_M, PAD_DRONE_COUNT, padPositions, toCm} from "../Core/Venue"
 import * as Theme from "./SkycueTheme"
@@ -142,13 +144,13 @@ export class SwarmRenderer extends BaseScriptComponent {
   private power = PowerMode.Full
   /** Sky view (spec section 13): quad half size set by SkyView in world cm, or -1 for dotSizeCm. */
   private dotOverrideCm = -1
-  /** Sky view skyline reveal: weight (0 off), the eye in show meters, the reveal angle and band. */
+  /** Sky view reveal: weight (0 off), the eye in show meters, the show heading, and the site (mask or reveal angle). */
   private revealWeight = 0
   private revealEyeX = 0
   private revealEyeY = 0
   private revealEyeZ = 0
-  private revealDeg = 0
-  private revealBand = 0.5
+  private revealHeading = 0
+  private revealSite: SiteProfile = OPEN_SITE
   /** Box of the drones drawn in the last applyFrame (LED level after the reveal > 0), Swarm-local cm. */
   private readonly drawnMin = new vec3(0, 0, 0)
   private readonly drawnMax = new vec3(0, 0, 0)
@@ -263,12 +265,14 @@ export class SwarmRenderer extends BaseScriptComponent {
       const b = inShow ? Math.round(colors[d * 3 + 2] * Q) : 0
       let level = inShow ? led[d] : 0
       if (inShow && this.revealWeight > 0 && level > 0) {
-        // Sky view: hidden by the skyline below the reveal angle, by elevation from the eye (spec section 13).
+        // Sky view (spec section 13): by direction from the eye, the site mask or the skyline reveal angle.
+        // Show frame: a yaw of the world with show -z ahead of the eye, so azimuth = heading + show azimuth.
         const dx = positionsM[d * 3] - this.revealEyeX
         const dy = positionsM[d * 3 + 1] - this.revealEyeY
         const dz = positionsM[d * 3 + 2] - this.revealEyeZ
         const elev = (Math.atan2(dy, Math.sqrt(dx * dx + dz * dz)) * 180) / Math.PI
-        level = revealedLed(level, revealLevel(elev, this.revealDeg, this.revealBand), this.revealWeight)
+        const az = this.revealHeading + (Math.atan2(dx, -dz) * 180) / Math.PI
+        level = revealedLed(level, skyVisibility(this.revealSite, az, elev), this.revealWeight)
       }
       const l = Math.round(level * Q)
       if (inShow && l > 0) {
@@ -345,18 +349,21 @@ export class SwarmRenderer extends BaseScriptComponent {
   }
 
   /**
-   * Sky view skyline reveal for the next applyFrame: each lit drone's LED is
-   * scaled by its reveal level (by elevation from the eye, given in show
-   * meters) at `weight` (0 = off, the table; 1 = the sky). Show positions are
-   * meters in a frame that is a uniform scale and yaw of the world, so
-   * elevations are the same as in the world.
+   * Sky view reveal for the next applyFrame: each lit drone's LED is scaled by
+   * skyVisibility() of its direction from the eye (given in show meters) at
+   * `weight` (0 = off, the table; 1 = the sky): the site's mask when it has one
+   * (the preview profile), else its skyline reveal angle. Show positions are
+   * meters in a frame that is a uniform scale and yaw of the world with show -z
+   * pointing away from the eye along `headingDeg`, so elevations are the same
+   * as in the world and azimuths are offset by the heading. Only valid while
+   * the swarm has its sky rotation (phase 2 and at rest); phase 1 has weight 0.
    */
-  setReveal(eyeShowM: vec3, revealDeg: number, bandDeg: number, weight: number): void {
+  setReveal(eyeShowM: vec3, headingDeg: number, site: SiteProfile, weight: number): void {
     this.revealEyeX = eyeShowM.x
     this.revealEyeY = eyeShowM.y
     this.revealEyeZ = eyeShowM.z
-    this.revealDeg = revealDeg
-    this.revealBand = bandDeg
+    this.revealHeading = headingDeg
+    this.revealSite = site
     this.revealWeight = weight
   }
 

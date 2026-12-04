@@ -123,9 +123,20 @@ import {
   revealedLed,
   sizeForAngle,
   skyAnchor,
+  skyVisibility,
   stepLift,
   venueOpacity,
 } from "../Assets/_Prototype/Scripts/Core/SiteProfile"
+import {
+  type BakedSiteMask,
+  MASK_SOFT_EDGE_DEG,
+  type SiteMask,
+  decodeSiteMask,
+  distanceToObjectDeg,
+  isObjectAt,
+  siteMaskLevel,
+} from "../Assets/_Prototype/Scripts/Core/SiteMask"
+import {PREVIEW_SITE_MASK_BAKED} from "../Assets/_Prototype/Scripts/Core/SiteMaskBaked"
 import {readFileSync} from "node:fs"
 
 let passed = 0
@@ -1857,6 +1868,237 @@ section("Sky view: site profile, lift, visual size and skyline reveal (spec sect
     Math.abs(revealedLed(0.8, 0.25, 1) - 0.2) < EPS && Math.abs(revealedLed(1, 0, 0.5) - 0.5) < EPS)
   check("Open site reveals everything above the horizon", revealLevel(0.5, OPEN_SITE.skylineRevealDeg) === 1 &&
     revealLevel(-0.5, OPEN_SITE.skylineRevealDeg) === 0)
+}
+
+section("Sky view: site mask of the preview profile (spec section 13, S4)")
+{
+  const pv = PREVIEW_SITE
+  const m = pv.siteMask as SiteMask
+  check("the preview profile has the baked mask, Open site has none", !!m && OPEN_SITE.siteMask === null && m.name === pv.name)
+  check("mask grid: 5 px per degree, azimuth -60..+60, elevation 63..-5", m.pxPerDeg === 5 && m.cols === 600 && m.rows === 340 &&
+    m.azMinDeg === -60 && m.elMaxDeg === 63, `${m.cols} x ${m.rows}`)
+  let objects = 0
+  for (let i = 0; i < m.cells.length; i++) {
+    objects += m.cells[i]
+  }
+  check("decoded object cells match the baked checksum", objects === PREVIEW_SITE_MASK_BAKED.objectCells, `${objects}`)
+  const throws = (b: BakedSiteMask): boolean => {
+    try {
+      decodeSiteMask(b)
+      return false
+    } catch {
+      return true
+    }
+  }
+  const rowsOf = PREVIEW_SITE_MASK_BAKED.runs.split(",")
+  check("the decoder rejects a short row, a missing row and a wrong checksum",
+    throws({...PREVIEW_SITE_MASK_BAKED, runs: ["0.1", ...rowsOf.slice(1)].join(",")}) &&
+      throws({...PREVIEW_SITE_MASK_BAKED, runs: rowsOf.slice(1).join(",")}) &&
+      throws({...PREVIEW_SITE_MASK_BAKED, objectCells: PREVIEW_SITE_MASK_BAKED.objectCells + 1}))
+
+  // Spot checks against the S0 survey and the S3 sky map.
+  const spots: Array<[string, number, number, boolean]> = [
+    ["formation center in the gap (-0.3, 14.2)", -0.3, 14.2, false],
+    ["open sky above the gap (0, 30)", 0, 30, false],
+    ["end of the street (0, 5)", 0, 5, true],
+    ["the street below the horizon (0, -1)", 0, -1, true],
+    ["brick tower (+15, 20)", 15, 20, true],
+    ["fluted left building (-20, 15)", -20, 15, true],
+    ["small gap palm crown (-7, 15)", -7, 15, true],
+    ["small gap palm crown (+7, 15)", 7, 15, true],
+    ["left buildings (-50, 20)", -50, 20, true],
+    ["above the map (0, 70): sky", 0, 70, false],
+    ["left of the map (-80, 30): object", -80, 30, true],
+    ["below the map (0, -8): object", 0, -8, true],
+  ]
+  const missed = spots.filter(([, az, el, obj]) => isObjectAt(m, az, el) !== obj).map(([n]) => n)
+  check("spot checks: sky in the gap, objects on the buildings, palms and street", missed.length === 0, missed.join("; "))
+
+  // Edge softness on a synthetic mask: objects in the left half (azimuth below 0), elevation around 0.
+  const toy: SiteMask = {name: "toy", pxPerDeg: 5, azMinDeg: -4, elMaxDeg: 4, cols: 40, rows: 40, cells: new Uint8Array(1600)}
+  for (let r = 0; r < 40; r++) {
+    for (let c = 0; c < 20; c++) {
+      toy.cells[r * 40 + c] = 1
+    }
+  }
+  check("soft edge: 0 anywhere on an object cell, up to its edge", siteMaskLevel(toy, -1, 0) === 0 && siteMaskLevel(toy, -0.0001, 0) === 0 &&
+    siteMaskLevel(toy, 0, 0) === 0)
+  check("soft edge: half at 0.15 deg into the sky, full from 0.3 deg", Math.abs(siteMaskLevel(toy, 0.15, 0) - 0.5) < 1e-9 &&
+    siteMaskLevel(toy, MASK_SOFT_EDGE_DEG, 0) === 1 && siteMaskLevel(toy, 1, 0) === 1)
+  {
+    let mono = true
+    let worstStep = 0
+    let prev = 0
+    for (let i = 0; i <= 4000; i++) {
+      const az = -0.1 + i * 0.0001
+      const l = siteMaskLevel(toy, az, 0.37)
+      if (l < prev - 1e-12) {
+        mono = false
+      }
+      worstStep = Math.max(worstStep, l - prev)
+      prev = l
+    }
+    console.log(`  soft edge: largest change per 0.0001 deg ${(worstStep * 100).toFixed(3)} % (no pop)`)
+    check("soft edge: rises monotonically and smoothly across the edge (no pop)", mono && worstStep < 0.001, `${worstStep}`)
+  }
+  {
+    // Azimuth counts cos(elevation) as much as elevation: at 60 deg up, 0.3 deg of azimuth is 0.15 deg of arc.
+    const high: SiteMask = {...toy, elMaxDeg: 64}
+    check("soft edge: angular distance on the sphere", Math.abs(siteMaskLevel(high, 0.3, 60) - 0.5) < 1e-9 &&
+      Math.abs(distanceToObjectDeg(high, 0.3, 60, 1) - 0.15) < 1e-9)
+    // A single object cell: the distance to its corner is diagonal.
+    const dot: SiteMask = {...toy, cells: new Uint8Array(1600)}
+    dot.cells[20 * 40 + 20] = 1 // azimuth 0..0.2, elevation 0..-0.2 at row 20
+    const dd = distanceToObjectDeg(dot, 0.3, 0.1, 1)
+    check("soft edge: distance to a lone cell's corner", Math.abs(dd - Math.hypot(0.1, 0.1)) < 1e-6, `${dd}`)
+  }
+  {
+    // The real mask: level is 0 exactly on object cells and matches a brute-force distance elsewhere.
+    const r = rng(4242)
+    let onObject = 0
+    let leak = 0
+    let worst = 0
+    for (let i = 0; i < 3000; i++) {
+      const az = -25 + 50 * r()
+      const el = -2 + 32 * r()
+      const l = siteMaskLevel(m, az, el)
+      if (isObjectAt(m, az, el)) {
+        onObject++
+        if (l !== 0) {
+          leak++
+        }
+        continue
+      }
+      // Brute force over the cells within 1 deg.
+      let best = Infinity
+      const cosE = Math.cos((el * Math.PI) / 180)
+      for (let row = Math.floor((m.elMaxDeg - el - 1) * 5); row <= Math.floor((m.elMaxDeg - el + 1) * 5); row++) {
+        for (let col = Math.floor((az - m.azMinDeg - 2) * 5); col <= Math.floor((az - m.azMinDeg + 2) * 5); col++) {
+          if (m.cells[row * m.cols + col] !== 1) {
+            continue
+          }
+          const a0 = m.azMinDeg + col / 5
+          const e0 = m.elMaxDeg - (row + 1) / 5
+          const dx = Math.max(a0 - az, 0, az - (a0 + 0.2)) * cosE
+          const dy = Math.max(e0 - el, 0, el - (e0 + 0.2))
+          best = Math.min(best, Math.hypot(dx, dy))
+        }
+      }
+      const want = best >= MASK_SOFT_EDGE_DEG ? 1 : (() => {
+        const x = best / MASK_SOFT_EDGE_DEG
+        return x * x * (3 - 2 * x)
+      })()
+      worst = Math.max(worst, Math.abs(l - want))
+    }
+    check("real mask: 0 on every sampled object cell, the soft edge as brute force elsewhere (3000 directions)",
+      leak === 0 && worst < 1e-9 && onObject > 300, `${onObject} on objects, ${leak} leaks, worst ${worst}`)
+  }
+  check("Open site keeps the skyline reveal (no mask)", skyVisibility(OPEN_SITE, 30, 0.5) === revealLevel(0.5, 0) &&
+    skyVisibility(OPEN_SITE, 30, -0.5) === 0 && skyVisibility(OPEN_SITE, -170, 12) === 1)
+  check("the preview profile uses the mask, not the 10 deg angle", skyVisibility(pv, -0.3, 9.6) === siteMaskLevel(m, -0.3, 9.6) &&
+    skyVisibility(pv, -0.3, 9.6) > 0 && skyVisibility(pv, 7, 15) === 0)
+
+  // The shows in the sky at rest (230 m, -0.3 deg, eye 1.733 m): no drone over an object cell keeps an alpha above 0.05.
+  // World frame (eye at the origin, world cm): the sky pose is a yaw that points show -z along the heading.
+  const H = pv.headingDeg as number
+  const hd = headingDirection(H)
+  const right = {x: -hd.z, z: hd.x} // show +x: the heading's right
+  const anchor = skyAnchor({x: 0, y: 0, z: 0}, H, pv.audienceDistanceM * 100, pv.eyeHeightM * 100)
+  const eyeShow = {x: 0, y: pv.eyeHeightM, z: pv.audienceDistanceM} // the eye in show meters
+  const cel = hydrateEntry(BAKED_PRESETS.entries[1])
+  const shows: Array<[string, CompiledShow]> = [
+    ["Opening", hydrateEntry(BAKED_PRESETS.entries[0]).show],
+    ["Celebration", cel.show],
+    ["Celebration after Respace", cel.fixes[0].fix.show],
+    ["AI prompt 1", compileShow(AI_LIVE2_PROMPT1)],
+    ["AI prompt 2", compileShow(AI_LIVE3_PROMPT2)],
+    ["AI prompt 3", compileShow(AI_LIVE2_PROMPT3)],
+  ]
+  let samples = 0
+  let overObject = 0
+  let overBright = 0
+  let worstAlphaOver = 0
+  let worstAzErr = 0
+  let ms = 0
+  let lookups = 0
+  for (const [name, show] of shows) {
+    const frame = createShowFrame(show)
+    let lit = 0
+    let hidden = 0
+    let holdLit = 0
+    let holdShown = 0
+    for (let t = 0; t <= show.duration; t += 0.1) {
+      evaluate(show, t, frame)
+      const isHold = show.segments[frame.segmentIndex].kind === "hold"
+      const t0 = performance.now()
+      for (let d = 0; d < show.droneCount; d++) {
+        const led = frame.ledOn[d]
+        if (led <= 0) {
+          continue
+        }
+        const x = frame.positions[d * 3]
+        const y = frame.positions[d * 3 + 1]
+        const z = frame.positions[d * 3 + 2]
+        // World cm, from the sky pose; direction from the eye in world terms.
+        const w = {x: anchor.x + (right.x * x - hd.x * z) * 100, y: anchor.y + y * 100, z: anchor.z + (right.z * x - hd.z * z) * 100}
+        const az = headingOf(w.x, w.z)
+        const el = elevationDeg({x: 0, y: 0, z: 0}, w)
+        // The renderer's formula (show frame plus heading) must give the same direction.
+        const dx = x - eyeShow.x
+        const dz = z - eyeShow.z
+        const azRenderer = H + (Math.atan2(dx, -dz) * 180) / Math.PI
+        worstAzErr = Math.max(worstAzErr, Math.abs(azRenderer - az))
+        const alpha = Math.round(revealedLed(led, skyVisibility(pv, az, el), 1) * 63) / 63
+        lookups++
+        samples++
+        lit++
+        if (alpha <= 0) {
+          hidden++
+        }
+        if (isHold) {
+          holdLit++
+          if (alpha > 0) {
+            holdShown++
+          }
+        }
+        if (isObjectAt(m, az, el)) {
+          overObject++
+          worstAlphaOver = Math.max(worstAlphaOver, alpha)
+          if (alpha > 0.05) {
+            overBright++
+          }
+        }
+      }
+      ms += performance.now() - t0
+    }
+    console.log(`  ${name}: ${lit} lit drone samples, ${((100 * hidden) / lit).toFixed(1)} % hidden by the mask; holds ${((100 * holdShown) / Math.max(1, holdLit)).toFixed(1)} % shown`)
+  }
+  console.log(`  ${samples} samples, ${overObject} over object cells, worst alpha there ${worstAlphaOver}; ${((ms * 1000) / lookups).toFixed(2)} us per lit drone (direction + mask)`)
+  check("the renderer's azimuth (show frame + heading) is the world azimuth", worstAzErr < 1e-9, `${worstAzErr}`)
+  check("no drone over an object cell keeps an alpha above 0.05 (six shows in the sky, every 0.1 s)",
+    overObject > 1000 && overBright === 0 && worstAlphaOver === 0, `${overObject} over, ${overBright} bright, worst ${worstAlphaOver}`)
+  {
+    // HELLO (Opening's third hold): the two small gap palms take part of H and O; the rest shows.
+    const op = shows[0][1]
+    const hello = op.segments.filter((g) => g.kind === "hold")[2]
+    const f = evaluate(op, (hello.t0 + hello.t1) / 2, createShowFrame(op))
+    let shown = 0
+    let lit = 0
+    for (let d = 0; d < op.droneCount; d++) {
+      if (f.ledOn[d] <= 0) continue
+      lit++
+      const x = f.positions[d * 3]
+      const y = f.positions[d * 3 + 1]
+      const z = f.positions[d * 3 + 2]
+      const dx = x - eyeShow.x
+      const dz = z - eyeShow.z
+      const az = H + (Math.atan2(dx, -dz) * 180) / Math.PI
+      const el = (Math.atan2(y - eyeShow.y, Math.hypot(dx, dz)) * 180) / Math.PI
+      if (skyVisibility(pv, az, el) > 0) shown++
+    }
+    console.log(`  HELLO hold: ${shown} of ${lit} lit drones show, ${lit - shown} hidden behind the gap palms and rooftops`)
+    check("HELLO: most of the word shows, the palm crowns hide part of it", shown > lit * 0.5 && shown < lit, `${shown}/${lit}`)
+  }
 }
 
 section("Compile benchmark (Node)")

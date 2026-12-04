@@ -443,14 +443,14 @@ Then stop and wait for Haval, who commits. If a gate fails, stop and propose at 
 
 ---
 
-## 13. Sky view (S1, S2)
+## 13. Sky view (S1, S2, S4)
 
-Sky view lifts the show off the table and puts it in the sky at true scale, as the audience will see it. It answers the question the table cannot: does the show read from the street? Haval decided the S0 survey questions on Dec 4, 2026; the survey is `docs/prototype/SKY_VIEW_PLAN.md`. S2 (Dec 4, 2026) changed the lift to two phases, added the off-view cue and the sky swell, and moved the eye height into the site profile.
+Sky view lifts the show off the table and puts it in the sky at true scale, as the audience will see it. It answers the question the table cannot: does the show read from the street? Haval decided the S0 survey questions on Dec 4, 2026; the survey is `docs/prototype/SKY_VIEW_PLAN.md`. S2 (Dec 4, 2026) changed the lift to two phases, added the off-view cue and the sky swell, and moved the eye height into the site profile. S4 (Dec 4, 2026, Haval's decision after S3) gave the preview profile a site mask, so in the preview drones are hidden behind the modeled palms, trees, arch and buildings; it replaces "do not mask" and is disclosed, never implied to be a device feature.
 
 ### Site profile (Core, pure TypeScript)
-- `SiteProfile { name, headingDeg, audienceDistanceM, skylineRevealDeg, eyeHeightM }`. `headingDeg` null means the user's horizontal facing at the moment Sky is pressed. Heading 0 is world −Z, positive to the right. `eyeHeightM` is the eye's height above the show's ground (the street).
-- `Preview · Evening Outdoor`: heading −0.3°, 230 m, reveal 10.0° (the S0 street gap), eye 1.733 m (S0).
-- `Open site`: the user's facing, 230 m, reveal 0° (everything above the horizon shows), eye 1.65 m (an assumption until world placement).
+- `SiteProfile { name, headingDeg, audienceDistanceM, skylineRevealDeg, eyeHeightM, siteMask }`. `headingDeg` null means the user's horizontal facing at the moment Sky is pressed. Heading 0 is world −Z, positive to the right. `eyeHeightM` is the eye's height above the show's ground (the street).
+- `Preview · Evening Outdoor`: heading −0.3°, 230 m, eye 1.733 m (S0), and the S4 site mask, which replaces its single reveal angle (the S0 value 10.0° stays in the profile for reference only).
+- `Open site`: the user's facing, 230 m, reveal 0° (everything above the horizon shows), eye 1.65 m (an assumption until world placement), no site mask.
 - The Lens picks the preview profile in Lens Studio (`deviceInfoSystem.isEditor()`) and Open site on a device.
 - No "Set skyline" UI for now.
 
@@ -463,16 +463,25 @@ Sky view lifts the show off the table and puts it in the sky at true scale, as t
 - The swarm is placed from the eye by direction, distance and angular scale (scale ÷ distance, which sets its visual size), all about the show origin (`Core/SiteProfile.liftPose`):
   - Phase 1 (rise): the swarm stays near. Its direction turns evenly from the table's to the sky anchor's, so its elevation goes from the table to the final sky elevation; its distance moves in log space from the table's (about 1.1 m) to 3 m; its angular scale moves in log space to the sky's, so its visual size grows to the final one. Its rotation turns to the sky pose in this phase.
   - Phase 2 (push out): direction, rotation and angular scale stay fixed; the distance moves in log space from 3 m to the anchor. The scale grows in proportion to distance, so every point slides out along its own view ray and the image does not change; only its depth (stereo) grows.
-- Skyline reveal during the lift: off in phase 1. In phase 2 it is weighted by phase 2 progress and completes at half of phase 2 (smoothstep over 0 to 0.5), when the swarm is √(3 m × 230 m) = 26.3 m away. A reveal weight equal to the full phase 2 progress would still draw the hidden drones at part brightness while the swarm is 38 to 230 m away, behind the rooftops; finishing it at half of phase 2 is what keeps the done criterion below.
+- The reveal during the lift (the site mask in the preview, the reveal angle on a device): off in phase 1. In phase 2 it is weighted by phase 2 progress and completes at half of phase 2 (smoothstep over 0 to 0.5), when the swarm is √(3 m × 230 m) = 26.3 m away. A reveal weight equal to the full phase 2 progress would still draw the hidden drones at part brightness while the swarm is 38 to 230 m away, behind the rooftops; finishing it at half of phase 2 is what keeps the done criterion below.
 - The glow size blends from the table's 0.18° to 0.15° across the whole lift (smoothstep of the whole 2.0 s); the conflict ring blends the same way.
 - The miniature venue fades out in the first 0.5 s (and back in during the last 0.5 s of the return).
-- Done (S2): in no lift frame is a drone drawn over the rooftops or the arch (below the reveal angle or outside the S0 gap at azimuth −10.7° to +10.1°) while it is farther than the nearest of them (about 38 m, S0 parallax).
+- Done (S2, S4): in no lift frame is a drone drawn over an object cell of the preview's site mask (rooftops, palms, trees, the arch) while it is farther than the nearest of them (about 38 m, S0 parallax). Until S4 the test was the reveal angle and the S0 gap at azimuth −10.7° to +10.1°.
 
 ### Sky rendering
 - The image plane faces the viewer at the profile's distance and heading. The show's ground is the street: the profile's `eyeHeightM` below the eye at the press (1.733 m in the preview, the S0 eye height; 1.65 m on a device, where it is an assumption until world placement).
 - Drone glow: the bright core keeps a constant 0.15° visual size at the formation center's distance (0.60 m at 230 m), blended from its table size (0.18°) during the lift. The DroneGlow shader takes the quad half size in world cm and ignores object scale, so the size is set from script and the shader is unchanged. Across the formation's depth (230 to 253 m) the visual size varies by about ±5 %.
-- Skyline reveal: each drone fades in over 0.5° above the reveal angle, by its elevation from the eye, so drones rise from behind the rooftops instead of popping. The weight follows the lift as above, so the table is never dimmed.
+- Reveal: in the preview, the site mask below. On a device (no mask), each drone fades in over 0.5° above the reveal angle, by its elevation from the eye, so drones rise from behind the rooftops instead of popping. The weight follows the lift as above, so the table is never dimmed.
 - `evaluate()`, the safety check and every number are unchanged; only the Swarm transform, the glow size and the LED level drawn change.
+
+### Site mask (S4, preview only)
+- **Disclosure.** In the preview, the site mask hides drones behind modeled objects: the Evening Outdoor palms, trees, arch and buildings hide the show as real objects would hide a real show from this audience position. On Specs, the additive display cannot hide drones behind distant real objects, so the device uses the skyline reveal angle (`Open site`). The mask is a property of the preview profile, never presented as a device feature.
+- Data: the S3 sky map (`docs/prototype/s3-skymap.png`, without its 0.2° margin) baked into Core as `Core/SiteMaskBaked.ts` by `tools/bake-site-mask.py`: 600 × 340 cells at 5 px per degree, azimuth −60° to +60° (0 = world −Z, positive right), elevation +63° down to −5°, 1 = object. A cell is an object when any of its four 10 px/° source pixels is one, so no surveyed object pixel is lost. Run-length encoded, 6.4 KB; decoded once at start with a checksum. Valid only for the preview's eye position (the reset camera, 1.733 m above the street).
+- Outside the map: above +63° is sky; below −5° or beyond ±60° counts as object.
+- Lookup (`Core/SiteMask.siteMaskLevel`): each drone's direction from the eye (azimuth = profile heading + its azimuth in the show frame; elevation as before). Level 0 on an object cell; otherwise smoothstep of the angular distance to the nearest object cell over **0.3°** (azimuth counts cos(elevation) as much as elevation). The soft edge lies wholly on the sky side, so a drone over an object is fully hidden and one passing behind an edge fades instead of popping.
+- In phase 2 and at rest, each drone's glow alpha (its LED level drawn) is multiplied by the mask level at the lift's reveal weight (`Core/SiteProfile.skyVisibility`, `SwarmRenderer.setReveal`). The mask replaces the single reveal angle in the preview profile.
+- The conflict ring, its leader and the card are never masked.
+- Cost: about 0.4 µs per lit drone in Node (direction and lookup).
 - Camera far clip 50000 cm always (section 4).
 
 ### Off-view cue and sky swell (S2)
@@ -491,6 +500,7 @@ Sky view lifts the show off the table and puts it in the sky at true scale, as t
 ### Testing and recording
 - Table work stays in Evening Room. Sky view is tested and recorded in Evening Outdoor, with the camera at the reset pose (eye 173.3 cm above the street); the miniature floats at the fixed start placement there (section 4 exception).
 - Recordings are cropped to the 32.3° display area (x 204 to 1857 of the 2062 px panel), at the recording gaze yaw −2.5°, pitch +16.8°. Palm crowns in front of the show are accepted.
-- LEAF `sky-view` (S2) also checks every lift frame against the done criterion above, the swell (one play, from the formation center), and the cue: up at the start gaze, fading out within two frames of looking at the show and gone after 180 ms, down when looking up at the table. Its shots `lift25`, `lift50`, `lift75` and `cueup` set up the S2 frames; the frame rule (50 ms) holds through both lifts.
+- LEAF `sky-view` (S4) checks every drone's drawn LED against the site mask by its world direction from the eye (within one 6-bit step), and that no drone over an object cell is drawn above 0.05. (S2) It also checks every lift frame against the done criterion above, the swell (one play, from the formation center), and the cue: up at the start gaze, fading out within two frames of looking at the show and gone after 180 ms, down when looking up at the table. Its shots `lift25`, `lift50`, `lift75` and `cueup` set up the S2 frames; the frame rule (50 ms) holds through both lifts.
 - S2 frames, cropped the same way, with the gaze on the formation center: `s2-lift-25.png` (yaw −0.16°, pitch +3.0°; the swarm 1.8 m away), `s2-lift-50.png` and `s2-lift-75.png` (yaw −0.30°, pitch +14.2°; 3.1 m and 27.1 m away, the same image); `s2-cue-up.png` at the start gaze (pitch −12°) after Sky is pressed.
-- Labels: the lift, the sizes, the reveal, the ring position, the cue's geometry and fade and the swell direction are logic proven. How 0.15° drones and a 2° ring read on real glasses, whether 230 m feels right, whether the two-phase lift reads as rising and then flying out (phase 2 changes only stereo depth), and whether the chevron and the spatial swell are noticed, are feel unproven.
+- S4 frames, cropped the same way, at the recording gaze (yaw −2.5°, pitch +16.8°): `s4-sky-hello.png`, `s4-sky-sun.png`, `s4-sky-logo.png`, `s4-sky-celebration-issue.png`, `s4-sky-celebration-fixed.png` (shots `hello`, `sun`, `logo`, `issue`, `fixed`).
+- Labels: the site mask lookup, its soft edge and the hidden drones are logic proven in the preview; the mask is not a device behavior. The lift, the sizes, the reveal, the ring position, the cue's geometry and fade and the swell direction are logic proven. How 0.15° drones and a 2° ring read on real glasses, whether 230 m feels right, whether the two-phase lift reads as rising and then flying out (phase 2 changes only stereo depth), and whether the chevron and the spatial swell are noticed, are feel unproven.

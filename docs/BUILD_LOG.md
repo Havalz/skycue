@@ -1087,3 +1087,132 @@ DroneGlow unchanged. No Gemini calls.
 **Next step.** Haval reviews `s2-lift-25/50/75.png` and `s2-cue-up.png`, and decides on the reveal timing within phase 2, then commits.
 
 **Learned.** A fixed-image push-out (scale in proportion to distance) makes depth the only thing that changes, so the skyline reveal must finish while the swarm is still nearer than the rooftops: the done criterion sets when the reveal may run, not how far it fades.
+
+## 2026-12-04 · S3: refit the Evening Outdoor profile against a sky map (not applied; profile unchanged)
+
+**Goal.** Drones draw over the two small palm crowns in the street gap (HELLO is the worst case), and masking them is ruled out because real Specs cannot hide drones behind real trees. Refit `Preview · Evening Outdoor` by moving the audience only:
+- build a 2D sky map;
+- search distance, heading and reveal under a hard constraint: no visible drone on an object pixel in any sampled frame;
+- apply the best profile.
+After the first result Haval decided: keep 230 m, −0.3°, reveal 10.0°, and make two quick checks first (the full 360° of the panorama, and moving the preview camera along the street). Report any position with at least 85 % of hold drones visible and no drone over an object, then stop.
+
+**Agents and skills.** No agents, no CLAD skills. Tools: Lens Studio MCP (`MovePreviewCamera`, panel screenshots, `PreviewPanelTool`, `scene-graphql` read, `ExecuteEditorCode` read). Node `npx tsx` to export the shows. Python with numpy and OpenCV in the session scratchpad, reusing the S0 frames and calibration (f = 2854.5 px, 2062 × 1888 panel).
+
+**What changed.**
+- New: `docs/prototype/s3-skymap.png`, the forward sky map. It covers azimuth −60° to +60° and elevation −5° to 63° at 10 px per degree. Objects (buildings, palms, trees, the arch, poles and unsurveyed corners) are light, with a 0.2° margin drawn around them. Long, thin horizontal wires are not objects. It is for verification only.
+- New: `docs/prototype/s3-skymap-candidates.png` (HELLO from three profiles) and `s3-position-b-west.png` / `s3-position-b-east.png` (camera position B, below).
+- No scripts, scene, assets, profile, tests or spec changed.
+
+**How it was verified.**
+- Shows sampled every 0.05 s of show time from the data the Lens plays: Opening and Celebration (baked), Celebration after its prepared Respace, and the three AI fixtures before and after Fix all. That is 3.50 M lit-drone samples. Each drone's azimuth and elevation come from the sky pose (eye at (0, eyeHeight, D) in show meters). A drone is "on an object" when it falls on a pixel of the map dilated by 0.2° (the 0.075° core radius plus survey error). The smallest safe reveal is the highest elevation of any lit drone on an object.
+- Forward search (120 to 260 m in 5 m steps, heading −5° to +5° in 0.5° steps): every show, every segment kind (holds included) crosses a crown.
+  - From 200 m out, the two small crowns in the gap (azimuth ±7°, up to 16.6°) set the reveal at 16.6° to 17.3°.
+  - Nearer in, the 80 m width reaches the taller palms at −11° and +14° and the brick tower (about 26°).
+
+| D (m) | Heading | Reveal | Center | Visible, all samples | Visible, holds | HELLO hold |
+|---:|---:|---:|---:|---:|---:|---:|
+| 125 | +4.5° | 26.2° | 25.0° | 10.1 % | 35.5 % | 21 % |
+| 215 | −0.5° | 16.7° | 15.2° | 8.0 % | 28.8 % | 15 % |
+| 230 | −1.0° | 16.6° | 14.2° | 5.2 % | 18.7 % | 0 % |
+| now: 230 | −0.3° | 10.0° | 14.2° | 31.4 % | 94.4 % | 100 % (77,346 samples over objects) |
+
+- Check 1, 360° from the reset camera (the 34 S0 frames): the best direction is behind the camera, at 43.6 % of hold drones (heading 179°, 200 m, reveal 16.6°). The best forward result is 42.3 %. No direction reaches 85 %.
+- Check 2, moving the camera:
+  - Top-down captures showed the layout. The arch spans z −33 to −50 m, the gap palms stand at z −59 m, a cross street runs from z −70 to −88 m, and a plaza goes to z −138 m. Behind the camera, two rows of trees line about 95 m of street.
+  - Quick looks: the plaza, just past the arch and looking back down the street are all blocked.
+  - Full panorama at B = (0, 0, −79 m), the cross street (20 frames at pitch 5° and 28°). Along the cross street the sky is open to the horizon, because the modeled world ends there.
+  - At 230 m, 100 % of hold drones are visible with no drone over an object for headings −107.5° to −101.5° (west) and +101.5° to +113.0° (east). No reveal is needed: even takeoff from the pad never touches an object.
+  - These windows are a lower bound. The panel's lighter outside band showed up near ±90° in the stitch and was counted as an object. A 9 m sideways shift confirmed that no real object is there.
+- Brand check of the two B crops: no text or logos. Both show untextured magenta back-faces in the display area: a building edge on the left (west), and a strip along the horizon and up the right edge (east).
+- Preview 1 was found on Evening Outdoor at the session start, although S2 recorded Evening Room. It is now on Evening Room, camera at (0, −104, −184), pitch −12°. 0 AiPreviewAgent objects. Not saved: nothing in the project changed.
+
+**Open issues.**
+- The profile stays at 230 m, −0.3°, reveal 10.0°, so drones still draw over the two gap crowns (HELLO's H and O). With a single reveal angle, no audience distance or heading on this street avoids them without hiding most of the show.
+- Position B passes the constraint, but only by looking off the edge of the modeled world. The view has a flat ground edge, the magenta back-faces and no city skyline. Using it would also move the Sky view eye away from the table pose; recording would need a camera move between table and sky, or the whole demo there.
+
+**Next step.** Haval decides whether to record Sky view from position B (west at about −104.5° looks cleaner than east), keep the street and accept the crowns, or look at another scene.
+
+**Learned.** With one reveal angle, the constraint is set by the single highest object any drone crosses, not by the skyline. Two thin palm crowns inside the gap cost more than the buildings around it.
+
+## 2026-12-04 · S4: site mask in the preview profile (drones hidden behind the modeled objects)
+
+**Goal.** Haval's decision after S3, which replaces "do not mask". The profile stays at 230 m and −0.3°. The preview site profile gets a site mask: drones are hidden behind the preview's palms, trees, arch and buildings, as real objects would hide a real show from this audience position. This is disclosed and never implied to be a device feature. The work:
+- bake the S3 sky map into Core (about 5 px per degree, preview only);
+- multiply each drone's glow alpha by the mask, with a soft edge of about 0.3°, in phase 2 and at rest, so the mask replaces the single reveal angle;
+- add Core tests;
+- write the disclosure in spec section 13 and the report;
+- retake five frames;
+- run LEAF.
+"Open site" has no mask and keeps the skyline reveal. `evaluate()`, safety and every number are unchanged, and the ring is never masked. No Gemini calls.
+
+**Agents and skills.** No agents. CLAD: `editor-api` (`save-project-safe`). Tools: Lens Studio MCP (`RecompileTypeScriptTool`, `RunAndCollectLogsTool`, `run_leaf_scenario`, `list_leaf_scenarios`, `leaf_status`, `PreviewPanelTool`, `MovePreviewCamera`, panel screenshots, `scene-graphql`, `ExecuteEditorCode`). Python with numpy (the S3 session's scratchpad venv) for the bake, and `sips` for the crops.
+
+**What changed.**
+- New `tools/bake-site-mask.py`. It reads the S3 object map (10 px/°, the map in `s3-skymap.png` without its 0.2° margin) and writes `Core/SiteMaskBaked.ts`:
+  - 600 × 340 cells at 5 px/°, azimuth −60° to +60°, elevation +63° to −5°;
+  - a cell is an object if any of its four source pixels is one, and the script asserts that no source object pixel is lost;
+  - 79,315 object cells (38.9 %), run-length encoded in 6.4 KB.
+- New `Core/SiteMask.ts`:
+  - the decoder checks row count, row width and an object-cell checksum;
+  - `isObjectAt` and `distanceToObjectDeg` (azimuth weighted by cos(elevation));
+  - `siteMaskLevel`: 0 on an object cell, then smoothstep over 0.3° of angular distance on the sky side;
+  - outside the map, everything above +63° is sky and everything else is an object.
+- `Core/SiteProfile.ts`:
+  - `siteMask` on the profile (decoded mask on `Preview · Evening Outdoor`, null on `Open site`);
+  - new `skyVisibility(site, az, el)`, which uses the mask when there is one, otherwise the reveal angle;
+  - the S0 reveal angle 10.0° stays in the preview profile for reference only.
+- `SwarmRenderer.setReveal(eyeShowM, headingDeg, site, weight)`: each lit drone's LED is multiplied by `skyVisibility` at its world direction (heading plus its show-frame azimuth). `SkyView` passes its heading and profile, and its startup log names the mask.
+- LEAF `SkyViewScenario.ts`:
+  - the lift-frame done criterion now uses the mask's object cells instead of the S0 angle and gap;
+  - the drawn-LED check uses the mask by world direction;
+  - new check: no drone over an object cell is drawn above 0.05 (lift-up and issue frames);
+  - new shot `hello` (Opening's HELLO hold).
+- `tools/core-tests.ts`: new section "site mask", 16 checks.
+- Spec section 13 (only that section): the S4 intro, the profile field, the lift and rendering lines, the new "Site mask (S4, preview only)" part with the disclosure, the done criterion, testing, frames and labels.
+- `docs/prototype/PROTOTYPE_REPORT.md`: an S4 update block at the top with the disclosure.
+- Frames: `docs/prototype/s4-sky-hello.png`, `s4-sky-sun.png`, `s4-sky-logo.png`, `s4-sky-celebration-issue.png`, `s4-sky-celebration-fixed.png`.
+- Scene: unchanged. `LEAF Plugin Bridge` was enabled for the runs and disabled again.
+
+**How it was verified.**
+- Core tests: 641 passed, 0 failed (was 625). Edge tests: 108 passed, 0 failed.
+  - Mask checks:
+    - spot checks: sky in the gap at the formation center; objects at the end of the street, the street, the brick tower, the fluted building, both small gap palms (±7°, 15°) and the left buildings; outside-map rules;
+    - soft edge: exactly 0 up to an object edge, 0.5 at 0.15°, 1 from 0.3°, monotonic, at most 0.05 % change per 0.0001°; cos(elevation) weighting; diagonal corner distance;
+    - 3000 random directions match a brute-force distance, with 0 leaks on object cells;
+    - the decoder rejects corrupted data.
+  - Shows in the sky at rest, every 0.1 s, in world terms (six shows: Opening, Celebration, Celebration after Respace, AI prompts 1 to 3):
+    - 1,173,830 lit-drone samples, 652,888 of them over object cells (takeoff and landing included);
+    - worst alpha over an object cell 0, and 0 samples above 0.05;
+    - the renderer's azimuth formula equals the world azimuth (error under 1e-9°).
+  - Hold drones shown: Opening 83.9 %, Celebration 97.1 %, Celebration after Respace 92.5 %, AI 92.0 to 93.9 %.
+  - HELLO hold: 59 of 85 lit drones show.
+  - Cost: about 0.41 µs per lit drone in Node.
+- LEAF `sky-view` in Preview 1 on Evening Outdoor, camera at the reset pose, Lens Studio in front: passed twice.
+  - Lift up 1.989 / 1.988 s, down 2.003 / 1.999 s. Own time at most 2.2 ms per frame (frame rule 50 ms).
+  - Mid-lift, every frame: the farthest drone drawn over an object cell was 25.2 / 28.1 m away going up and 19.0 / 18.7 m going down. Drawn over one while farther than 38 m: 0.
+  - Lift-up check, during takeoff: 274 drones over object cells, brightest 0.000; worst LED error 0.0074.
+  - Issue frame: 300 lit, 0 over objects, worst LED error 0.0013.
+  - Ring 2.000°, 0.000 cm from the issue's true position. Swell, cue, Respace, Fix all and table restore as in S2.
+- Shots `hello`, `sun`, `logo`, `issue`, `fixed` passed. In the Lens, 59, 85, 93, 300 and 57 drones were drawn: the HELLO count matches the Core test.
+- Frames captured at gaze yaw −2.5°, pitch +16.8° (full 2062 × 1888), cropped to x 204 to 1857 and resampled to 1200 × 1369.
+  - HELLO: the gap palms hide parts of the H and the O.
+  - Sun: the lower rays end at the palm crowns.
+  - The ring and leader are drawn over the palms and the arch (never masked).
+  - No brand text in the display area.
+- LEAF in Preview 1 on Evening Room, start pose, Lens Studio in front, serial: 16 of 16 configurations passed, with one retry. They were the 13 other scenarios, `fix-all` with prompts 1, 2 and 3, and `ai-live` in mode `fail` (404, no Gemini).
+  - `console-reach-ik` failed on its first run with "ray failed to converge on PlayPause": the IK ray hit nothing in 286 frames. It passed on the rerun. No code it uses changed.
+  - Longest compose or check frames 20.2 to 28.3 ms (limit 50 ms).
+- Logger after the last recompile: 0 errors and no warnings from project code. Warnings come only from the editor, engine or packages: network auth, UIKit `capitilizationOverride` ×2, the depth-format fallback, SceneMaterialBatcher.
+- Secret scan of the changed text files: 0 secrets (the one match is the report's sentence naming the scan patterns).
+- Saved with `save-project-safe`. 0 AiPreviewAgent objects. All seven `_DevTest` objects and `LEAF Plugin Bridge` are disabled. Preview 1 is on Evening Room at (0, −104, −184), pitch −12°.
+
+**Open issues.**
+- With the mask, takeoff and landing, and the lower parts of tall shapes, are hidden more often than with the 10° angle wherever they pass behind buildings or palms. For example, Opening hides 68.7 % of all lit samples (mostly takeoff and landing) and 16 % of hold drones. That is the intended realism, but HELLO loses 26 of 85 drones behind the two gap palms.
+- Inside the gap the mask is lower than 10° (the solid skyline there is 8.0° to 9.4°), so drones between the palms show lower than before.
+- The baked mask is valid only at the preview's reset eye. If the preview camera is moved before pressing Sky, the mask is wrong for that eye (the reveal angle had the same limit for elevation).
+- `console-reach-ik` was flaky once (see above).
+- `tools/bake-site-mask.py` needs the S3 object map (`objmask.npy`), which is still only in the S3 session scratchpad, not in the repo. `SiteMaskBaked.ts` is the committed source of truth.
+
+**Next step.** Haval reviews the five `s4-*` frames, then the Sky view recording.
+
+**Learned.** Putting the soft edge entirely on the sky side (smoothstep of the distance to the nearest object cell) makes "fully hidden over an object" exact by construction. A soft edge centered on the boundary would leave half-bright drones over the palm crowns.

@@ -22,10 +22,13 @@
 //                 eyeHeightM below the eye at the press).
 //   Glow          The bright core blends from its table visual angle to a
 //                 constant 0.15 deg at the formation center's distance.
-//   Reveal        Each drone fades in over 0.5 deg above the skyline reveal
-//                 angle, by elevation from the eye (SwarmRenderer.setReveal).
-//                 Only in phase 2, over its first half, so it is complete while
-//                 the swarm is still nearer than the rooftops (26 m vs 38 m).
+//   Reveal        By each drone's direction from the eye (SwarmRenderer.
+//                 setReveal): in the preview profile the S4 site mask hides it
+//                 behind the preview's modeled objects (soft 0.3 deg edge on
+//                 the sky side); on a device it fades in over 0.5 deg above the
+//                 skyline reveal angle. Only in phase 2, over its first half,
+//                 so it is complete while the swarm is still nearer than the
+//                 rooftops (26 m vs 38 m). The conflict ring is never masked.
 //
 // The pose is set in LateUpdate, after every Update (the player's draw and
 // SafetyView's pulse) and before rendering; listeners (SafetyView's ring,
@@ -118,7 +121,11 @@ export class SkyView extends BaseScriptComponent {
     this.createEvent("LateUpdateEvent").bind(() => this.late())
     print(
       `${TAG} site "${this.profile.name}": heading ${this.profile.headingDeg === null ? "user facing" : `${this.profile.headingDeg} deg`}, ` +
-        `${this.profile.audienceDistanceM} m, reveal ${this.profile.skylineRevealDeg} deg, eye ${this.profile.eyeHeightM} m; ` +
+        `${this.profile.audienceDistanceM} m, ` +
+        (this.profile.siteMask
+          ? `site mask ${this.profile.siteMask.cols} x ${this.profile.siteMask.rows} at ${this.profile.siteMask.pxPerDeg} px/deg`
+          : `reveal ${this.profile.skylineRevealDeg} deg`) +
+        `, eye ${this.profile.eyeHeightM} m; ` +
         `lift ${Sky.liftS} s in two phases (near ${Sky.nearM} m)`,
     )
   }
@@ -316,7 +323,7 @@ export class SkyView extends BaseScriptComponent {
       t.setLocalRotation(this.tableLocalRot)
       t.setLocalScale(this.tableLocalScale)
       this.swarm.setDotHalfSizeCm(-1)
-      this.swarm.setReveal(vec3.zero(), this.profile.skylineRevealDeg, Sky.revealBandDeg, 0)
+      this.swarm.setReveal(vec3.zero(), this.heading, this.profile, 0)
       this.player.redraw()
       this.notifyPose()
       return
@@ -343,9 +350,9 @@ export class SkyView extends BaseScriptComponent {
     const coreNow = blendedSize(tableCore, this.tableCenterDistCm, Sky.dotAngleDeg, nowDist, u)
     this.swarm.setDotHalfSizeCm(coreNow / (2 * core))
 
-    // Skyline reveal by elevation from the eye, in show meters: phase 2 only, over its first half.
+    // Reveal by direction from the eye, in show meters (the site mask or the reveal angle): phase 2 only, over its first half.
     const eyeLocal = t.getInvertedWorldTransform().multiplyPoint(this.eye)
-    this.swarm.setReveal(eyeLocal.uniformScale(1 / CM_PER_M), this.profile.skylineRevealDeg, Sky.revealBandDeg, liftRevealWeight(p))
+    this.swarm.setReveal(eyeLocal.uniformScale(1 / CM_PER_M), this.heading, this.profile, liftRevealWeight(p))
     this.player.redraw()
     this.notifyPose()
   }

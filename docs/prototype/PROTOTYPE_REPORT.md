@@ -8,6 +8,13 @@ Date: Dec 3, 2026. Lens Studio 5.25 (SPECS 27 simulation, Interactive), Preview 
 
 **Updated after the P5t decisions (P5f), Dec 3, 2026:** the frame rule is final (a single-chunk engine pause under 100 ms is accepted and reported in the evidence), and the typing card counts characters and says "Trimmed to 280 characters" before sending. See "Decisions after P5t" below. Gemini was not called.
 
+**Updated after S4 (site mask in the preview), Dec 4, 2026.** Sky view (spec section 13) shows the show at true scale, 230 m down the Evening Outdoor street.
+- **Disclosure: in the preview, the site mask hides drones behind modeled objects.** The Evening Outdoor palms, trees, arch and buildings hide the drones behind them, as real objects would hide a real show from this audience position.
+- **On Specs, the additive display cannot hide drones behind distant real objects, so the device uses the skyline reveal** (`Open site`: drones show above a reveal angle, 0° until a site can be set up). The mask is a property of the preview profile only and is not a device feature.
+- How it works: the S3 sky map, baked into Core at 5 px per degree (600 × 340 cells, 6.4 KB). Each drone's glow is multiplied by the mask at its direction from the eye, with a 0.3° soft edge on the sky side. `evaluate()`, the safety check and every number are unchanged, and the conflict ring is never masked.
+- Evidence (logic proven): core tests 641 passed, 0 failed; no drone over an object cell keeps an alpha above 0.05 in six shows sampled every 0.1 s. LEAF `sky-view` passed in Evening Outdoor, with the drawn LEDs matching the mask. In the Opening HELLO hold, 59 of 85 drones show and the two small palm crowns hide parts of the H and the O. Frames: `s4-sky-hello.png`, `s4-sky-sun.png`, `s4-sky-logo.png`, `s4-sky-celebration-issue.png`, `s4-sky-celebration-fixed.png`.
+- Feel unproven: how a real skyline reads on the device without occlusion.
+
 Labels:
 - **logic proven** means shown by core tests, LEAF scenarios, logger output or preview state that was actually read.
 - **feel unproven** means it needs real SPECS hardware (comfort, readability, sound direction, device cost).

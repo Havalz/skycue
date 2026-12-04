@@ -7,13 +7,15 @@
 //      row reads "Sky view · 230 m away" and Sky is on.
 //   2. The lift completes in 2.0 s (two phases) with our own time under 50 ms
 //      in every frame (SkyView's pose step plus the player's update). In every
-//      lift frame (up and down), no drone is drawn over the street's rooftops
-//      or the arch (below the reveal angle or outside the S0 gap) while it is
+//      lift frame (up and down), no drone is drawn over an object cell of the
+//      preview's site mask (S4: buildings, palms, trees, the arch) while it is
 //      farther than the nearest of them (about 38 m, S0). When it ends, the
 //      swell plays once from the formation center in the sky. The swarm is at
 //      true scale, 230 m away on the profile heading, its ground on the
 //      street; the venue is gone; the drone core subtends 0.15 deg; every
-//      drone's LED matches the skyline reveal. Takeoff still plays at 4x.
+//      drone's LED matches the site mask by its world direction from the eye,
+//      and no drone over an object cell is drawn above 0.05. Takeoff still
+//      plays at 4x.
 //   3. Celebration's issue in the sky: playback stops at it, the ring sits at
 //      the real issue location (true depth, the same point as the drones),
 //      about 2 deg across, the conflict tone plays from it, the leader runs
@@ -30,7 +32,7 @@
 //
 // Other shots set up a frame for a screenshot with direct calls (no pinches,
 // so the camera can look at the sky), pause, and hide LEAF's overlay:
-//   sun, logo        Opening in the sky, mid sun hold / mid logo hold
+//   sun, hello, logo Opening in the sky, mid sun / HELLO / logo hold
 //   issue, fixed     Celebration's issue card in the sky, before / after Respace
 //   liftmid          Opening's sun hold, the lift held halfway
 //   lift25/50/75     the same, held at 25, 50 and 75 % of the lift (S2); the
@@ -48,7 +50,8 @@ import {expect} from "Leaf.lspkg/Utils/common/Expect"
 import {nextFrame, sleep} from "Leaf.lspkg/Utils/common/Utils"
 import {createShowFrame, evaluate} from "../../_Prototype/Scripts/Core/Evaluate"
 import {groupIssues} from "../../_Prototype/Scripts/Core/Safety"
-import {Sky, angleOfSize, elevationDeg, headingOf, revealLevel} from "../../_Prototype/Scripts/Core/SiteProfile"
+import {isObjectAt} from "../../_Prototype/Scripts/Core/SiteMask"
+import {Sky, angleOfSize, elevationDeg, headingOf, skyVisibility} from "../../_Prototype/Scripts/Core/SiteProfile"
 import {Copy} from "../../_Prototype/Scripts/Core/Tokens"
 import * as Theme from "../../_Prototype/Scripts/Lens/SkycueTheme"
 import {CM_PER_M, Venue} from "../../_Prototype/Scripts/Core/Venue"
@@ -66,9 +69,10 @@ async function nextFrames(n: number): Promise<void> {
 
 /** LED quantization in the renderer (6 bits) plus float noise. */
 const LED_TOL = 1 / 63 + 1e-3
-/** S0 survey (Evening Outdoor): nearest rooftops and the arch, from parallax (about 38 m), and the open-sky gap. */
+/** S0 survey (Evening Outdoor): nearest rooftops and the arch, from parallax (about 38 m). */
 const NEAREST_SKYLINE_CM = 3800
-const GAP_AZIMUTH_DEG = {from: -10.7, to: 10.1}
+/** S4: the brightest a drone over an object cell of the site mask may be drawn at rest. */
+const MAX_ALPHA_OVER_OBJECT = 0.05
 /** Start gaze and recording gaze pitch, degrees (spec sections 4 and 13). */
 const START_PITCH_DEG = -12
 const RECORDING_PITCH_DEG = 16.8
@@ -77,7 +81,7 @@ const RECORDING_PITCH_DEG = 16.8
 interface LiftSample {
   frames: number
   outFrames: number
-  /** Farthest drawn drone over the rooftops or the arch, cm (must stay under the nearest of them). */
+  /** Farthest drawn drone over an object cell of the site mask, cm (must stay under the nearest object). */
   maxOverCm: number
   /** Drawn drones over them while farther than the nearest (must be 0). */
   violations: number
@@ -91,6 +95,7 @@ export class SkyViewScenario extends Scenario {
     const r = await ready()
     const s = skyRig()
     expect(s.view.site.name).toBe("Preview · Evening Outdoor")
+    expect(s.view.site.siteMask).not.toBeNull()
     if (shot !== "none") {
       await this.shot(shot, r, s)
       return
@@ -152,6 +157,7 @@ export class SkyViewScenario extends Scenario {
     await sleep(100)
     const rev = this.checkReveal(r, s)
     expect(rev.worst).toBeLessThan(LED_TOL)
+    expect(rev.brightOverObject).toBe(0)
     // Takeoff still plays at 4x in the sky.
     expect(r.player.label).toBe(Copy.takeoff)
     const t0 = r.player.time
@@ -164,8 +170,9 @@ export class SkyViewScenario extends Scenario {
       `${TAG} lift up: ${up.seconds.toFixed(3)} s, ${up.frames} frames, our own time at most ${up.maxOwnMs.toFixed(1)} ms ` +
         `(sky ${up.maxSkyMs.toFixed(1)} + player ${up.maxPlayerMs.toFixed(1)}) | scale ${scale.x.toFixed(3)}, anchor ` +
         `(${anchor.x.toFixed(1)}, ${anchor.y.toFixed(1)}, ${anchor.z.toFixed(1)}) cm, heading ${s.view.headingDeg.toFixed(2)} deg | ` +
-        `venue ${s.venue.opacity}, core ${coreDeg.toFixed(4)} deg (half quad ${s.swarm.dotHalfSizeCm.toFixed(1)} cm) | reveal: ` +
-        `${rev.hidden} hidden, ${rev.partial} rising, ${rev.lit} lit, worst LED error ${rev.worst.toFixed(4)} | takeoff ${rate.toFixed(2)}x`,
+        `venue ${s.venue.opacity}, core ${coreDeg.toFixed(4)} deg (half quad ${s.swarm.dotHalfSizeCm.toFixed(1)} cm) | site mask: ` +
+        `${rev.hidden} hidden, ${rev.partial} at an edge, ${rev.lit} lit, worst LED error ${rev.worst.toFixed(4)}; ${rev.overObject} over object ` +
+        `cells, brightest ${rev.maxOverObject.toFixed(3)} (limit ${MAX_ALPHA_OVER_OBJECT}) | takeoff ${rate.toFixed(2)}x`,
     )
 
     // 3. Celebration's issue in the sky.
@@ -182,7 +189,11 @@ export class SkyViewScenario extends Scenario {
     const air = this.checkReveal(r, s)
     expect(air.worst).toBeLessThan(LED_TOL)
     expect(air.lit).toBeGreaterThan(0)
-    print(`${TAG} reveal at ${r.player.time.toFixed(2)} s: ${air.hidden} hidden, ${air.partial} rising, ${air.lit} lit, worst LED error ${air.worst.toFixed(4)}`)
+    expect(air.brightOverObject).toBe(0)
+    print(
+      `${TAG} site mask at ${r.player.time.toFixed(2)} s: ${air.hidden} hidden, ${air.partial} at an edge, ${air.lit} lit, worst LED error ` +
+        `${air.worst.toFixed(4)}; ${air.overObject} over object cells, brightest ${air.maxOverObject.toFixed(3)} (limit ${MAX_ALPHA_OVER_OBJECT})`,
+    )
     expect(r.safety.cardText.join(" / ")).toBe("Too dense / 0.1 m apart / min 1.5 m")
     expect(r.safety.fixLabel).toBe("Respace")
     await this.checkCueUpThenHidden(r, s)
@@ -267,7 +278,7 @@ export class SkyViewScenario extends Scenario {
       }
       const t0 = getRealTimeNanos()
       const eye = s.view.eyeWorld
-      const reveal = s.view.site.skylineRevealDeg
+      const mask = s.view.site.siteMask!
       out.frames++
       if (p > Sky.riseShare) {
         out.outFrames++
@@ -279,8 +290,7 @@ export class SkyViewScenario extends Scenario {
         const w = s.swarm.droneWorld(d)
         const elev = elevationDeg(eye, w)
         const az = headingOf(w.x - eye.x, w.z - eye.z)
-        const over = elev < reveal || az < GAP_AZIMUTH_DEG.from || az > GAP_AZIMUTH_DEG.to
-        if (!over) {
+        if (!isObjectAt(mask, az, elev)) {
           continue
         }
         const dist = eye.distance(w)
@@ -301,8 +311,8 @@ export class SkyViewScenario extends Scenario {
 
   private reportSample(dir: string, x: LiftSample): void {
     print(
-      `${TAG} mid-lift ${dir}: ${x.frames} frames (${x.outFrames} in phase 2); farthest drone drawn over the rooftops or the arch ` +
-        `${(x.maxOverCm / 100).toFixed(1)} m (nearest of them about ${NEAREST_SKYLINE_CM / 100} m); drawn over them while farther: ${x.violations}`,
+      `${TAG} mid-lift ${dir}: ${x.frames} frames (${x.outFrames} in phase 2); farthest drone drawn over an object of the site mask ` +
+        `${(x.maxOverCm / 100).toFixed(1)} m (nearest object about ${NEAREST_SKYLINE_CM / 100} m); drawn over one while farther: ${x.violations}`,
     )
     expect(x.frames).toBeGreaterThan(20)
     expect(x.outFrames).toBeGreaterThan(10)
@@ -406,8 +416,14 @@ export class SkyViewScenario extends Scenario {
     throw new Error("the lift did not finish within 4 s")
   }
 
-  /** Each drone's drawn LED against evaluate() and the reveal by elevation from the eye. */
-  private checkReveal(r: ConsoleRig, s: SkyRig): {worst: number; hidden: number; partial: number; lit: number} {
+  /**
+   * Each drone's drawn LED against evaluate() and the site's visibility (the site mask in the preview) by its
+   * world direction from the eye, and the brightest drone drawn over an object cell.
+   */
+  private checkReveal(
+    r: ConsoleRig,
+    s: SkyRig,
+  ): {worst: number; hidden: number; partial: number; lit: number; overObject: number; maxOverObject: number; brightOverObject: number} {
     const show = r.player.compiled!
     const frame = evaluate(show, r.player.time, createShowFrame(show))
     const toWorld = s.swarmObject.getTransform().getWorldTransform()
@@ -417,21 +433,35 @@ export class SkyViewScenario extends Scenario {
     let hidden = 0
     let partial = 0
     let lit = 0
+    let overObject = 0
+    let maxOverObject = 0
+    let brightOverObject = 0
+    const site = s.view.site
     const n = Math.min(s.swarm.count, frame.ledOn.length)
     for (let d = 0; d < n; d++) {
       const p = toWorld.multiplyPoint(
         new vec3(frame.positions[d * 3] * CM_PER_M, frame.positions[d * 3 + 1] * CM_PER_M, frame.positions[d * 3 + 2] * CM_PER_M),
       )
-      const level = revealLevel(elevationDeg(eye, p), s.view.site.skylineRevealDeg)
+      const az = headingOf(p.x - eye.x, p.z - eye.z)
+      const el = elevationDeg(eye, p)
+      const level = skyVisibility(site, az, el)
       const want = frame.ledOn[d] * (1 - w * (1 - level))
-      worst = Math.max(worst, Math.abs(s.swarm.ledLevel(d) - want))
+      const drawn = s.swarm.ledLevel(d)
+      worst = Math.max(worst, Math.abs(drawn - want))
+      if (w >= 1 && site.siteMask && frame.ledOn[d] > 0 && isObjectAt(site.siteMask, az, el)) {
+        overObject++
+        maxOverObject = Math.max(maxOverObject, drawn)
+        if (drawn > MAX_ALPHA_OVER_OBJECT) {
+          brightOverObject++
+        }
+      }
       if (frame.ledOn[d] > 0) {
         if (level <= 0) hidden++
         else if (level < 1) partial++
         else lit++
       }
     }
-    return {worst, hidden, partial, lit}
+    return {worst, hidden, partial, lit, overObject, maxOverObject, brightOverObject}
   }
 
   /** The ring at the real issue location, about 2 deg across, the tone from it, the leader from it to the card. */
@@ -513,10 +543,10 @@ export class SkyViewScenario extends Scenario {
       s.view.toggle()
       await sleep(2600)
       r.player.pause()
-    } else if (shot === "sun" || shot === "logo" || shot === "liftmid" || shot === "table") {
+    } else if (shot === "sun" || shot === "hello" || shot === "logo" || shot === "liftmid" || shot === "table") {
       r.player.load("opening", false)
       await sleep(300)
-      r.player.seek(holdMid(shot === "logo" ? -1 : 0))
+      r.player.seek(holdMid(shot === "logo" ? -1 : shot === "hello" ? 2 : 0))
       r.player.pause()
       if (shot === "liftmid") {
         s.view.devHold(0.5)
@@ -543,7 +573,8 @@ export class SkyViewScenario extends Scenario {
     hideOverlay.reset(1)
     print(
       `${TAG} shot ${shot}: ${r.player.label} at ${r.player.time.toFixed(2)} s, lift ${s.view.lift.toFixed(2)}, ` +
-        `card "${r.safety.cardText.join(" / ")}", ring ${r.safety.isRingOn}, cue ${s.cue.isVisible ? s.cue.edge : "hidden"}`,
+        `card "${r.safety.cardText.join(" / ")}", ring ${r.safety.isRingOn}, cue ${s.cue.isVisible ? s.cue.edge : "hidden"}, ` +
+        `${s.swarm.drawnCount} drones drawn`,
     )
   }
 }

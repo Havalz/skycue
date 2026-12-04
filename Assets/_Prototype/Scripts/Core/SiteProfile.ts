@@ -6,10 +6,15 @@
 // evaluate(), the safety check and every number of the show are untouched:
 // Sky view only moves, scales and lights the swarm that the player draws.
 //
+// S4: the preview profile carries a site mask (Core/SiteMask) that replaces the
+// single reveal angle there; skyVisibility() picks the mask or the angle.
+//
 // World conventions (the Lens Studio world, as measured in S0): +y up, the
 // reset preview camera looks along world -Z. A heading is an azimuth in
 // degrees from world -Z, positive to the right (toward +X).
 
+import {type SiteMask, decodeSiteMask, siteMaskLevel} from "./SiteMask"
+import {PREVIEW_SITE_MASK_BAKED} from "./SiteMaskBaked"
 import {smoothstep} from "./Tokens"
 
 export interface SiteProfile {
@@ -18,13 +23,23 @@ export interface SiteProfile {
   headingDeg: number | null
   /** Horizontal distance from the eye to the image plane, m. */
   audienceDistanceM: number
-  /** Drones below this elevation from the eye are hidden by the skyline, degrees. */
+  /** Drones below this elevation from the eye are hidden by the skyline, degrees. Used only when there is no site mask. */
   skylineRevealDeg: number
   /** Eye height above the show's ground (the street), m. On a device it is an assumption until world placement. */
   eyeHeightM: number
+  /**
+   * S4: the site mask (sky or modeled object by direction from the eye), which
+   * replaces the single reveal angle. Preview only: it hides drones behind the
+   * preview's modeled objects. null on a device, where the additive display
+   * cannot hide drones behind distant real objects.
+   */
+  siteMask: SiteMask | null
 }
 
-/** The Evening Outdoor preview street (S0 survey: the gap at the end of the street, 230 m, reveal 10.0 deg). */
+/**
+ * The Evening Outdoor preview street (S0 survey: the gap at the end of the street, 230 m; S4: the site mask
+ * baked from the S3 sky map). The S0 reveal angle 10.0 deg stays for reference; the mask replaces it.
+ */
 export const PREVIEW_SITE: SiteProfile = {
   name: "Preview · Evening Outdoor",
   headingDeg: -0.3,
@@ -32,9 +47,10 @@ export const PREVIEW_SITE: SiteProfile = {
   skylineRevealDeg: 10.0,
   /** S0: the reset camera is 173.3 cm above the street. */
   eyeHeightM: 1.733,
+  siteMask: decodeSiteMask(PREVIEW_SITE_MASK_BAKED),
 }
 
-/** Any real site, until a site can be set up on the device: the user's facing, no skyline. */
+/** Any real site, until a site can be set up on the device: the user's facing, no skyline, no mask. */
 export const OPEN_SITE: SiteProfile = {
   name: "Open site",
   headingDeg: null,
@@ -42,6 +58,7 @@ export const OPEN_SITE: SiteProfile = {
   skylineRevealDeg: 0,
   /** A standing adult (S2 decision). */
   eyeHeightM: 1.65,
+  siteMask: null,
 }
 
 /** The preview profile in Lens Studio, "Open site" on a device. */
@@ -249,6 +266,16 @@ export function elevationDeg(eye: P3, p: P3): number {
  */
 export function revealLevel(elevDeg: number, revealDeg: number, bandDeg: number = Sky.revealBandDeg): number {
   return smoothstep((elevDeg - revealDeg) / bandDeg)
+}
+
+/**
+ * How much of a drone shows from the eye in a direction (azimuth as a heading,
+ * elevation above the horizon, degrees), 0..1. With a site mask (the preview
+ * profile, S4): hidden on the mask's object cells, with a soft edge of 0.3 deg
+ * on the sky side. Without one (a device): the skyline reveal by elevation.
+ */
+export function skyVisibility(site: SiteProfile, azDeg: number, elDeg: number): number {
+  return site.siteMask ? siteMaskLevel(site.siteMask, azDeg, elDeg) : revealLevel(elDeg, site.skylineRevealDeg)
 }
 
 /** A drone's LED with the reveal applied at weight w (0 on the table, 1 in the sky). */
