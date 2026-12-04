@@ -1650,11 +1650,12 @@ section("Sky view: site profile, lift, visual size and skyline reveal (spec sect
   // Site profiles (decisions on the S0 survey questions 1, 6 and 8).
   const pv = pickSiteProfile(true)
   const os = pickSiteProfile(false)
-  check("preview profile", pv === PREVIEW_SITE && pv.name === "Preview · Evening Outdoor" && pv.headingDeg === -0.3 &&
-    pv.audienceDistanceM === 230 && pv.skylineRevealDeg === 10 && pv.eyeHeightM === 1.733, JSON.stringify(pv))
+  check("preview profile", pv === PREVIEW_SITE && pv.name === "Preview · Evening Outdoor" && pv.headingDeg === 0.5 &&
+    pv.audienceDistanceM === 175 && pv.skylineRevealDeg === 10 && pv.eyeHeightM === 1.733, JSON.stringify(pv))
   check("device profile is Open site: the user's facing, 230 m, no skyline", os === OPEN_SITE && os.name === "Open site" &&
     os.headingDeg === null && os.audienceDistanceM === 230 && os.skylineRevealDeg === 0 && os.eyeHeightM === 1.65, JSON.stringify(os))
-  check("status copy", Copy.skyView(pv.audienceDistanceM) === "Sky view · 230 m away" && Copy.tableView === "Table view", Copy.skyView(230))
+  check("status copy", Copy.skyView(pv.audienceDistanceM) === "Sky view · 175 m away" && Copy.skyView(230) === "Sky view · 230 m away" &&
+    Copy.tableView === "Table view", Copy.skyView(pv.audienceDistanceM))
 
   // Heading convention: 0 = world -Z, positive to the right (+X), as measured in S0.
   const h0 = headingDirection(0)
@@ -1676,13 +1677,36 @@ section("Sky view: site profile, lift, visual size and skyline reveal (spec sect
   const D = pv.audienceDistanceM * 100
   const H = pv.eyeHeightM * 100
   const a = skyAnchor(eye, pv.headingDeg as number, D, H)
-  check("sky anchor: 230 m ahead on the heading, on the street", Math.abs(Math.hypot(a.x, a.z) - D) < 1e-6 &&
+  check("sky anchor: 175 m ahead on the heading, on the street", Math.abs(Math.hypot(a.x, a.z) - D) < 1e-6 &&
     Math.abs(headingOf(a.x, a.z) - pv.headingDeg!) < 1e-9 && Math.abs(a.y + 173.3) < 1e-9, JSON.stringify(a))
-  // Survey numbers: the 60 m center at 14.2 deg, drones visible above about 42.3 m at the center column.
+  // S5: the 60 m center at 18.4 deg, above the two far palm crowns in the gap (mask top 16.6 deg, plus the 0.3 deg
+  // soft edge) and at most 25 deg up; the reference reveal angle (10 deg) would clear 32.6 m at the center column.
   const centerElev = elevationDeg(eye, {x: a.x, y: a.y + Venue.formationCenterAltM * 100, z: a.z})
   const lowestClearM = pv.eyeHeightM + pv.audienceDistanceM * Math.tan((pv.skylineRevealDeg * Math.PI) / 180)
   console.log(`  60 m center at ${centerElev.toFixed(2)} deg; reveal ${pv.skylineRevealDeg} deg clears ${lowestClearM.toFixed(2)} m at the center column`)
-  check("survey: center elevation 14.2 deg, clear above 42.3 m", Math.abs(centerElev - 14.2) < 0.05 && Math.abs(lowestClearM - 42.3) < 0.05)
+  check("S5: center elevation 18.4 deg, above the far palm crowns (16.6 + 0.3 deg), at most 25 deg",
+    Math.abs(centerElev - 18.42) < 0.05 && centerElev > 16.6 + 0.3 && centerElev <= 25 && Math.abs(lowestClearM - 32.59) < 0.05, `${centerElev}`)
+  {
+    // Both far crowns top out at 16.6 deg in the mask (S4 bake); nothing between them and the center column is higher.
+    const m = pv.siteMask!
+    const crownTop = (az0: number, az1: number): number => {
+      let top = -5
+      for (let az = az0; az <= az1 + 1e-9; az += 0.1) {
+        for (let el = 30; el > -5; el -= 0.05) {
+          if (isObjectAt(m, az, el)) {
+            top = Math.max(top, el)
+            break
+          }
+        }
+      }
+      return top
+    }
+    const left = crownTop(-7.7, -4.6)
+    const right = crownTop(5.6, 9.2)
+    console.log(`  far palm crowns: left ${left.toFixed(2)} deg, right ${right.toFixed(2)} deg; formation center ${centerElev.toFixed(2)} deg`)
+    check("the formation center sits above both far palm crowns", Math.max(left, right) < 16.7 && centerElev - Math.max(left, right) > 1.5,
+      `${left} ${right}`)
+  }
 
   // Lift timing: 2.0 s, two phases of 1.0 s, reversible from where it is (S2).
   let p = 0
@@ -1788,10 +1812,10 @@ section("Sky view: site profile, lift, visual size and skyline reveal (spec sect
         atComplete = Math.max(atComplete, pose(pp).distance)
       }
     }
-    // The formation's depth adds about 10 % (230 to 253 m in the sky).
+    // The formation's depth adds about 10 % (175 to 193 m in the sky).
     console.log(`  reveal complete with the swarm origin at ${(atComplete / 100).toFixed(1)} m (deepest drones about ${(atComplete * 1.1 / 100).toFixed(1)} m); nearest rooftops about 38 m`)
     const exact = pose(0.5 + 0.5 * Sky.revealShareOfPushOut).distance
-    check("the reveal completes at sqrt(3 m x 230 m), before the swarm passes the nearest rooftops",
+    check("the reveal completes at sqrt(3 m x 175 m), before the swarm passes the nearest rooftops",
       atComplete <= exact && exact * 1.1 < 3800 && Math.abs(exact - Math.sqrt(near * dSky)) < 1e-6, `${atComplete} ${exact}`)
   }
   // The return runs the same path in reverse (the pose is a function of p only).
@@ -1861,8 +1885,10 @@ section("Sky view: site profile, lift, visual size and skyline reveal (spec sect
       }
       prev = level
     }
-    console.log(`  a rising drone starts to show at 42.3 m and is fully lit from ${lit.toFixed(1)} m; largest step per cm ${(worst * 100).toFixed(3)} %`)
-    check("drones rise from behind the rooftops (no pop)", worst < 0.02 && lit > 42.3 && lit < 45, `${worst} ${lit}`)
+    const from = pv.eyeHeightM + pv.audienceDistanceM * Math.tan((R * Math.PI) / 180)
+    const to = pv.eyeHeightM + pv.audienceDistanceM * Math.tan(((R + Sky.revealBandDeg) * Math.PI) / 180)
+    console.log(`  a rising drone starts to show at ${from.toFixed(1)} m and is fully lit from ${lit.toFixed(1)} m; largest step per cm ${(worst * 100).toFixed(3)} %`)
+    check("drones rise from behind the rooftops (no pop)", worst < 0.02 && lit > from && lit <= to + 0.01, `${worst} ${lit} ${from} ${to}`)
   }
   check("reveal weight: 0 on the table, the full level in the sky", revealedLed(0.8, 0.25, 0) === 0.8 &&
     Math.abs(revealedLed(0.8, 0.25, 1) - 0.2) < EPS && Math.abs(revealedLed(1, 0, 0.5) - 0.5) < EPS)
@@ -1998,7 +2024,7 @@ section("Sky view: site mask of the preview profile (spec section 13, S4)")
   check("the preview profile uses the mask, not the 10 deg angle", skyVisibility(pv, -0.3, 9.6) === siteMaskLevel(m, -0.3, 9.6) &&
     skyVisibility(pv, -0.3, 9.6) > 0 && skyVisibility(pv, 7, 15) === 0)
 
-  // The shows in the sky at rest (230 m, -0.3 deg, eye 1.733 m): no drone over an object cell keeps an alpha above 0.05.
+  // The shows in the sky at rest (175 m, +0.5 deg, eye 1.733 m): no drone over an object cell keeps an alpha above 0.05.
   // World frame (eye at the origin, world cm): the sky pose is a yaw that points show -z along the heading.
   const H = pv.headingDeg as number
   const hd = headingDirection(H)

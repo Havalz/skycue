@@ -4,14 +4,14 @@
 //
 // shot "none" (the test):
 //   1. Celebration on the table; Sky pressed with a pinch: a tick, the status
-//      row reads "Sky view · 230 m away" and Sky is on.
+//      row reads "Sky view · 175 m away" and Sky is on.
 //   2. The lift completes in 2.0 s (two phases) with our own time under 50 ms
 //      in every frame (SkyView's pose step plus the player's update). In every
 //      lift frame (up and down), no drone is drawn over an object cell of the
 //      preview's site mask (S4: buildings, palms, trees, the arch) while it is
 //      farther than the nearest of them (about 38 m, S0). When it ends, the
 //      swell plays once from the formation center in the sky. The swarm is at
-//      true scale, 230 m away on the profile heading, its ground on the
+//      true scale, 175 m away on the profile heading (S5), its ground on the
 //      street; the venue is gone; the drone core subtends 0.15 deg; every
 //      drone's LED matches the site mask by its world direction from the eye,
 //      and no drone over an object cell is drawn above 0.05. Takeoff still
@@ -73,9 +73,9 @@ const LED_TOL = 1 / 63 + 1e-3
 const NEAREST_SKYLINE_CM = 3800
 /** S4: the brightest a drone over an object cell of the site mask may be drawn at rest. */
 const MAX_ALPHA_OVER_OBJECT = 0.05
-/** Start gaze and recording gaze pitch, degrees (spec sections 4 and 13). */
+/** Start gaze and recording gaze pitch, degrees (spec sections 4 and 13; S5: the 80 x 80 m box centered at 175 m). */
 const START_PITCH_DEG = -12
-const RECORDING_PITCH_DEG = 16.8
+const RECORDING_PITCH_DEG = 17.6
 
 /** Mid-lift sampling of drawn drones against the street's skyline. */
 interface LiftSample {
@@ -112,8 +112,8 @@ export class SkyViewScenario extends Scenario {
     await hand.press(CONTROL.sky)
     expect(r.audio.tickCount - ticks0).toBe(1)
     expect(s.view.isSky).toBe(true)
-    expect(r.ui.statusText).toBe(Copy.skyView(230))
-    expect(r.ui.statusText).toBe("Sky view · 230 m away")
+    expect(r.ui.statusText).toBe(Copy.skyView(s.view.site.audienceDistanceM))
+    expect(r.ui.statusText).toBe("Sky view · 175 m away")
     expect(r.ui.liveTargets.length).toBeLessThan(7)
     const eye = s.view.eyeWorld
     print(`${TAG} eye at the press (${eye.x.toFixed(1)}, ${eye.y.toFixed(1)}, ${eye.z.toFixed(1)}) cm; status "${r.ui.statusText}"`)
@@ -140,8 +140,8 @@ export class SkyViewScenario extends Scenario {
     const anchor = s.view.skyAnchorWorld
     const pos = swarmT.getWorldPosition()
     expect(pos.distance(anchor)).toBeLessThan(0.5)
-    expect(Math.hypot(anchor.x - eye.x, anchor.z - eye.z)).toBeCloseTo(23000, 1)
-    expect(headingOf(anchor.x - eye.x, anchor.z - eye.z)).toBeCloseTo(-0.3, 6)
+    expect(Math.hypot(anchor.x - eye.x, anchor.z - eye.z)).toBeCloseTo(17500, 1)
+    expect(headingOf(anchor.x - eye.x, anchor.z - eye.z)).toBeCloseTo(0.5, 6)
     expect(anchor.y).toBeCloseTo(eye.y - 173.3, 3)
     // The image plane faces the eye: show +z points back at it.
     const facing = swarmT.forward
@@ -480,7 +480,7 @@ export class SkyViewScenario extends Scenario {
     const toneDir = tone.sub(eye).normalize().dot(ring.sub(eye).normalize())
     const [from, to] = r.safety.leaderEnds
     expect(ring.distance(truth)).toBeLessThan(1)
-    expect(dist).toBeGreaterThan(20000)
+    expect(dist).toBeGreaterThan(s.view.site.audienceDistanceM * 100 * 0.9)
     expect(diameterDeg).toBeCloseTo(Sky.ringAngleDeg, 4)
     expect(toneDir).toBeGreaterThan(0.999999)
     expect(r.safety.isLeaderOn).toBe(true)

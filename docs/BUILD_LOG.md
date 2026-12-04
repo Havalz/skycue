@@ -1216,3 +1216,70 @@ After the first result Haval decided: keep 230 m, −0.3°, reveal 10.0°, and m
 **Next step.** Haval reviews the five `s4-*` frames, then the Sky view recording.
 
 **Learned.** Putting the soft edge entirely on the sky side (smoothstep of the distance to the nearest object cell) makes "fully hidden over an object" exact by construction. A soft edge centered on the boundary would leave half-bright drones over the palm crowns.
+
+## 2026-12-04 · S5: audience moved closer in the preview profile (175 m, +0.5°)
+
+**Goal.** In Sky view the show should sit higher, above the two far palm crowns in the center of the gap, and look bigger. Do it only by moving the audience in `Preview · Evening Outdoor`: altitudes, sizes and safety data unchanged, and the site mask keeps hiding drones behind buildings and palms.
+- Search 140 to 200 m (5 m steps) and heading −3° to +3° (0.5° steps) with the mask. Constraints: the 80 m box fits the 32.3° display width at the recording gaze with at least 1° per side; the formation center is above the far crowns; look-up at most 25°. Objective: the share of hold drones shown across Opening, Celebration before and after Respace, and the three AI fixtures.
+- Apply the best one, recompute the recording gaze, check that the mask stays valid, retake four frames, run LEAF, then stop.
+
+**Agents and skills.** No agents. CLAD: `editor-api` (`save-project-safe`). Tools: Lens Studio MCP (`MovePreviewCamera`, panel screenshots, `PreviewPanelTool`, `RecompileTypeScriptTool`, `RunAndCollectLogsTool`, `run_leaf_scenario`, `list_leaf_scenarios`, `scene-graphql`, `ExecuteEditorCode`). Node `npx tsx` for the search (scratchpad script on the repo's Core and baked shows, the S4 core-test method: every 0.1 s, alpha after 6-bit quantization above 0). Python with numpy and OpenCV (an earlier session's scratchpad venv) for the parallax and crops, and `sips` for the crops.
+
+**What changed.**
+- `Core/SiteProfile.ts`: `Preview · Evening Outdoor` is now heading **+0.5°, 175 m** (was −0.3°, 230 m); comments updated (the reveal now completes at √(3 m × 175 m) = 22.9 m). `Open site` is unchanged (230 m).
+- `tools/core-tests.ts`: the profile values and status copy ("Sky view · 175 m away"); the survey check is replaced by an S5 check (center 18.42°, above the crowns plus the 0.3° soft edge, at most 25°); a new check measures both far crown tops in the mask (16.4° and 16.6°); the rising-drone reveal check uses the profile's distance.
+- LEAF `SkyViewScenario.ts`: status copy from the profile, anchor 17500 cm at heading 0.5°, ring distance relative to the profile, recording pitch 17.6°.
+- Comments only: `Lens/SkyView.ts`, `Lens/ConsoleUI.ts`.
+- Spec section 13 only (profile and S5 search, status row, reveal distance, glow sizes, mask validity and the known over-cover, recording gaze, S5 frames, labels).
+- Frames: `docs/prototype/s5-sky-sun.png`, `s5-sky-hello.png`, `s5-sky-logo.png`, `s5-sky-celebration-fixed.png`.
+- Scene: unchanged on disk. `LEAF Plugin Bridge` was enabled for the runs and disabled again.
+
+**How it was verified.**
+- Far palm crowns in the gap, from the baked mask: left azimuth −7.7° to −4.6°, top 16.4°; right +5.6° to +9.2°, top 16.6°.
+- Search: 169 candidates, 94 meet the three constraints (160 to 195 m). Baseline 230 m, −0.3°: 92.5 % of hold drones shown, center 14.2° (2.4° below the crowns). Top candidates (gaze yaw clamped to the S0 brand-safe window −5° to 0°, pitch centered on the 20 to 100 m box):
+
+  | D | Heading | Holds shown | Opening / Cel / Cel+R / AI1 / AI2 / AI3 | Center | Over crowns | Gaze yaw, pitch | Margin L / R | Mask valid |
+  |---:|---:|---:|---|---:|---:|---|---|---|
+  | 170 | +1.0 | 96.05 % | 89.4 / 98.4 / 93.1 / 100 / 97.9 / 97.9 | 18.92° | +2.32° | 0.0, 18.1 | 3.7 / 1.7 | no (−0.6 m) |
+  | **175** | **+0.5** | **95.95 %** | 88.5 / 98.6 / 94.7 / 98.5 / 97.4 / 96.9 | 18.42° | +1.82° | 0.0, 17.6 | 3.6 / 2.6 | **yes (+4.4 m)** |
+  | 170 | 0.0 | 95.86 % | 89.4 / 98.4 / 93.4 / 100 / 97.1 / 97.0 | 18.92° | +2.32° | 0.0, 18.1 | 2.7 / 2.7 | no (−0.6 m) |
+  | 165 | 0.0 | 95.77 % | 87.8 / 98.7 / 93.1 / 99.3 / 97.6 / 97.6 | 19.45° | +2.85° | 0.0, 18.6 | 2.3 / 2.3 | no |
+  | 185 | 0.0 | 95.59 % | 90.9 / 98.2 / 94.0 / 95.6 / 96.9 / 95.6 | 17.48° | +0.88° | 0.0, 16.8 | 3.8 / 3.8 | yes (+14.3 m) |
+
+  Below 155 m the box does not fit with 1° margins. From 200 m on, the center is below the crowns.
+- Mask validity (the eye is unchanged, so the directions hold; the question is depth):
+  - A top-down capture (300 m up over z −130 m) showed the modeled world ends at the plaza (about z −136 m), with one rooftop box beyond it and a dark ring about 190 to 196 m away.
+  - Views raised 20 m and 40 m above the eye put the ring at ground level, below the eye's skyline. They put the box at about 156 m and 18 m tall: its top at −1.44° and −8.70°. A zoomed top-down view puts its faces at z −152.3 to −156.2 m.
+  - At 170 m the nearest drones (155.7 m, climbing, at 6.7°) reach the box's depth: margin −0.6 m, inside the measurement error. At 175 m the nearest drone the mask hides is 160.7 m away: margin +4.4 m. That is why 175 m, +0.5° was applied instead of the top-scoring 170 m (0.1 point higher).
+- Recording gaze: yaw 0.0°, pitch +17.6° (box centered vertically; the balanced yaw +0.5° is outside the S0 brand window, which ends at 0.0°).
+- Core tests 642 passed, 0 failed (was 641). Edge tests 108 passed, 0 failed. Hold shares in the core test equal the search: 88.5 / 98.6 / 94.7 / 98.5 / 97.4 / 96.9 %. HELLO 75 of 85 (S4: 59). No drone over an object cell above alpha 0.05: 542,667 samples over object cells, worst alpha 0.
+- LEAF `sky-view` in Preview 1, Evening Outdoor, reset pose, Lens Studio in front: passed twice.
+  - Status "Sky view · 175 m away". Anchor (152.7, −173.3, −17499.3) cm, heading 0.50°, scale 250, core 0.1500°.
+  - Lift up 1.988 / 1.998 s, down 1.984 / 1.984 s; own time at most 2.5 ms per frame.
+  - Mid-lift: the farthest drone drawn over an object cell was 23.9 / 25.6 m away going up and 13.2 / 16.8 m going down; drawn over one while farther than 38 m: 0.
+  - Takeoff: 176 / 184 drones over object cells, brightest 0.000. Issue frame: 300 lit, 0 over objects.
+  - Ring 2.000°, 183.4 m away, 0.000 cm from the issue's true position. Swell cos 0.9999999 (one play). Cue up at the start gaze, faded at the recording gaze, down on the table. Respace "Fixed / Closest 1.58 m / 69 of 300 lit". Fix all · 3 → Fixed.
+- Shots `sun`, `hello`, `logo`, `fixed` passed. The Lens drew 85, 75, 89 and 56 drones (the Core counts are 85, 75, 89).
+- Frames captured at yaw 0.0°, pitch +17.6° (full 2062 × 1888), cropped to x 204 to 1857 and resampled to 1200 × 1369.
+  - Every formation sits above the two far crowns.
+  - At 175 m the formations are wider than the gap. The right edge of HELLO (O: 10 of 18 drones; S4: 8 of 18), the right foot of the logo's dome and most of the 7 of 2027 after Respace (5 of 13; S4: 9 of 13) go behind the brick building.
+  - No sign, logo or third-party text in any display area (lower corners checked at full resolution; the lettering in the panel's outside bands is cropped away).
+- LEAF in Preview 1 on Evening Room, start pose, Lens Studio in front, serial: 16 of 16 configurations passed. They were the 13 other scenarios, `fix-all` with prompts 1, 2 and 3, and `ai-live` in mode `fail` (no Gemini).
+  - `crossfire-slowdown` and `ai-fallback` were interrupted on the first try. At 16:13:46 the LEAF plugin reloaded mid-run; `crossfire-slowdown` was cancelled and `ai-fallback` never started (no RUNS line). Neither reported a verdict. Both passed when rerun one at a time.
+  - `ai-fallback`: Snap Cloud 404 after 2.73 s, then Opening.
+  - `fix-all` ours per frame 28.2 / 32.7 / 20.4 ms. Prompt 3 had one single-chunk engine pause frame of 50.4 ms (`check segment 2`, 42.7 ms against a 1.0 ms prediction), reported and accepted under the frame rule.
+- Logger after the last recompile and the final refresh: 0 errors. 5 distinct warnings, none from project code: editor network auth, UIKit `capitilizationOverride` ×2, the depth-format fallback, SceneMaterialBatcher.
+- Secret scan of the changed files: 0 hits.
+- Saved with `save-project-safe`. 0 AiPreviewAgent objects. All seven `_DevTest` objects and `LEAF Plugin Bridge` are disabled. Preview 1 is on Evening Room at (0, −104, −184), pitch −12° (it was found on Evening Outdoor at the session start).
+
+**Open issues.**
+- Wide formations at 175 m reach past the gap. The O of HELLO and the 7 of 2027 after Respace are partly behind the brick building on the right, and the frames read close to "HELL…" and "202…". The objective (share of hold drones) does not measure legibility; Haval to judge `s5-sky-hello.png` and `s5-sky-celebration-fixed.png`.
+- The mask over-covers the gap center. The S3 map, and so the baked mask, has an object band at 7.0° to 8.4° from azimuth −4° to +5°, where the preview shows only sky and a thin wire above the real rooftops (about 6.2°). At 175 m it hides drones at about 23 to 27 m altitude in the gap center. This predates S5 and the mask was not changed.
+- The validity margin rests on rough depth readings of the rooftop box (top-down and two-height parallax, a few meters of error). 175 m has 4.4 m; 170 m would not.
+- Spec section 3 (`Sky view · 230 m away`) and section 4 (far clip "the swarm at 230 m") still name 230 m. Both stay true for the device profile; they were not edited, since only section 13 was in scope.
+- The LEAF plugin reloaded once during a batch of runs, interrupting two scenarios with no verdict. Run one scenario per call.
+- Feel unproven: whether 175 m reads better than 230 m on glasses, and the larger glow-size spread across depth (+12 % / −10 %).
+
+**Next step.** Haval reviews the four `s5-*` frames against `s4-*`, decides whether the clipped right edge of wide words is acceptable or a heading toward −1° is preferred (it trades the 7 and the O for the left side), and commits.
+
+**Learned.** A site mask is valid only while every object it marks is in front of the drones behind it. Moving the show closer turns that from a given into a constraint: here the far rooftop box, not the crowns or the display width, set the nearest usable distance.

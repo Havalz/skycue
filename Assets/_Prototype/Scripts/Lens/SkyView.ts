@@ -7,8 +7,9 @@
 // levels the renderer draws change.
 //
 //   Site profile  Core/SiteProfile: "Preview · Evening Outdoor" in Lens
-//                 Studio (heading -0.3 deg, 230 m, reveal 10.0 deg), "Open
-//                 site" on a device (the user's facing, 230 m, no skyline).
+//                 Studio (heading +0.5 deg, 175 m, S4 site mask; S5 moved it
+//                 from -0.3 deg, 230 m), "Open site" on a device (the user's
+//                 facing, 230 m, no skyline).
 //   Lift          2.0 s in two phases, smoothstep in each (S2, Core liftPose).
 //                 Phase 1 (rise, 1.0 s): the swarm stays near (3 m at the end)
 //                 while its direction turns to the sky anchor's and its angular
@@ -28,7 +29,8 @@
 //                 the sky side); on a device it fades in over 0.5 deg above the
 //                 skyline reveal angle. Only in phase 2, over its first half,
 //                 so it is complete while the swarm is still nearer than the
-//                 rooftops (26 m vs 38 m). The conflict ring is never masked.
+//                 rooftops (22.9 m at 175 m vs 38 m). The conflict ring is
+//                 never masked.
 //
 // The pose is set in LateUpdate, after every Update (the player's draw and
 // SafetyView's pulse) and before rendering; listeners (SafetyView's ring,

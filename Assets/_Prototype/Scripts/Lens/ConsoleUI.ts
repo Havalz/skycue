@@ -567,7 +567,7 @@ export class ConsoleUI extends BaseScriptComponent {
   /**
    * Sky (spec section 13, in place of Restart): a round 3 cm Secondary toggle
    * with the dome glyph in `text`. It is on while the swarm is in the sky.
-   * The press shows the status at once: "Sky view · 230 m away" or "Table view".
+   * The press shows the status at once: "Sky view · 175 m away" (the profile's distance) or "Table view".
    */
   private buildSky(obj: SceneObject): void {
     const button = obj.createComponent(Button.getTypeName()) as Button

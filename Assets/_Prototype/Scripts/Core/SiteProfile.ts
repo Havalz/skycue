@@ -37,13 +37,15 @@ export interface SiteProfile {
 }
 
 /**
- * The Evening Outdoor preview street (S0 survey: the gap at the end of the street, 230 m; S4: the site mask
- * baked from the S3 sky map). The S0 reveal angle 10.0 deg stays for reference; the mask replaces it.
+ * The Evening Outdoor preview street (S0 survey: the gap at the end of the street; S4: the site mask
+ * baked from the S3 sky map; S5: the audience moved closer, from 230 m at -0.3 deg to 175 m at +0.5 deg,
+ * so the 60 m formation center sits at 18.4 deg, above the two far palm crowns in the gap, 16.6 deg).
+ * The S0 reveal angle 10.0 deg stays for reference; the mask replaces it.
  */
 export const PREVIEW_SITE: SiteProfile = {
   name: "Preview · Evening Outdoor",
-  headingDeg: -0.3,
-  audienceDistanceM: 230,
+  headingDeg: 0.5,
+  audienceDistanceM: 175,
   skylineRevealDeg: 10.0,
   /** S0: the reset camera is 173.3 cm above the street. */
   eyeHeightM: 1.733,
@@ -76,8 +78,9 @@ export const Sky = {
   nearM: 3,
   /**
    * The skyline reveal runs over this share of phase 2, from its start, so it is complete
-   * while the swarm is still near: at half of phase 2 it is sqrt(nearM x 230 m) = 26.3 m away,
-   * inside the nearest rooftops of the preview street (about 38 m, S0 parallax).
+   * while the swarm is still near: at half of phase 2 it is sqrt(nearM x distance) away (22.9 m
+   * at the preview's 175 m, 26.3 m at 230 m), inside the nearest rooftops of the preview street
+   * (about 38 m, S0 parallax).
    */
   revealShareOfPushOut: 0.5,
   /** The miniature venue fades out in the first part of the lift, seconds. */
