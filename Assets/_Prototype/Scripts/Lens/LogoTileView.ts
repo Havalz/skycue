@@ -1,5 +1,5 @@
-// LogoTileView (UI polish): one tile of the Logos gallery, shared by the
-// prompt card and the ThemePreview board so both show the same component.
+// LogoTileView (UI polish): one tile of the Logos gallery, shown on the
+// prompt card.
 //
 // A UIKit System 3 Rectangle Secondary button (hover highlight, press state)
 // with, in front of its face (U2, 10.05 x 4.8 cm on the card):

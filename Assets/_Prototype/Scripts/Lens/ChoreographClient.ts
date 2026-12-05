@@ -2,7 +2,7 @@
 //
 // Calls the `choreograph` Edge Function on Snap Cloud and returns a ShowSpec
 // validated again on the client. It signs in once with the Snapchat ID token
-// provider (the pattern from Assets/_DevTests/SnapCloudSignInTest.ts) and
+// provider (signInWithIdToken, provider 'snapchat') and
 // reuses that client for every call. There is no anonymous sign-in.
 //
 // Everything has a 20 s overall timeout (sign-in and the call together),

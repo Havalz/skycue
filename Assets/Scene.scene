@@ -5,15 +5,8 @@
     - !<own> 0005641c-028d-459a-0000-000000014b4d
     - !<own> d029bf48-19f5-41ef-add6-c6cc721f8ad4
     - !<own> e4f066da-dc90-4cb1-8d26-e9cccbb98557
-    - !<own> ff3e93e9-c7da-464b-87d4-bbdf2b08b5b7
-    - !<own> 0799bba1-4426-4e75-a365-7ba6f211d6d6
     - !<own> f5cfb744-a432-436c-b331-97743474feac
-    - !<own> 2b992304-234b-46a8-be33-bc10b62fa8dd
-    - !<own> a3d6ec9f-0824-4f80-8143-480f2a1a0341
-    - !<own> 115bca00-184e-40d2-b54b-806b3ad50b3d
     - !<own> 4a2ac8c1-5ef0-433e-8651-aae2e307c1bd
-    - !<own> 03628486-951b-4563-91bb-bd586ed54f55
-    - !<own> 804f8ccd-d2c5-4841-a4cd-366b3de11f03
   layers: !<Layers/267ee9a7-aff2-4f9d-9a49-f71214747d03>
     userLayers:
       - id: 1
@@ -272,21 +265,6 @@
     - !<own> ed7d11c5-ea6b-4b0f-a465-c18db656df1d
   Components:
     []
-- !<SceneObject/03628486-951b-4563-91bb-bd586ed54f55>
-  PrefabRemaps:
-    []
-  Name: LEAF Plugin Bridge
-  Enabled: false
-  Layers: 1
-  LocalTransform: !<TransformEntity>
-    Position: {x: 0.000000, y: 0.000000, z: 0.000000}
-    Rotation: {x: 0.000000, y: 0.000000, z: 0.000000}
-    Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
-    HasSegmentScaleCompensation: false
-  Children:
-    []
-  Components:
-    - !<own> bceb9a44-3362-46fc-a51d-db3006470c11
 - !<SceneObject/03e5d190-5009-4724-a2a6-73358244de01>
   PrefabRemaps:
     []
@@ -315,41 +293,6 @@
     HasSegmentScaleCompensation: false
   Children:
     - !<own> b1445528-7fff-4079-8cab-619efe28de08
-  Components:
-    []
-- !<SceneObject/0799bba1-4426-4e75-a365-7ba6f211d6d6>
-  PrefabRemaps:
-    []
-  Name: _DevTest ThemePreview
-  Enabled: false
-  Layers: 1
-  LocalTransform: !<TransformEntity>
-    Position: {x: 0.000000, y: 0.000000, z: 0.000000}
-    Rotation: {x: 0.000000, y: 0.000000, z: 0.000000}
-    Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
-    HasSegmentScaleCompensation: false
-  Children:
-    - !<own> 53bfb779-40bc-48ae-8f37-18b051d32fc0
-    - !<own> be8e86b2-ee94-43f7-a404-14a998d6813b
-    - !<own> 71a4d220-0cf7-4d7e-86a3-f3183870bb3d
-    - !<own> 53c504cc-f25d-4e69-8318-a44d27595a0d
-    - !<own> a2dc779d-52fe-4b1d-947c-94d436dea70f
-    - !<own> 0813ef34-a8ee-422b-a1da-6cc2f87b33d5
-  Components:
-    - !<own> 5feef41a-7bef-4cb8-9f34-02d2b77195d1
-- !<SceneObject/0813ef34-a8ee-422b-a1da-6cc2f87b33d5>
-  PrefabRemaps:
-    []
-  Name: Glyphs
-  Enabled: true
-  Layers: 1
-  LocalTransform: !<TransformEntity>
-    Position: {x: 41.099998, y: -29.500000, z: -56.599998}
-    Rotation: {x: 0.000000, y: -36.000000, z: 0.000000}
-    Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
-    HasSegmentScaleCompensation: false
-  Children:
-    []
   Components:
     []
 - !<SceneObject/086ef229-8e1e-4387-aaee-ddd8acf9bfe2>
@@ -439,21 +382,6 @@
     - !<own> 21ea0569-8530-4655-a09c-0493e1035042
   Components:
     []
-- !<SceneObject/115bca00-184e-40d2-b54b-806b3ad50b3d>
-  PrefabRemaps:
-    []
-  Name: _DevTest ShowDriver
-  Enabled: false
-  Layers: 1
-  LocalTransform: !<TransformEntity>
-    Position: {x: 0.000000, y: 0.000000, z: 0.000000}
-    Rotation: {x: 0.000000, y: 0.000000, z: 0.000000}
-    Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
-    HasSegmentScaleCompensation: false
-  Children:
-    []
-  Components:
-    - !<own> 3f85ca4b-2bf3-42eb-9dc4-0761783b522f
 - !<SceneObject/12aa00d6-eaca-4e9a-a512-f1a7a7c97454>
   PrefabRemaps:
     []
@@ -797,21 +725,6 @@
     - !<own> a9f7fc17-8ab4-4bb5-ae19-6f3dff7e0a48
   Components:
     []
-- !<SceneObject/2b992304-234b-46a8-be33-bc10b62fa8dd>
-  PrefabRemaps:
-    []
-  Name: _DevTest FitCheck
-  Enabled: false
-  Layers: 1
-  LocalTransform: !<TransformEntity>
-    Position: {x: 0.000000, y: 0.000000, z: 0.000000}
-    Rotation: {x: 0.000000, y: 0.000000, z: 0.000000}
-    Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
-    HasSegmentScaleCompensation: false
-  Children:
-    []
-  Components:
-    - !<own> 36180150-bf49-4486-98ea-1edef0f09573
 - !<ScriptComponent/2d9b41ae-a9bf-49ae-b998-46fed58ae93d>
   PrefabRemaps:
     []
@@ -943,35 +856,6 @@
     - !<own> cb70486e-987f-4ecf-80b4-2bc1e6cb0648
   Components:
     []
-- !<ScriptComponent/36180150-bf49-4486-98ea-1edef0f09573>
-  PrefabRemaps:
-    []
-  Name: FitCheck
-  Enabled: true
-  ScriptAsset: !<reference> 5d494530-0aa6-4b99-88a2-2fea4ecda6b6
-  ScriptInputsDefault:
-    drawOverlay: true
-    frameDistanceCm: true
-    consoleFrontCm: true
-    consoleTiltDeg: true
-  ScriptTypesDefault:
-    {}
-  ScriptInputs:
-    "":
-      placement: !<MappingBased.AssignableType_1> 57f8a4f5-cd36-49be-ab44-30f877a311f9
-      cameraObject: !<reference.SceneObject> 00000000-0000-0065-0000-000000000064
-      lineMaterial: !<reference.Material> 6fdd5cad-ab29-4207-a3a8-93534f11e428
-      drawOverlay: true
-      frameDistanceCm: !<float> 100.000000
-      consoleWidthCm: !<float> 24.000000
-      consoleHeightCm: !<float> 16.000000
-      consoleFrontCm: !<float> 4.000000
-      consoleDropCm: !<float> 3.000000
-      consoleTiltDeg: !<float> -1.000000
-      consoleShiftXCm: -11.750000
-  ScriptTypes:
-    "":
-      {}
 - !<ScriptComponent/3881a909-81ab-4e06-a454-780ffcadc7d4>
   PrefabRemaps:
     []
@@ -1050,34 +934,6 @@
     []
   Components:
     - !<own> c61dc42c-b619-4e9d-adaf-dc2420217a05
-- !<ScriptComponent/3f85ca4b-2bf3-42eb-9dc4-0761783b522f>
-  PrefabRemaps:
-    []
-  Name: ShowDriver
-  Enabled: true
-  ScriptAsset: !<reference> 6b0a709f-4ce3-4871-86cd-c838bd1bc139
-  ScriptInputsDefault:
-    preset: true
-    play: true
-    fixAfterS: true
-    holdAfterFixS: true
-    promptCard: true
-  ScriptTypesDefault:
-    {}
-  ScriptInputs:
-    "":
-      player: !<MappingBased.AssignableType_1> 3881a909-81ab-4e06-a454-780ffcadc7d4
-      preset: opening
-      seekS: !<float> 0.000000
-      play: false
-      frames: "0,4,8,14,15.5,17,20.5,24,25.5,27,31,37,44"
-      fixAfterS: !<float> -1.000000
-      holdAfterFixS: !<float> -1.000000
-      console: !<MappingBased.AssignableType_2> f0c2a521-568d-4a8b-b9af-5925e4ab08fd
-      promptCard: ""
-  ScriptTypes:
-    "":
-      {}
 - !<SceneObject/43d29e2b-122a-42c2-b18f-b89e369765ba>
   PrefabRemaps:
     []
@@ -1203,36 +1059,6 @@
     - !<own> 24ed9979-96e3-4f53-8b9f-1a564d14e5cd
   Components:
     []
-- !<SceneObject/53bfb779-40bc-48ae-8f37-18b051d32fc0>
-  PrefabRemaps:
-    []
-  Name: Palette
-  Enabled: true
-  Layers: 1
-  LocalTransform: !<TransformEntity>
-    Position: {x: -41.099998, y: -0.500000, z: -56.599998}
-    Rotation: {x: 0.000000, y: 36.000000, z: 0.000000}
-    Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
-    HasSegmentScaleCompensation: false
-  Children:
-    []
-  Components:
-    []
-- !<SceneObject/53c504cc-f25d-4e69-8318-a44d27595a0d>
-  PrefabRemaps:
-    []
-  Name: Buttons
-  Enabled: true
-  Layers: 1
-  LocalTransform: !<TransformEntity>
-    Position: {x: -41.099998, y: -29.500000, z: -56.599998}
-    Rotation: {x: 0.000000, y: 36.000000, z: 0.000000}
-    Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
-    HasSegmentScaleCompensation: false
-  Children:
-    []
-  Components:
-    []
 - !<SceneObject/565b320e-8206-4a21-9b68-26cf484df148>
   PrefabRemaps:
     []
@@ -1343,41 +1169,6 @@
     []
   Components:
     []
-- !<ScriptComponent/5feef41a-7bef-4cb8-9f34-02d2b77195d1>
-  PrefabRemaps:
-    []
-  Name: ThemePreview
-  Enabled: true
-  ScriptAsset: !<reference> 3d16f733-d0f4-4269-aacd-ef07b57711f8
-  ScriptInputsDefault:
-    {}
-  ScriptTypesDefault:
-    {}
-  ScriptInputs:
-    "":
-      paletteRoot: !<reference.SceneObject> 53bfb779-40bc-48ae-8f37-18b051d32fc0
-      typeRoot: !<reference.SceneObject> be8e86b2-ee94-43f7-a404-14a998d6813b
-      iconsRoot: !<reference.SceneObject> 71a4d220-0cf7-4d7e-86a3-f3183870bb3d
-      buttonsRoot: !<reference.SceneObject> 53c504cc-f25d-4e69-8318-a44d27595a0d
-      pillsRoot: !<reference.SceneObject> a2dc779d-52fe-4b1d-947c-94d436dea70f
-      glyphsRoot: !<reference.SceneObject> 0813ef34-a8ee-422b-a1da-6cc2f87b33d5
-      uiFont: !<reference.Font> 486be8e2-8f25-4b6f-bfdb-bddb6a79469e
-      glowMaterial: !<reference.Material> e0e61925-ea32-458a-b140-056b113be5e8
-      wordmarkMaterial: !<reference.Material> be92cfe2-c94a-49ab-b4c2-097f1c5cd3a3
-      iconMaterial: !<reference.Material> 646eedad-896c-463a-92e0-fa1a8e41a8e7
-      iconPlay: !<reference.Texture> a9c0060e-b208-468b-98d1-45c3fd3fa1da
-      iconPause: !<reference.Texture> ce968c0a-c40b-4944-8551-0db73e069849
-      iconRestart: !<reference.Texture> d163b2d5-abaf-4681-a0e7-6ca10679087b
-      iconDroneDot: !<reference.VectorComposite> 357f1582-323d-4fbc-95b3-9feffac74ea0
-      iconShield: !<reference.VectorComposite> 613bab26-4bfc-4431-ac6b-37d5619c8cc9
-      iconSparkle: !<reference.VectorComposite> 2aac1061-e883-4d04-ac2c-f6f0a0db2bed
-      iconSky: !<reference.VectorComposite> 8d836567-794e-452e-a836-1bb4e444fc82
-      iconIdea: !<reference.VectorComposite> 25140304-b105-4fa9-9140-1e4be308df39
-      iconLogos: !<reference.VectorComposite> 9dd3367b-cec9-45c5-8630-f1ec6f7782c8
-      iconBack: !<reference.VectorComposite> 6b0b93f8-aa21-4d92-8751-cfe3d9ac8ed3
-  ScriptTypes:
-    "":
-      {}
 - !<SceneObject/605a0d98-44ea-4c63-8a67-7a1ef4987efb>
   PrefabRemaps:
     []
@@ -1623,21 +1414,6 @@
     - !<own> 20c66118-9de8-4a78-b534-1c9265416bcf
   Components:
     - !<own> b3cc407a-fbc2-4b4b-aa61-d593431006dc
-- !<SceneObject/71a4d220-0cf7-4d7e-86a3-f3183870bb3d>
-  PrefabRemaps:
-    []
-  Name: Icons
-  Enabled: true
-  Layers: 1
-  LocalTransform: !<TransformEntity>
-    Position: {x: 41.099998, y: -0.500000, z: -56.599998}
-    Rotation: {x: 0.000000, y: -36.000000, z: 0.000000}
-    Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
-    HasSegmentScaleCompensation: false
-  Children:
-    []
-  Components:
-    []
 - !<ScriptComponent/7204fb13-59f0-483c-9251-6e1735bd8cc6>
   PrefabRemaps:
     []
@@ -1896,37 +1672,6 @@
     - !<own> c8ea3d36-e26d-4059-9475-24a9b62dfd0b
   Components:
     []
-- !<SceneObject/804f8ccd-d2c5-4841-a4cd-366b3de11f03>
-  PrefabRemaps:
-    []
-  Name: _DevTest KeyboardProbe
-  Enabled: false
-  Layers: 1
-  LocalTransform: !<TransformEntity>
-    Position: {x: 0.000000, y: 0.000000, z: 0.000000}
-    Rotation: {x: 0.000000, y: 0.000000, z: 0.000000}
-    Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
-    HasSegmentScaleCompensation: false
-  Children:
-    []
-  Components:
-    - !<own> 810d5bb7-ed2c-41bc-9ef4-2de898a549eb
-- !<ScriptComponent/810d5bb7-ed2c-41bc-9ef4-2de898a549eb>
-  PrefabRemaps:
-    []
-  Name: KeyboardProbe
-  Enabled: true
-  ScriptAsset: !<reference> 608d95e9-4275-4bc8-b6b8-f0a84585401a
-  ScriptInputsDefault:
-    delayS: true
-  ScriptTypesDefault:
-    {}
-  ScriptInputs:
-    "":
-      delayS: !<float> 1.000000
-  ScriptTypes:
-    "":
-      {}
 - !<SceneObject/82559481-a17c-4ba0-aa55-1f1ec10f5ab7>
   PrefabRemaps:
     []
@@ -2136,22 +1881,6 @@
   ScriptTypes:
     "":
       {}
-- !<ScriptComponent/9d50458f-b69f-422f-852c-c8bebcbc72ba>
-  PrefabRemaps:
-    []
-  Name: CompileBench
-  Enabled: true
-  ScriptAsset: !<reference> 18da0f56-679a-44b1-829b-e6d881b85d26
-  ScriptInputsDefault:
-    runs: true
-  ScriptTypesDefault:
-    {}
-  ScriptInputs:
-    "":
-      runs: !<float> 5.000000
-  ScriptTypes:
-    "":
-      {}
 - !<SceneObject/9d93eda8-6ad8-4dd0-9d3b-374f891c2241>
   PrefabRemaps:
     []
@@ -2233,36 +1962,6 @@
   ScriptTypes:
     "":
       {}
-- !<SceneObject/a2dc779d-52fe-4b1d-947c-94d436dea70f>
-  PrefabRemaps:
-    []
-  Name: Pills
-  Enabled: true
-  Layers: 1
-  LocalTransform: !<TransformEntity>
-    Position: {x: 0.000000, y: -29.500000, z: -70.000000}
-    Rotation: {x: 0.000000, y: 0.000000, z: 0.000000}
-    Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
-    HasSegmentScaleCompensation: false
-  Children:
-    []
-  Components:
-    []
-- !<SceneObject/a3d6ec9f-0824-4f80-8143-480f2a1a0341>
-  PrefabRemaps:
-    []
-  Name: _DevTest CompileBench
-  Enabled: false
-  Layers: 1
-  LocalTransform: !<TransformEntity>
-    Position: {x: 0.000000, y: 0.000000, z: 0.000000}
-    Rotation: {x: 0.000000, y: 0.000000, z: 0.000000}
-    Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
-    HasSegmentScaleCompensation: false
-  Children:
-    []
-  Components:
-    - !<own> 9d50458f-b69f-422f-852c-c8bebcbc72ba
 - !<SceneObject/a40b7994-6352-4b60-9c56-7c8574bc9139>
   PrefabRemaps:
     []
@@ -2651,37 +2350,6 @@
   ScriptTypes:
     "":
       {}
-- !<ScriptComponent/bceb9a44-3362-46fc-a51d-db3006470c11>
-  PrefabRemaps:
-    []
-  Name: MessagingBridge
-  Enabled: true
-  ScriptAsset: !<reference> 9aa407db-2872-4afc-a162-cf7faf2a0f29
-  ScriptInputsDefault:
-    {}
-  ScriptTypesDefault:
-    {}
-  ScriptInputs:
-    "":
-      {}
-  ScriptTypes:
-    "":
-      {}
-- !<SceneObject/be8e86b2-ee94-43f7-a404-14a998d6813b>
-  PrefabRemaps:
-    []
-  Name: TypeScale
-  Enabled: true
-  Layers: 1
-  LocalTransform: !<TransformEntity>
-    Position: {x: 0.000000, y: -0.500000, z: -70.000000}
-    Rotation: {x: 0.000000, y: 0.000000, z: 0.000000}
-    Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
-    HasSegmentScaleCompensation: false
-  Children:
-    []
-  Components:
-    []
 - !<SceneObject/bf238ae0-58db-4128-abf2-00cf2b21159a>
   PrefabRemaps:
     []
@@ -3036,22 +2704,6 @@
     []
   Components:
     []
-- !<ScriptComponent/da2bef18-dee9-4942-9a9a-3f2979f6eb54>
-  PrefabRemaps:
-    []
-  Name: SnapCloudSignInTest
-  Enabled: true
-  ScriptAsset: !<reference> 0575f8ac-19e6-43b6-9624-20a24be9a936
-  ScriptInputsDefault:
-    {}
-  ScriptTypesDefault:
-    {}
-  ScriptInputs:
-    "":
-      {}
-  ScriptTypes:
-    "":
-      {}
 - !<SceneObject/dc25c93b-e367-4d5e-85d6-5018a19f7aa1>
   PrefabRemaps:
     []
@@ -3493,21 +3145,6 @@
     - !<own> 82559481-a17c-4ba0-aa55-1f1ec10f5ab7
   Components:
     []
-- !<SceneObject/ff3e93e9-c7da-464b-87d4-bbdf2b08b5b7>
-  PrefabRemaps:
-    []
-  Name: _DevTest SignIn
-  Enabled: false
-  Layers: 1
-  LocalTransform: !<TransformEntity>
-    Position: {x: 0.000000, y: 0.000000, z: 0.000000}
-    Rotation: {x: 0.000000, y: 0.000000, z: 0.000000}
-    Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
-    HasSegmentScaleCompensation: false
-  Children:
-    []
-  Components:
-    - !<own> da2bef18-dee9-4942-9a9a-3f2979f6eb54
 - !<SceneObject/ffa6015d-02fb-47d8-9ee9-19fba5cad543>
   PrefabRemaps:
     []

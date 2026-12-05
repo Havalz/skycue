@@ -1416,3 +1416,38 @@ After the first result Haval decided: keep 230 m, −0.3°, reveal 10.0°, and m
 **Next step.** Haval reviews the six `u2-*` frames and the deviations, decides whether to add logos to the bucket (or an adaptive grid) for a full 2 × 2, and commits the branch.
 
 **Learned.** A start pose is part of the layout: the stage is placed from the camera at reset, so every LEAF run and screenshot must begin from the same pose, or the venue lands somewhere else.
+
+## 2026-12-05 · C1: cleanup before the repo goes public (branch `cleanup`)
+
+**Goal.** Remove what should not ship without changing behaviour, scan for secrets, add a README, and fix two small UI items if safe. Haval approved the removal list after a survey (keep the 5 scenarios no done criterion names, both `uber_unlit` copies, `IconTint.mat` and `Base.png`).
+
+**Agents and skills.** No agents. CLAD: `editor-api` (`save-project-safe`). Tools: Lens Studio MCP (`scene-graphql`, `ExecuteEditorCode`, `RecompileTypeScriptTool`, `RunAndCollectLogsTool`, `PreviewPanelTool`, `MovePreviewCamera`, `leaf_status`, `list_leaf_scenarios`, `run_leaf_scenario`).
+
+**What changed.**
+- Scene: removed `_DevTest SignIn`, `ThemePreview`, `FitCheck`, `CompileBench`, `ShowDriver`, `KeyboardProbe` and `LEAF Plugin Bridge` (its `MessagingBridge` script comes from the git-ignored LEAF plugin, so a clone would point at a missing script; the plugin re-adds the object when scenarios run). `_DevTest LeafIndex` stays (disabled). The `Scene.scene` diff is deletions only.
+- Assets removed through the asset manager: the six dev scripts and their folders, `_Prototype/Audio/show_swell.wav` (replaced by `show_swell_short.wav` in P5), `Packages/AiPreviewAgentInspect.lspkg`.
+- Kept: all 16 LEAF scenarios, `ConsoleRig`, `AiFixtures`, `LogoFixtures`, `Leaf.lspkg`, both `uber_unlit` copies, `IconTint.mat`, `Base.png`.
+- Comments that named removed files updated (`Tokens.ts`, `SkycueTheme.ts`, `ChoreographClient.ts`, `SystemEvents.ts`, `LogoTileView.ts`, `ConsoleReachIKScenario.ts`). The `Tokens.ts` comment changes the Core inputs hash, so `PresetsBaked.ts` was re-baked (hash lines only).
+- New `tools/fixtures/site-mask-objmask.npy` (the S3 object map, from the S3 session scratchpad); `bake-site-mask.py` on it rebuilds `SiteMaskBaked.ts` byte for byte. Its usage line names the fixture.
+- Untracked `.virtual-scene.json` and `.claude/settings.local.json.bak-doctor-2026-11-23` (checked first: MCP server names and one permission, no secret). `.gitignore` gained `.virtual-scene.json` and `.claude/settings.local*`, outside the Lens Studio managed blocks.
+- New `README.md`.
+
+**How it was verified.**
+- Core tests 780 passed, 0 failed (2 failed before the re-bake: stale hash). Edge tests 113 passed, 0 failed.
+- Recompile succeeded; runtime log 0 errors, all 16 scenarios register. Project closed and reopened (`setEmptyProject` + `openProject`), recompiled and refreshed: 0 errors. Warnings: known ones (network auth, UIKit `capitilizationOverride` ×2, depth format), the engine `SceneMaterialBatcher` line, and `Failed to download the dependency "3WQp6wrODYRldEAO2qD2r2"`, which the log shows since the project was opened on Dec 2 (72 times), so not caused by this change.
+- LEAF, Lens Studio in front: `sky-view` (Evening Outdoor, reset pose) PASSED first call. Evening Room at (2, −104, −215), pitch −12°: `opening-plays`, `celebration-conflict-respace`, `fix-all` prompts 1 and 2, `logos` PASSED. `fix-all` prompt 3 FAILED once on a timing assert (start frame 56.7 ms, limit 50 ms; 55.8 ms in the swell start listener) when sent in a batch with the other runs; rerun alone it PASSED (start frame 8.3 ms).
+- Secret scan of the working tree, all 29 commits and the local LFS object: no API key, JWT, service key, Gemini key, private key or password. Hits are only the publishable key in `SupabaseProject skycue.supabaseProject` (allowed), a dummy `gemini-secret-key` in `edge-tests.ts`, and a sentence in `PROTOTYPE_REPORT.md`. `.mcp.json`, `.cursor/`, `.codex/`, `.vscode/` were never tracked and are ignored.
+- Saved with `save-project-safe`: 0 AiPreviewAgent objects, no `LEAF Plugin Bridge`, `_DevTest LeafIndex` disabled. Preview 1 on Evening Room at (2, −104, −215), pitch −12°.
+
+**UI items.**
+- Rejected-tile reason: skipped. 15 of 19 reasons are wider than the tile's 9.25 cm (8.2 to 13.8 cm at the 0.68° label size), and a second line under the badge needs about 5 cm of the 4.8 cm tile, so it needs a layout or copy decision, not a small fix.
+- Leader line: no change. Zoomed into `u1-issue.png` and `u2-issue.png`, it ends at the card's left edge on the headline row, as the code intends; in `u2-issue.png` it is nearly in line with the card's left border, which reads as one line down to the bottom-left corner.
+
+**Open issues.**
+- Privacy before going public: commit author emails are a personal address; `.clad/steps/init.json` holds an absolute local path.
+- `.gitattributes` puts `Assets/**` and `Packages/**` in LFS, but only `show_swell_short.wav` is an LFS object today; the next commit of `Scene.scene` and other changed assets will go to LFS.
+- Logic proven: removals, tests, LEAF runs. Feel unproven: unchanged by this session.
+
+**Next step.** Haval reviews the diff and the README, decides on the rejected-tile copy and the privacy items, and commits the branch.
+
+**Learned.** A LEAF timing assert can fail when scenarios are sent back to back; run them one per call before reading a failure as a regression.

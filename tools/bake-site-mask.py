@@ -1,6 +1,6 @@
 """Bakes the S3 sky map into Core as a compact angular site mask (spec section 13, S4).
 
-    python3 tools/bake-site-mask.py <objmask.npy> > Assets/_Prototype/Scripts/Core/SiteMaskBaked.ts
+    python3 tools/bake-site-mask.py tools/fixtures/site-mask-objmask.npy > Assets/_Prototype/Scripts/Core/SiteMaskBaked.ts
 
 Input: the S3 object map of "Preview · Evening Outdoor" (docs/prototype/s3-skymap.png
 without its 0.2 deg margin): a boolean array, 680 rows x 1200 columns at 10 px per
