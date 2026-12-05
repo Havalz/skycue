@@ -9,7 +9,7 @@
 // Both are official Lens APIs. The throttle event is marked wearable-only, so
 // it may be missing in the Lens Studio preview; that is logged, not an error.
 //
-// The emit* methods are public so a dev test (_DevTests/SystemSim) can drive
+// The emit* methods are public so a LEAF test (system-events) can drive
 // the same code paths in the preview, where neither event can be triggered.
 
 export type ThrottleLevel = 0 | 1 | 2

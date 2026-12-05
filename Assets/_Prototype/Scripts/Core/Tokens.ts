@@ -138,7 +138,7 @@ export const Typography = {
   wordmarkTracking: 0.08,
   /** Eyebrow letter spacing (UI polish): caps at the label size, +12 % of the em, in textMuted. */
   eyebrowTracking: 0.12,
-  /** Review boards in _DevTests are read at about this distance; product UI uses its real distance. */
+  /** Dev review boards were read at about this distance; product UI uses its real distance. */
   reviewDistanceCm: 70,
 } as const
 

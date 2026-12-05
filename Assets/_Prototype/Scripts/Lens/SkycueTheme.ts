@@ -21,7 +21,7 @@ export type TextRole = "title" | "heading" | "body" | "label"
 
 /**
  * Cap height / em of the UI font (Rethink Sans): OS/2 capHeight 700 / unitsPerEm 1000,
- * read from the font file. Re-measured at runtime by the ThemePreview dev test.
+ * read from the font file. Re-measured at runtime in an earlier dev test.
  */
 export const FONT_CAP_TO_EM = 0.7
 
@@ -33,7 +33,7 @@ const TEXT_SIZE_PER_EM_CM = 43.886
 
 /**
  * Text.letterSpacing that adds Typography.wordmarkTracking (8 % of the em) per glyph.
- * Measured in the ThemePreview dev test: letterSpacing 1 adds 1.302 em per gap
+ * Measured in an earlier dev test: letterSpacing 1 adds 1.302 em per gap
  * (exactly the font's line box), so +8 % of the em is 0.08 / 1.302 = 0.0614.
  */
 export const WORDMARK_LETTER_SPACING = 0.0614

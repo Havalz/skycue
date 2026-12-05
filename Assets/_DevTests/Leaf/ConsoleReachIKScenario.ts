@@ -28,7 +28,7 @@ import {STAGE_AHEAD_CM, STAGE_BELOW_EYE_CM} from "../../_Prototype/Scripts/Lens/
 import {CONTROL, ready} from "./ConsoleRig"
 
 const TAG = "[LEAF console-reach-ik]"
-/** Spec section 4 start gaze, degrees (negative = down). Same as FitCheck's START_GAZE_PITCH_DEG. */
+/** Spec section 4 start gaze, degrees (negative = down). */
 const START_GAZE_PITCH_DEG = -12
 /** LEAF ArmModel constants (cm). */
 const NECK_BELOW_EYE_CM = 37
