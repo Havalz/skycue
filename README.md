@@ -8,9 +8,8 @@ SKYCUE runs in the Lens Studio preview. How it feels on SPECS hardware is not pr
 
 ## Open the project
 
-1. Install [Git LFS](https://git-lfs.com) before you clone (`git lfs install`). Some files under `Assets/` are stored in LFS.
-2. Open `SKYCUE.esproj` in **Lens Studio 5.25** (5.25.0). The target platform is SPECS.
-3. The packages are in `Packages/`: UIKit 4.0.1, InteractionKit 4.0.0, Motion, Icons, Utilities, SnapDecorators, SupabaseClient 4.0.0 and Leaf (tests). Do not update them through the Asset Library.
+1. Open `SKYCUE.esproj` in **Lens Studio 5.25** (5.25.0). The target platform is SPECS.
+2. The packages are in `Packages/`: UIKit 4.0.1, InteractionKit 4.0.0, Motion, Icons, Utilities, SnapDecorators, SupabaseClient 4.0.0 and Leaf (tests). Do not update them through the Asset Library.
 
 ## Preview settings
 
