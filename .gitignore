@@ -46,3 +46,6 @@ Plugins/
 
 # Added by Lens Studio (LEAF plugin)
 leaf_plugin_settings.json
+
+# Local CLAD step output (holds an absolute path)
+.clad/

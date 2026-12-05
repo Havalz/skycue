@@ -39,6 +39,7 @@ import {Logger} from "Leaf.lspkg/Utils/common/Logger"
 import {expect} from "Leaf.lspkg/Utils/common/Expect"
 import {sleep} from "Leaf.lspkg/Utils/common/Utils"
 import {groupIssues} from "../../_Prototype/Scripts/Core/Safety"
+import {tileReason} from "../../_Prototype/Scripts/Core/SvgLogo"
 import {Copy} from "../../_Prototype/Scripts/Core/Tokens"
 import {CHOOSER_NAMES, LOGO_CARD_NAMES} from "../../_Prototype/Scripts/Lens/PromptCard"
 import {LOGO_FIXTURE_FILES} from "./LogoFixtures"
@@ -154,9 +155,9 @@ export class LogosScenario extends Scenario {
     // UI polish: a rejected tile shows a warn "Rejected" badge over its one-line reason, no name.
     expect(tiles[1].token).toBe("warn")
     expect(tiles[1].name).toBe("")
-    // The tile holds 9.25 cm of text: the reason (11.9 cm at 0.68°) is cut with …; the card shows it whole on tap (step 4).
-    expect(tiles[1].reason.endsWith("…")).toBe(true)
-    expect("has a transform".startsWith(tiles[1].reason.slice(0, -1))).toBe(true)
+    // The tile shows a short label ("transform"), whole; the card shows the full reason on tap (step 4).
+    expect(tiles[1].reason).toBe(tileReason("has a transform"))
+    expect(tiles[1].reason).toBe("transform")
     expect(card.text[0]).toBe(Copy.eyebrowLogos)
     expect(card.eyebrowText).toBe(Copy.eyebrowLogos)
     const listLive = r.ui.liveTargets

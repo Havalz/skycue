@@ -14,9 +14,9 @@
 //   loading   a dim placeholder dot grid in the preview area; the owner pulses
 //             the tile's opacity; no text, no input.
 //   logo      the preview and the name.
-//   rejected  no preview: a warn "Rejected" badge over the one-line reason
-//             (textMuted, cut with "…" to the tile's inner width), centered as
-//             one two-line block. A file that fails the SVG checks has no drone
+//   rejected  no preview: a warn "Rejected" badge over a short reason
+//             label from tileReason ("transform", "too large", "bad path"; the
+//             card keeps the full reason), centered as one two-line block. A file that fails the SVG checks has no drone
 //             points, so there is nothing to preview; the card shows the whole
 //             reason when the tile is tapped.
 //   selected  a cue outline (the picked tile while the card leaves).
@@ -28,7 +28,7 @@ import {createChildSceneObjectWithParentLayer} from "UIKit.lspkg/Scripts/Utility
 import {fitLabel, labelWidthCm} from "../Core/LabelWidth"
 import {buildFormation} from "../Core/Shapes"
 import {LOGO_FINALE_SCENE} from "../Core/ShowSpec"
-import {type SvgLogoResult, fitLogoName} from "../Core/SvgLogo"
+import {type SvgLogoResult, fitLogoName, tileReason} from "../Core/SvgLogo"
 import {Copy, Intensity, Layout, type TokenColorName, Typography} from "../Core/Tokens"
 import {type GlowDot, HoverLift, glowDotMesh, lineText, roundRect} from "./PanelKit"
 import * as Theme from "./SkycueTheme"
@@ -177,7 +177,7 @@ export class LogoTileView {
     const cap = Theme.capCm("label", this.distanceCm)
     if (!result.ok || !result.logo) {
       this.points = 0
-      this.reasonShown = fitLabel(result.reason, this.textW, (s) => labelWidthCm(s, cap))
+      this.reasonShown = fitLabel(tileReason(result.reason), this.textW, (s) => labelWidthCm(s, cap))
       this.reasonText.text = this.reasonShown
       this.setParts("rejected")
       return

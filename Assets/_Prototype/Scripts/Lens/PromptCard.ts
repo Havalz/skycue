@@ -30,8 +30,8 @@
 //             drone dots on top (60 % of the tile), the name below it.
 //             Loading: dim placeholder tiles pulsing slowly (no input). Empty:
 //             "No logos yet" over "Upload SVG files to the logos bucket".
-//             Rejected tile: warn "Rejected" badge over its one-line reason
-//             (cut with "…"; the whole reason shows on tap), no preview. The picked
+//             Rejected tile: warn "Rejected" badge over a short reason
+//             label ("transform"; the whole reason shows on tap), no preview. The picked
 //             tile shows a cue outline while the card leaves. Logos
 //             unavailable is a message card ("Logos unavailable" / "the show
 //             plays on") and the flow closes.

@@ -21,7 +21,7 @@
 
 import {type SupabaseClient} from "SupabaseClient.lspkg/supabase-snapcloud"
 
-import {LogoReject, type SvgLogoResult, parseSvgLogo, registerLogo} from "../Core/SvgLogo"
+import {DOWNLOAD_FAILED, LogoReject, type SvgLogoResult, parseSvgLogo, registerLogo} from "../Core/SvgLogo"
 
 const TAG = "[Logos]"
 
@@ -183,7 +183,7 @@ export class LogoLibrary {
         result = text === null ? {ok: false, logo: null, reason: LogoReject.tooLarge, detail: "listed size over 64 KB"} : parseSvgLogo(text)
       } catch (err) {
         // One file that cannot be read does not make the others unavailable.
-        result = {ok: false, logo: null, reason: "download failed", detail: `download: ${errorText(err)}`}
+        result = {ok: false, logo: null, reason: DOWNLOAD_FAILED, detail: `download: ${errorText(err)}`}
       }
       if (result.ok && result.logo) {
         registerLogo(id, result.logo)

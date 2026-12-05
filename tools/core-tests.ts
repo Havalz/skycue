@@ -92,6 +92,7 @@ import {CURVE_STEPS, cumulativeLength, parseSvgPath, sampleByArcLength} from "..
 import {LOGO_MARK} from "../Assets/_Prototype/Scripts/Core/LogoMark"
 import {fitLabel, labelWidthCm, trackedWidthCm} from "../Assets/_Prototype/Scripts/Core/LabelWidth"
 import {
+  DOWNLOAD_FAILED,
   LOGO_MAX_BYTES,
   LogoReject,
   clearRegisteredLogos,
@@ -100,6 +101,7 @@ import {
   parseSvgLogo,
   registerLogo,
   registeredLogo,
+  tileReason,
   utf8Bytes,
 } from "../Assets/_Prototype/Scripts/Core/SvgLogo"
 import {LOGO_BADGE_SVG, LOGO_FIXTURE_FILES, LOGO_PEAKS_SVG} from "../Assets/_DevTests/Leaf/LogoFixtures"
@@ -2292,9 +2294,16 @@ section("Logos: client SVGs, checked like any scene (L1)")
   check("card copy: every reason fits one meta line of the card", allReasons.every((r) => labelWidthCm(r, cardCap) <= cardInner),
     allReasons.filter((r) => labelWidthCm(r, cardCap) > cardInner).join(", "))
   const tileReasonW = tileW - 0.8
-  const fittedReasons = allReasons.map((r) => fitLabel(r, tileReasonW, (x) => labelWidthCm(x, cardCap)))
-  check("tile: a reason is whole or cut with … within the tile's 9.25 cm, never shrunk",
-    fittedReasons.every((r, i) => (r === allReasons[i] || r.endsWith("…")) && labelWidthCm(r, cardCap) <= tileReasonW), fittedReasons.join(" | "))
+  const tileLabels = allReasons.map((r) => tileReason(r))
+  check("tile: 19 rejection reasons (17 fixed, has <tag>, download failed), each with its own short label",
+    allReasons.length === 19 && new Set(tileLabels).size === 19 && tileLabels.every((l) => l.length > 0), tileLabels.join(" | "))
+  check("tile: examples transform / too large / bad path",
+    tileReason(LogoReject.transform) === "transform" && tileReason(LogoReject.tooLarge) === "too large" && tileReason(LogoReject.badPath) === "bad path" &&
+      tileReason(DOWNLOAD_FAILED) === "download" && tileReason(LogoReject.element("circle")) === tileReason(LogoReject.element("foreignobject")))
+  check("tile: every label is no longer than its reason, no …, and fits the tile's 9.25 cm whole at the label size",
+    tileLabels.every((l, i) => !l.includes("…") && l.length <= allReasons[i].length && labelWidthCm(l, cardCap) <= tileReasonW),
+    tileLabels.map((l) => `${l} ${labelWidthCm(l, cardCap).toFixed(1)}`).join(" | "))
+  check("tile: an unknown reason shows as it is", tileReason("something new") === "something new")
   check("tile: the Rejected badge fits the tile with its padding", labelWidthCm(Copy.rejectedBadge, cardCap) + 0.9 <= tileReasonW)
   check("card copy: Logos unavailable", Copy.cardLines(Copy.logosUnavailable)[0] === "Logos unavailable" &&
     Copy.cardLines(Copy.logosUnavailable).every((l) => labelWidthCm(l, cardCap) <= cardInner))

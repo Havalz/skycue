@@ -64,6 +64,46 @@ export const LogoReject = {
   cannotFly: "cannot be flown",
 } as const
 
+/** The library's reason for a listed file whose download failed (not a parse check; see LogoLibrary). */
+export const DOWNLOAD_FAILED = "download failed"
+
+/**
+ * One short label per rejection reason, for the Logos gallery tile only (the card keeps the full
+ * reason). 19 reasons: the 17 fixed ones in LogoReject, "has <tag>" (any tag) and "download failed".
+ */
+const TILE_REASONS: {[reason: string]: string} = {
+  [LogoReject.tooLarge]: "too large",
+  [LogoReject.notSvg]: "not SVG",
+  [LogoReject.malformed]: "markup",
+  [LogoReject.doctype]: "doctype",
+  [LogoReject.script]: "script",
+  [LogoReject.image]: "image",
+  [LogoReject.text]: "text",
+  [LogoReject.transform]: "transform",
+  [LogoReject.external]: "external",
+  [LogoReject.noPath]: "no path",
+  [LogoReject.pathNoData]: "no data",
+  [LogoReject.arcs]: "arcs",
+  [LogoReject.badPath]: "bad path",
+  [LogoReject.viewBox]: "viewBox",
+  [LogoReject.tooComplex]: "complex",
+  [LogoReject.empty]: "empty",
+  [LogoReject.cannotFly]: "can't fly",
+  [DOWNLOAD_FAILED]: "download",
+}
+
+/** The tile label of "has <tag>" for any tag. */
+export const TILE_REASON_ELEMENT = "tag"
+
+/** The short label a Logos tile shows for a rejection reason; the reason itself when it is unknown. */
+export function tileReason(reason: string): string {
+  const known = TILE_REASONS[reason]
+  if (known !== undefined) {
+    return known
+  }
+  return /^has <.+>$/.test(reason) ? TILE_REASON_ELEMENT : reason
+}
+
 export interface SvgLogo {
   /** Subpaths in the logo frame: y up, centered, largest bounding-box side 1. */
   paths: Polyline[]
