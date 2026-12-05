@@ -2,20 +2,23 @@
 // prompt card and the ThemePreview board so both show the same component.
 //
 // A UIKit System 3 Rectangle Secondary button (hover highlight, press state)
-// with, in front of its face:
-//   - a 3.8 cm square preview at the left: the logo's real drone points
-//     (Shapes.buildFormation at the finale size) as glowing gold dots, the
-//     same soft additive dot as the review boards' drones;
-//   - the name (text, fitted with "…", never shrunk) over the drone count
-//     (the drone-dot glyph in gold and the number in textMuted).
+// with, in front of its face (U2, 10.05 x 4.8 cm on the card):
+//   - the preview, the hero: the top 60 % of the tile, the logo's real drone
+//     points (Shapes.buildFormation at the finale size) as glowing gold dots,
+//     the same soft additive dot as the review boards' drones, fitted to the
+//     tile's inner width and the preview's height and centered;
+//   - the name below it (text, centered, fitted with "…", never shrunk). The
+//     drone count is not shown: at the fixed label size it does not fit under
+//     the preview in a 2 x 2 grid (Haval's U2 decision: keep 2 x 2, 4 logos).
 // States:
-//   loading   a dim placeholder dot grid; the owner pulses the tile's opacity;
-//             no text, no input.
-//   logo      the preview, name and count.
-//   rejected  a warn "Rejected" badge over the one-line reason (textMuted,
-//             fitted). A file that fails the SVG checks has no drone points, so
-//             there is nothing to preview; at the label size the badge needs
-//             the tile's full width.
+//   loading   a dim placeholder dot grid in the preview area; the owner pulses
+//             the tile's opacity; no text, no input.
+//   logo      the preview and the name.
+//   rejected  no preview: a warn "Rejected" badge over the one-line reason
+//             (textMuted, cut with "…" to the tile's inner width), centered as
+//             one two-line block. A file that fails the SVG checks has no drone
+//             points, so there is nothing to preview; the card shows the whole
+//             reason when the tile is tapped.
 //   selected  a cue outline (the picked tile while the card leaves).
 // The tile lifts toward the eye on hover (HoverLift, owner's update).
 
@@ -26,21 +29,20 @@ import {fitLabel, labelWidthCm} from "../Core/LabelWidth"
 import {buildFormation} from "../Core/Shapes"
 import {LOGO_FINALE_SCENE} from "../Core/ShowSpec"
 import {type SvgLogoResult, fitLogoName} from "../Core/SvgLogo"
-import {Copy, Intensity, Layout, formatNumber, type TokenColorName} from "../Core/Tokens"
-import {type GlowDot, HoverLift, glowDotMesh, iconGlyph, lineText, roundRect} from "./PanelKit"
+import {Copy, Intensity, Layout, type TokenColorName, Typography} from "../Core/Tokens"
+import {type GlowDot, HoverLift, glowDotMesh, lineText, roundRect} from "./PanelKit"
 import * as Theme from "./SkycueTheme"
 
 /** Tile geometry, cm. The width comes from the card: two tiles and a 0.5 cm gap fill its inner width. */
 export const LOGO_TILE = {
-  heightCm: 3.8,
-  /** The square preview at the tile's left edge, and the box the dots fit inside it. */
-  previewCm: 3.8,
-  dotsBoxCm: 3.0,
+  heightCm: Layout.logoTileHeightCm,
+  /** The preview area: the tile's top `logoPreviewShare` (2.88 of 4.8 cm). */
+  previewCm: Layout.logoTileHeightCm * Layout.logoPreviewShare,
+  /** The dots fit this tall inside the preview area (glow included, about 0.3 cm clear of the top edge). */
+  dotsBoxCm: 2.3,
   padCm: 0.4,
-  /** Name and count rows (label size), centered Layout.twoLineUpCm above and twoLineDownCm below the middle. */
+  /** The name row and the badge and reason rows (label size). */
   lineCm: 1.5,
-  /** The drone-dot glyph before the count. */
-  countGlyphCm: 1.0,
   /** Text and dots sit just in front of the button's face (its depth is 1 cm, centered). */
   faceZ: 0.55,
   /** Placeholder grid while loading, and for a tile with no points. */
@@ -57,8 +59,6 @@ export class LogoTileView {
   private readonly preview: RenderMeshVisual
   private readonly placeholder: RenderMeshVisual
   private readonly nameText: Text
-  private readonly countRow: SceneObject
-  private readonly countText: Text
   private readonly badge: SceneObject
   private readonly badgeText: Text
   private readonly reasonText: Text
@@ -72,7 +72,6 @@ export class LogoTileView {
   /**
    * @param widthCm - Tile width (the card's inner width less the gap, halved).
    * @param glowMaterial - GlowDot.mat (additive, vertex colors); shared, never changed.
-   * @param icons - The drone-dot glyph and IconTint.mat.
    */
   constructor(
     parent: SceneObject,
@@ -82,7 +81,6 @@ export class LogoTileView {
     private readonly widthCm: number,
     private readonly distanceCm: number,
     glowMaterial: Material,
-    icons: {droneDot: VectorComposite; material: Material},
   ) {
     const w = widthCm
     const h = LOGO_TILE.heightCm
@@ -96,35 +94,29 @@ export class LogoTileView {
 
     this.face = createChildSceneObjectWithParentLayer("TileFace", this.obj)
     this.face.getTransform().setLocalPosition(new vec3(0, 0, LOGO_TILE.faceZ))
-    const previewX = -w / 2 + LOGO_TILE.previewCm / 2
+    // The preview area is the tile's top; the name sits centered in what is left below it.
+    const previewY = h / 2 - LOGO_TILE.previewCm / 2
     const dotsObj = createChildSceneObjectWithParentLayer("LogoTilePreview", this.face)
-    dotsObj.getTransform().setLocalPosition(new vec3(previewX, 0, 0))
+    dotsObj.getTransform().setLocalPosition(new vec3(0, previewY, 0))
     this.preview = dotsObj.createComponent("Component.RenderMeshVisual") as RenderMeshVisual
     this.preview.mainMaterial = glowMaterial
     const holderObj = createChildSceneObjectWithParentLayer("LogoTilePlaceholder", this.face)
-    holderObj.getTransform().setLocalPosition(new vec3(previewX, 0, 0))
+    holderObj.getTransform().setLocalPosition(new vec3(0, previewY, 0))
     this.placeholder = holderObj.createComponent("Component.RenderMeshVisual") as RenderMeshVisual
     this.placeholder.mainMaterial = glowMaterial
     this.placeholder.mesh = placeholderMesh()
 
-    // Name over count, right of the preview.
-    const textLeft = -w / 2 + LOGO_TILE.previewCm + 0.3
-    this.textW = w / 2 - LOGO_TILE.padCm - textLeft
-    const nameObj = createChildSceneObjectWithParentLayer("LogoTileName", this.face)
-    nameObj.getTransform().setLocalPosition(new vec3(textLeft + this.textW / 2, Layout.twoLineUpCm, 0))
-    this.nameText = lineText(nameObj, "label", "text", distanceCm, this.textW, LOGO_TILE.lineCm)
-    this.countRow = createChildSceneObjectWithParentLayer("LogoTileCount", this.face)
-    this.countRow.getTransform().setLocalPosition(new vec3(textLeft, -Layout.twoLineDownCm, 0))
-    iconGlyph(this.countRow, "CountDot", icons.droneDot, icons.material, LOGO_FINALE_SCENE.color, LOGO_TILE.countGlyphCm, 0, (o) =>
-      o.getTransform().setLocalPosition(new vec3(LOGO_TILE.countGlyphCm / 2, 0, 0)),
-    )
-    const countObj = createChildSceneObjectWithParentLayer("LogoTileCountText", this.countRow)
-    const countW = this.textW - LOGO_TILE.countGlyphCm - 0.3
-    countObj.getTransform().setLocalPosition(new vec3(LOGO_TILE.countGlyphCm + 0.3 + countW / 2, 0, 0))
-    this.countText = lineText(countObj, "label", "textMuted", distanceCm, countW, LOGO_TILE.lineCm)
-
-    // Rejected: the badge over the reason, across the tile.
+    // The name: one centered label line, its glyphs (cap top to descender bottom) centered below the preview.
     const cap = Theme.capCm("label", distanceCm)
+    this.textW = w - 2 * LOGO_TILE.padCm
+    const nameBand = h - LOGO_TILE.previewCm
+    const glyphs = cap * (1 + Typography.descenderCaps)
+    const nameY = -h / 2 + nameBand / 2 + glyphs / 2 - cap / 2
+    const nameObj = createChildSceneObjectWithParentLayer("LogoTileName", this.face)
+    nameObj.getTransform().setLocalPosition(new vec3(0, nameY, 0))
+    this.nameText = lineText(nameObj, "label", "text", distanceCm, this.textW, LOGO_TILE.lineCm, HorizontalAlignment.Center)
+
+    // Rejected: the badge over the reason, one two-line block centered in the tile (Layout.twoLine*).
     const badgeW = labelWidthCm(Copy.rejectedBadge, cap) + 0.9
     this.badge = createChildSceneObjectWithParentLayer("LogoTileBadge", this.face)
     this.badge.getTransform().setLocalPosition(new vec3(-w / 2 + LOGO_TILE.padCm + badgeW / 2, Layout.twoLineUpCm, 0))
@@ -135,7 +127,7 @@ export class LogoTileView {
     this.badgeText.text = Copy.rejectedBadge
     const reasonObj = createChildSceneObjectWithParentLayer("LogoTileReason", this.face)
     reasonObj.getTransform().setLocalPosition(new vec3(0, -Layout.twoLineDownCm, 0))
-    this.reasonText = lineText(reasonObj, "label", "textMuted", distanceCm, w - 2 * LOGO_TILE.padCm, LOGO_TILE.lineCm)
+    this.reasonText = lineText(reasonObj, "label", "textMuted", distanceCm, this.textW, LOGO_TILE.lineCm)
 
     // Selected: a cue outline around the tile.
     this.outline = createChildSceneObjectWithParentLayer("LogoTileOutline", this.obj)
@@ -180,12 +172,12 @@ export class LogoTileView {
     this.setParts("loading")
   }
 
-  /** A listed file: its preview, name and count, or the badge and reason when it failed the checks. */
+  /** A listed file: its preview and name, or the badge and reason when it failed the checks. */
   showLogo(id: string, result: SvgLogoResult): void {
     const cap = Theme.capCm("label", this.distanceCm)
     if (!result.ok || !result.logo) {
       this.points = 0
-      this.reasonShown = fitLabel(result.reason, this.widthCm - 2 * LOGO_TILE.padCm, (s) => labelWidthCm(s, cap))
+      this.reasonShown = fitLabel(result.reason, this.textW, (s) => labelWidthCm(s, cap))
       this.reasonText.text = this.reasonShown
       this.setParts("rejected")
       return
@@ -211,8 +203,8 @@ export class LogoTileView {
       minY = Math.min(minY, p.y)
       maxY = Math.max(maxY, p.y)
     }
-    const box = LOGO_TILE.dotsBoxCm
-    const k = Math.min(box / Math.max(maxX - minX, 1e-6), box / Math.max(maxY - minY, 1e-6))
+    // Fit the dots to the preview area: its height (dotsBoxCm) and the tile's inner width.
+    const k = Math.min((this.widthCm - 2 * LOGO_TILE.padCm) / Math.max(maxX - minX, 1e-6), LOGO_TILE.dotsBoxCm / Math.max(maxY - minY, 1e-6))
     const cx = (minX + maxX) / 2
     const cy = (minY + maxY) / 2
     // A soft glow quad about twice the typical spacing, so neighbors blend like the drones do.
@@ -221,7 +213,6 @@ export class LogoTileView {
     const dots: GlowDot[] = f.points.map((p) => ({x: (p.x - cx) * k, y: (p.y - cy) * k, color: c}))
     this.preview.mesh = glowDotMesh(dots, quad)
     this.points = f.points.length
-    this.countText.text = formatNumber(this.points)
     this.setParts("logo")
   }
 
@@ -239,7 +230,6 @@ export class LogoTileView {
     this.preview.getSceneObject().enabled = state === "logo"
     this.placeholder.getSceneObject().enabled = state === "loading"
     this.nameText.getSceneObject().enabled = state === "logo"
-    this.countRow.enabled = state === "logo"
     this.badge.enabled = state === "rejected"
     this.reasonText.getSceneObject().enabled = state === "rejected"
     if (state !== "logo" && state !== "rejected") {

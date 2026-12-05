@@ -118,7 +118,7 @@ import {
   collapsePrompt,
   validateShowSpec,
 } from "../Assets/_Prototype/Scripts/Core/ShowSpec"
-import {Copy, Layout, Motion, SHOW_COLOR_NAMES, ShowPalette, Typography, cardNumbers, formatNumber} from "../Assets/_Prototype/Scripts/Core/Tokens"
+import {Copy, Intensity, Layout, Motion, SHOW_COLOR_NAMES, ShowPalette, Typography, cardNumbers, formatNumber} from "../Assets/_Prototype/Scripts/Core/Tokens"
 import {Venue, type Vec3M} from "../Assets/_Prototype/Scripts/Core/Venue"
 import {BAKED_FILE, BAKED_SIZE_LIMIT_BYTES, bakeAll, bakeInputsHash} from "./bake-common"
 import {LOGO_TS_FILE, extractLogoPaths, readLogoMark, renderLogoMarkFile} from "./logo-common"
@@ -2305,6 +2305,35 @@ section("Logos: client SVGs, checked like any scene (L1)")
   check("chooser: every row's title and muted line fit one line of the 17.6 cm text column",
     [Copy.sampleRow, Copy.yourIdea, Copy.yourIdeaLine, Copy.logos, Copy.logosLine].every((t) => labelWidthCm(t, cardCap) <= rowText),
     `${labelWidthCm(Copy.logosLine, cardCap).toFixed(2)} of ${rowText.toFixed(2)}`)
+  // U2 geometry: console and cards 16 cm tall (inner 13.6); every two-line block centers its glyphs.
+  const innerH = Layout.consoleHeightCm - 2 * Layout.paddingCm
+  const cardGlyphs = cardCap * (1 + Typography.descenderCaps)
+  const block = (up: number, down: number) => ({top: up + cardCap / 2, bottom: -down - cardCap / 2 - cardCap * Typography.descenderCaps})
+  const two = block(Layout.twoLineUpCm, Layout.twoLineDownCm)
+  check("geometry: console and cards 16 cm tall, inner 13.6 cm", Layout.consoleHeightCm === 16 && Math.abs(innerH - 13.6) < 1e-9)
+  check("two-line block: glyphs (cap top to descender bottom) centered within 0.02 cm, lines 1.66 cm apart, no overlap",
+    Math.abs(two.top + two.bottom) < 0.02 && Math.abs(Layout.twoLineUpCm + Layout.twoLineDownCm - 1.66) < 1e-9 &&
+      Layout.twoLineUpCm + Layout.twoLineDownCm - cardCap - cardCap * Typography.descenderCaps > 0.1,
+    `top ${two.top.toFixed(3)}, bottom ${two.bottom.toFixed(3)}, glyphs ${cardGlyphs.toFixed(3)}`)
+  const rowsH = Layout.eyebrowRowCm + Layout.chooserTopGapCm + 3 * Layout.chooserRowCm + 2 * Layout.chooserRowGapCm
+  check("chooser: the eyebrow and three equal rows fill the card's inner height", Math.abs(rowsH - innerH) < 1e-9, rowsH.toFixed(3))
+  const rowClear = Layout.chooserRowCm / 2 - Math.max(two.top, -two.bottom)
+  check("chooser: at least 0.3 cm between a row's border and its text, above and below", rowClear >= 0.3, `${rowClear.toFixed(3)} cm`)
+  check("chooser: the first row starts at least 0.3 cm under the eyebrow's caps",
+    Layout.eyebrowRowCm / 2 - cardCap / 2 + Layout.chooserTopGapCm >= 0.3, (Layout.eyebrowRowCm / 2 - cardCap / 2 + Layout.chooserTopGapCm).toFixed(3))
+  const gridH = 2 * Layout.logoTileHeightCm + Layout.gridCm
+  check("logos: the 2 x 2 grid fills the card from the 3 cm header and 0.5 cm gap to the inner bottom edge",
+    Math.abs(Layout.iconButtonCm + Layout.gridCm + gridH - innerH) < 1e-9, gridH.toFixed(2))
+  const previewH = Layout.logoTileHeightCm * Layout.logoPreviewShare
+  const nameBand = Layout.logoTileHeightCm - previewH
+  check("tile: the preview is at least 60 % of the tile; the name's glyphs fit the band below it with 0.15 cm each side",
+    Layout.logoPreviewShare >= 0.6 && (nameBand - cardGlyphs) / 2 >= 0.15, `${previewH.toFixed(2)} cm preview, name band ${nameBand.toFixed(2)}, glyphs ${cardGlyphs.toFixed(2)}`)
+  check("tile: the rejected badge (1.5 cm pill) and reason block fit the tile with 0.3 cm to spare",
+    Layout.logoTileHeightCm / 2 - (Layout.twoLineUpCm + 0.75) >= 0.3 && Layout.logoTileHeightCm / 2 + two.bottom >= 0.3)
+  const consoleRows = 1.5 + 2 + 3 + 1.5 + 2 + 0.5
+  check("console: five rows fit 13.6 cm with three equal gaps of at least 0.9 cm", (innerH - consoleRows) / 3 >= 0.9, ((innerH - consoleRows) / 3).toFixed(3))
+  check("primary buttons: cue fill brighter on hover, dimmer pressed; border strong",
+    Intensity.primaryFillHover > Intensity.primaryFill && Intensity.primaryFillPressed < Intensity.primaryFill && Intensity.primaryBorder >= 0.8)
   check("safety card: the issue detail is one meta line; a long Fixed detail breaks at its separators",
     labelWidthCm(Copy.tooDense(0.1, 1.5), cardCap) <= cardInner && labelWidthCm(Copy.respaced(1.58, 69, 300, 1.5), cardCap) > cardInner &&
       Copy.cardLines(Copy.respaced(1.58, 69, 300, 1.5)).every((l) => labelWidthCm(l, cardCap) <= cardInner))
@@ -2346,8 +2375,8 @@ section("Logos: client SVGs, checked like any scene (L1)")
   check("status: names lose folders, .svg and control characters", logoBaseName("a/b/Ring.SVG") === "Ring" && logoBaseName("x\u0007y.svg") === "xy" &&
     logoBaseName(".svg") === "logo")
   check("status: a name always keeps a character", fitLogoName("WWWWWWWWWW.svg", (n) => `${"W".repeat(40)}${n}`, 1, consoleCap) === "W…")
-  const tileNameW = tileW - 3.8 - 0.3 - 0.4
-  check("tile: peaks and badge fit a tile's 5.55 cm name column whole",
+  const tileNameW = tileW - 0.8
+  check("tile: peaks and badge fit the 9.25 cm name line under the preview whole",
     fitLogoName("peaks.svg", (n) => n, tileNameW, cardCap) === "peaks" && fitLogoName("badge.svg", (n) => n, tileNameW, cardCap) === "badge")
   check("label widths: the table is an upper bound of the measured font (Logo · summit · 106 drones = 20.12 cm at 96.3 cm)",
     Math.abs(labelWidthCm("Logo · summit · 106 drones", consoleCap) - 20.12) < 0.05, labelWidthCm("Logo · summit · 106 drones", consoleCap).toFixed(3))

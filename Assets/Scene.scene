@@ -964,7 +964,7 @@
       drawOverlay: true
       frameDistanceCm: !<float> 100.000000
       consoleWidthCm: !<float> 24.000000
-      consoleHeightCm: !<float> 15.000000
+      consoleHeightCm: !<float> 16.000000
       consoleFrontCm: !<float> 4.000000
       consoleDropCm: !<float> 3.000000
       consoleTiltDeg: !<float> -1.000000

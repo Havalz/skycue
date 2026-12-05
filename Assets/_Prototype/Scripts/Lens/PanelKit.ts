@@ -22,10 +22,50 @@ import {
   type RoundedRectangleVisualParameters,
 } from "UIKit.lspkg/Scripts/Visuals/RoundedRectangle/RoundedRectangleVisual"
 import {type Frame} from "UIKit.lspkg/Scripts/Components/Frame/Frame"
+import {type Button} from "UIKit.lspkg/Scripts/Components/Button/Button"
+import {type ElementContent} from "UIKit.lspkg/Scripts/Components/Content/ElementContent"
+import {type GradientParameters} from "UIKit.lspkg/Scripts/Visuals/RoundedRectangle/RoundedRectangle"
 
 import {labelWidthCm} from "../Core/LabelWidth"
 import {Intensity, Layout, type TokenColorName, smoothstep} from "../Core/Tokens"
 import * as Theme from "./SkycueTheme"
+
+/** A flat UIKit gradient in one token color at an intensity (the shape UIKit's own Primary gradients use). */
+function flatGradient(token: TokenColorName, intensity: number): GradientParameters {
+  const c = Theme.light(token, intensity)
+  return {
+    type: "Linear",
+    start: new vec2(-1, 0),
+    end: new vec2(1, 0),
+    stop0: {enabled: true, color: c, percent: 0},
+    stop1: {enabled: true, color: c, percent: 0.5},
+    stop2: {enabled: true, color: c, percent: 1},
+  }
+}
+
+/**
+ * Primary look (U2) for Play and the safety card's fix button, through UIKit's own APIs only: the
+ * button visual's per-state fill and border gradients in `cue` (idle, hover brighter, pressed dimmer),
+ * and ElementContent's text color override in the `text` token at full intensity. UIKit's System 3
+ * Primary is a grey fill with #CCCCCC text, which reads as disabled next to the Secondary buttons.
+ * Call after `button.initialize()`. Returns false (and logs) if the visual is not a RoundedRectangleVisual.
+ */
+export function primaryStyle(button: Button, content: ElementContent, name: string): boolean {
+  content.useTextColorOverride = true
+  content.textColorOverride = Theme.color("text")
+  const visual = button.visual
+  if (!(visual instanceof RoundedRectangleVisual)) {
+    print(`[PanelKit] ERROR: ${name}: the button visual is not a RoundedRectangleVisual; primary fill not applied`)
+    return false
+  }
+  visual.defaultGradient = flatGradient("cue", Intensity.primaryFill)
+  visual.hoveredGradient = flatGradient("cue", Intensity.primaryFillHover)
+  visual.triggeredGradient = flatGradient("cue", Intensity.primaryFillPressed)
+  visual.borderDefaultGradient = flatGradient("cue", Intensity.primaryBorder)
+  visual.borderHoveredGradient = flatGradient("cue", Intensity.primaryBorderHover)
+  visual.borderTriggeredGradient = flatGradient("cue", Intensity.primaryBorderPressed)
+  return true
+}
 
 /** The hairline sits just in front of the Frame's plate and behind the content (lifted 0.6 cm). */
 const HAIRLINE_Z = 0.15

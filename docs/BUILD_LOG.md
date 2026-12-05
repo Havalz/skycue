@@ -1370,3 +1370,49 @@ After the first result Haval decided: keep 230 m, −0.3°, reveal 10.0°, and m
 **Next step.** Haval reviews the eight `u1-*` frames and the deviations, decides on the rejected-tile reason, and commits the branch.
 
 **Learned.** With text size fixed by visual angle, the line pitch, not the panel design, sets the minimum panel height: decide the type scale first and derive the rows from it.
+
+## 2026-12-05 · U2: polish pass from the u1 review
+
+**Goal.** Six fixes from Haval's review of the u1 frames, then stop: (1) Logos tiles fill the card, preview first; (2) rejected tile; (3) chooser padding and grid; (4) primary buttons read as primary, never disabled; (5) console centered without a card, sliding left (220 ms smoothstep) when one opens; (6) the venue off the record sleeve. Haval's decisions before coding: keep the 2 × 2 grid and 4 logos (so a 60 % preview with the name only, no drone count, and a one-line rejected reason still cut with `…`), and grow the console and every card to 16 cm.
+
+**Agents and skills.** No agents. CLAD: `editor-api` (`save-project-safe`). Tools: Lens Studio MCP (`RecompileTypeScriptTool`, `RunAndCollectLogsTool`, `run_leaf_scenario`, `list_leaf_scenarios`, `leaf_status`, `scene-graphql`, `PreviewPanelTool`, `MovePreviewCamera`, panel screenshots). Python with fontTools (earlier scratchpad venv) for font metrics, `sips` for the crops. No Gemini call.
+
+**What changed.**
+- Core `Tokens.ts`: console and card height 16 cm (was 15); two-line offsets +1.02 / −0.64 cm (was +0.9 / −0.76), which center the glyphs from cap top to the lowest descender; `Typography.descenderCaps` (232 / 700, Rethink Sans); chooser rows 3.85 cm, 0.2 cm apart, 0.15 cm under the eyebrow row, 0.5 cm padding; Logos tiles 4.8 cm tall with a 60 % preview; primary fill and border intensities. `PresetsBaked.ts` re-baked (hash only).
+- `PanelKit.ts`: `primaryStyle(button, content)`, through UIKit's own APIs only: the RoundedRectangleVisual's per-state `defaultGradient` / `hoveredGradient` / `triggeredGradient` and `border*Gradient` in `cue`, and `ElementContent.useTextColorOverride` / `textColorOverride` in `text`. Applied to Play (`ConsoleUI`) and the fix button (`SafetyView`). The UIKit package is untouched.
+- `ConsoleUI.ts`: rows from the content's top edge (eyebrow level with the cards' eyebrows, title 0.5 cm under it, then 1 cm gaps); the slide: built at the shifted place (text sized for the farther place), centered on the first frame, and moved by local x only over 220 ms smoothstep while any card is open (prompt card, or a slot registered with `registerCardSlot`). Getters `slideLevel`, `slideOffsetXCm`, `isSliding`.
+- `SafetyView.ts`: registers its card with the console; redraws the leader in LateUpdate while the console slides; the card fit log measures at the shifted place.
+- `PromptCard.ts`: equal chooser rows from the top; the 2 × 2 grid fills to the inner bottom edge. `LogoTileView.ts`: preview on top (dots fit 2.3 cm tall and the 9.25 cm inner width), the name centered below, no count row; rejected = badge over a one-line reason as one centered block. Its constructor no longer takes the drone-dot icon (the `iconDroneDot` inputs stay wired but the tiles no longer use them).
+- Dev: `ThemePreview.ts` tile calls and spacing. FitCheck inputs now 24 × 16 (shift −11.75; run at 0 and −11.75).
+- Tests: `tools/core-tests.ts` U2 checks (16 cm geometry, two-line block centering, chooser fill and ≥ 0.3 cm text clearance, grid fill, 60 % preview and name band, rejected block, console row gaps, primary intensities; tile name width 9.25 cm).
+- Venue: the Preview 1 start pose moved to (2, −104, −215) cm, pitch −12° (was (0, −104, −184)), so `StageRoot` lands at (2, −144, −320) on a plain part of the coffee table: the plaque is about 3 cm past the sleeve's far tip, the far edge about 3 cm inside the table edge. No code change (the placement is relative to the eye).
+- Spec: status line, section 3 (two-line offsets, console 24 × 16 and its rows, console position and slide, cards 23 × 16, chooser, Logos tiles, primary buttons, Logos copy) and section 4 (the new start pose; the request named section 3 only, section 4 had to follow).
+
+**How it was verified.**
+- Core tests 780 passed, 0 failed. Edge tests 113 passed, 0 failed.
+- Section 4 fit checks at 24 × 16 (FitCheck, start pose): venue and show fit the camera FOV (span 23.7 × 24.2°, window −6.3 / +6.1° around −12°). Centered (shift 0): zone h[−7.7, 7.7] v[−24.0, −14.6], covers no venue feature, 2.4° below the plaque, fully visible for gaze −44.9° to −17.7°. Shifted (−11.75): zone h[−14.9, 0.2], the same vertical numbers and verdicts. Card far corners at gaze −20°: (14.0, −6.6) and (14.2, −16.0) against half-angles 16.0 × 18.5 (1.8° and 2.5° margin).
+- Runtime log: frame 24 × 16, rows 1.5 + 2 (0.5 cm) / 3 / 1.5 / 2, 1 cm apart; chooser rows 20.6 × 3.85 cm; tiles 10.05 × 4.8 cm; label cap 1.154 cm (0.68° at 97.2 cm); "slide: centered at x 0.00 cm; shifted place x −11.75 cm while a card is open"; in `celebration-conflict-respace` "slide left (a card opened)" then "slide to center (the card closed)".
+- LEAF, one scenario per call, Lens Studio in front:
+  - Preview 1, Evening Room, new start pose: `opening-plays`, `opening-logo`, `scrub-pauses`, `console-buttons`, `system-events`, `celebration-conflict-respace`, `crossfire-slowdown`, `ai-fallback`, `ai-live` (mode fail), `fix-all` prompts 1, 2 and 3, `check-hold`, `partly-fixed`, `typed-prompt`, `logos` (check) all PASSED. `console-reach-ik` failed on its first run ("ray failed to converge on PlayPause", ray hit nothing in 282 frames, as once in U1), then passed 2 of 2 (PlayPause hit 13 times, closest wrist 17.9 cm, far-field ray).
+  - Evening Outdoor, reset pose: `sky-view` passed on its third call (the first two calls, right after the scene switch, never started the scenario on the Lens side); `logos` finale-sky PASSED.
+- Screenshots in `docs/prototype/` (cropped x 204 to 1857 of 2062, resampled to 1200 × 1369): `u2-console.png` (sky-view shot `table`), `u2-chooser.png` (logos `chooser`), `u2-logos.png` (logos `list`), `u2-issue.png` (fix-all prompt 1 `before`), `u2-fixed.png` (fix-all prompt 1 `after`), all Evening Room at gaze −20°; `u2-sky-console.png` (Evening Outdoor, sky-view shot `sun`, gaze −20°).
+- Logger after the last recompile: 0 errors, no warnings from project code; 5 known warnings (network auth ×2, UIKit `capitilizationOverride` ×2, depth format).
+- Saved with `save-project-safe`. 0 AiPreviewAgent objects. All seven `_DevTest` objects and `LEAF Plugin Bridge` disabled. Preview 1 on Evening Room at (2, −104, −215), pitch −12°.
+
+**Deviations from the request (disclosed).**
+- Items 1 and 2 are only partly met, by Haval's decision (keep 2 × 2, 4 logos): the tile has no "106 drones" meta, and a rejected tile's reason is one line cut with `…` (full on the card after a tap).
+- "Nothing empty under the grid" holds only with 4 logos: the mocked bucket (and the real one) hold 2 files, so the grid's second row is empty in `u2-logos.png`.
+- Chooser text clears each row border by about 0.32 cm, the most 16 cm allows at the fixed label size; it reads tight in the frame.
+- Primary buttons: the label is in `text` at full intensity; the play glyph keeps UIKit's icon tint (ElementContent has a text color override but no icon override). "Done" is the system keyboard's key, not a Lens button, so it is not styled.
+- The venue moved by moving the Preview start pose (an editor setting), not the Lens; spec section 4 updated. The record sleeve now lies in front of the venue and shows through the translucent console panel.
+
+**Open issues.**
+- `console-reach-ik` stays flaky about 1 in 3 (IK ray never converges); unchanged code path.
+- `sky-view` needs reruns after a preview scene switch.
+- The Preview 1 camera drifted between calls once (found at z −176, later −152); set the pose before every LEAF run, since the stage is placed from the camera at reset.
+- The leader line in the issue frame ends near the card's bottom-left corner, as in `u1-issue.png`; not investigated.
+- Logic proven: geometry, slide, styles, every flow (tests, fit checks, LEAF, frames). Feel unproven: the 220 ms slide, the `cue` primary fill and the 0.32 cm row padding on SPECS hardware.
+
+**Next step.** Haval reviews the six `u2-*` frames and the deviations, decides whether to add logos to the bucket (or an adaptive grid) for a full 2 × 2, and commits the branch.
+
+**Learned.** A start pose is part of the layout: the stage is placed from the camera at reset, so every LEAF run and screenshot must begin from the same pose, or the venue lands somewhere else.

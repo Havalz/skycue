@@ -394,10 +394,10 @@ export class ThemePreview extends BaseScriptComponent {
     const tileW = 15
     const tile = (i: number, caption: string): LogoTileView => {
       const x = (i % 2 === 0 ? -1 : 1) * (tileW / 2 + 0.6)
-      const y = -0.9 - Math.floor(i / 2) * 6.0
-      const view = new LogoTileView(root, `Tile_${caption}`, x, y, tileW, d, this.glowMaterial, {droneDot: this.iconDroneDot, material: this.iconMaterial})
+      const y = -0.9 - Math.floor(i / 2) * 7.0
+      const view = new LogoTileView(root, `Tile_${caption}`, x, y, tileW, d, this.glowMaterial)
       view.button.inputPaused = true
-      this.text(root, `TileCaption_${caption}`, caption, "label", "textMuted", x, y - 2.8, "center")
+      this.text(root, `TileCaption_${caption}`, caption, "label", "textMuted", x, y - 3.3, "center")
       return view
     }
     tile(0, "logo").showLogo("peaks.svg", peaks)

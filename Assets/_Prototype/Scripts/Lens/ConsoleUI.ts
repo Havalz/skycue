@@ -79,7 +79,7 @@ import {AudioCues} from "./AudioCues"
 import {CHOREOGRAPH_DEV_MISSING_FUNCTION, CHOREOGRAPH_FUNCTION, ChoreographClient} from "./ChoreographClient"
 import {type ChooseMode, ComposeFlow} from "./ComposeFlow"
 import {LogoLibrary} from "./LogoLibrary"
-import {StatusPill, iconGlyph, lineText, roundRect} from "./PanelKit"
+import {StatusPill, iconGlyph, lineText, primaryStyle, roundRect} from "./PanelKit"
 import {PromptCard} from "./PromptCard"
 import {ShowPlayer} from "./ShowPlayer"
 import * as Theme from "./SkycueTheme"
@@ -110,20 +110,24 @@ export const CONSOLE_ZONE = {
 
 const CONTENT_W = CONSOLE_ZONE.widthCm - 2 * CONSOLE_ZONE.marginCm
 const CONTENT_H = CONSOLE_ZONE.heightCm - 2 * CONSOLE_ZONE.marginCm
-/** Row heights, cm. Eyebrow and title form the heading; the other rows are ROW_GAP apart (0.5 cm grid). */
-const ROW = {eyebrow: 1.5, title: 2.0, transport: 3.0, scrub: 1.5, segments: 2.0}
-const ROW_GAP = Layout.gridCm
-/** Row centers from the content's top edge; what is left over (0.6 cm at 15 cm) is shared above and below. */
+/** Row heights, cm. Eyebrow and title form the heading (0.5 cm apart); the other rows are ROW_GAP apart. */
+const ROW = {eyebrow: Layout.eyebrowRowCm, title: 2.0, transport: 3.0, scrub: 1.5, segments: 2.0}
+const HEAD_GAP = Layout.gridCm
+/**
+ * U2 (16 cm tall): the eyebrow row starts at the content's top edge, level with every card's eyebrow,
+ * and the rows below share the height: 13.6 - 10 - 0.5 = 3.1 cm over three gaps, about 1 cm each.
+ */
+const ROW_GAP = Math.floor(((CONTENT_H - (ROW.eyebrow + ROW.title + ROW.transport + ROW.scrub + ROW.segments) - HEAD_GAP) / 3) * 10) / 10
+/** Row centers from the content's top edge. */
 const ROW_Y = (() => {
-  const used = ROW.eyebrow + ROW.title + ROW.transport + ROW.scrub + ROW.segments + 4 * ROW_GAP
-  let y = CONTENT_H / 2 - (CONTENT_H - used) / 2
+  let y = CONTENT_H / 2
   const at = (h: number, gap: number): number => {
     const c = y - h / 2
     y -= h + gap
     return c
   }
   return {
-    eyebrow: at(ROW.eyebrow, ROW_GAP),
+    eyebrow: at(ROW.eyebrow, HEAD_GAP),
     title: at(ROW.title, ROW_GAP),
     transport: at(ROW.transport, ROW_GAP),
     scrub: at(ROW.scrub, ROW_GAP),
@@ -272,6 +276,17 @@ export class ConsoleUI extends BaseScriptComponent {
   private intro = 0
   private readonly introScale = new vec3(1, 1, 1)
   private presses = 0
+  /**
+   * U2 slide: the console is centered on the view axis while no card is open and slides to its shifted
+   * place (CONSOLE_ZONE.shiftXCm, so it and the docked card are centered as one group) while one is,
+   * over the UI fade with smoothstep. Only the host's local x moves (a transform); the cards are its
+   * children and move with it. `slide` is 0 centered, 1 shifted.
+   */
+  private readonly hostPos = new vec3(0, 0, 0)
+  private shiftedX = 0
+  private slide = {level: 0, from: 0, to: 0, start: 0}
+  private slideReady = false
+  private readonly cardOpenChecks: Array<() => boolean> = []
 
   onAwake(): void {
     this.createEvent("OnStartEvent").bind(() => this.start())
@@ -447,6 +462,26 @@ export class ConsoleUI extends BaseScriptComponent {
     this.statusQueue.length = 0
     this.status = null
     this.refresh()
+  }
+
+  /** Another card docked in the card slot (the safety card) reports whether it is open; the console slides for it. */
+  registerCardSlot(isOpen: () => boolean): void {
+    this.cardOpenChecks.push(isOpen)
+  }
+
+  /** Console x now minus its shifted x, cm in StageRoot: 0 shifted, -shiftXCm centered (tests and fit logs read this). */
+  get slideOffsetXCm(): number {
+    return this.hostPos.x - this.shiftedX
+  }
+
+  /** 0 centered, 1 shifted left for an open card (tests read this). */
+  get slideLevel(): number {
+    return this.slide.level
+  }
+
+  /** True while the console is moving between its two places (the safety leader redraws then). */
+  get isSliding(): boolean {
+    return this.slide.level !== this.slide.to
   }
 
   /** Presses and hovers on other console parts (the safety card) count as console activity. */
@@ -629,7 +664,7 @@ export class ConsoleUI extends BaseScriptComponent {
     this.refresh()
     print(
       `${TAG} built: frame ${CONSOLE_ZONE.widthCm} x ${CONSOLE_ZONE.heightCm} cm, content ${CONTENT_W} x ${CONTENT_H} cm, ` +
-        `rows ${ROW.eyebrow} + ${ROW.title} / ${ROW.transport} / ${ROW.scrub} / ${ROW.segments} cm, ${ROW_GAP} cm apart; ` +
+        `rows ${ROW.eyebrow} + ${ROW.title} (${HEAD_GAP} cm) / ${ROW.transport} / ${ROW.scrub} / ${ROW.segments} cm, ${ROW_GAP} cm apart; ` +
         `6 targets (play ${PLAY_W} x ${ICON_BUTTON} cm, Sky and Compose ${ICON_BUTTON} cm, slider ${SCRUB.w} cm with a ${SCRUB.knob} cm knob, ` +
         `segments ${SEGMENT.w} x ${SEGMENT.h} cm); label cap ${Theme.capCm("label", d).toFixed(3)} cm ` +
         `(${Theme.capDeg("label")} deg at ${d.toFixed(1)} cm), heading cap ${Theme.capCm("heading", d).toFixed(3)} cm (${Theme.capDeg("heading")} deg)`,
@@ -644,8 +679,14 @@ export class ConsoleUI extends BaseScriptComponent {
     const down = new vec3(0, -Math.cos(tilt), Math.sin(tilt))
     const center = top.add(down.uniformScale(CONSOLE_ZONE.heightCm / 2))
     const t = host.getTransform()
+    // Built at the shifted place, the farther of the two from the eye, so text sized for it is at least
+    // its visual angle in both places; the first update moves it to the center (no card is open).
     t.setLocalPosition(center)
     t.setLocalRotation(quat.angleAxis(-tilt, vec3.right()))
+    this.hostPos.x = center.x
+    this.hostPos.y = center.y
+    this.hostPos.z = center.z
+    this.shiftedX = center.x
     this.eyeDistanceCm = eye.sub(center).length
     print(
       `${TAG} placed: center (${center.x.toFixed(2)}, ${center.y.toFixed(2)}, ${center.z.toFixed(2)}) cm in StageRoot, ` +
@@ -662,6 +703,8 @@ export class ConsoleUI extends BaseScriptComponent {
     const content = brandLabel(this, obj, Copy.play, Theme.textSize("label", this.eyeDistanceCm), this.font, Theme.fontWeight("label"))
     content.leadingIcon = this.iconPlay
     content.leadingIconSize = Layout.iconCm
+    // U2: the most prominent control, never read as disabled: cue fill and border, text at full intensity.
+    primaryStyle(button, content, "Play")
     this.wireFeedback(button)
     button.onTriggerUp.add(() => this.press("play/pause", () => this.player.togglePlay()))
     this.playButton = button
@@ -1065,10 +1108,44 @@ export class ConsoleUI extends BaseScriptComponent {
       return
     }
     this.refresh()
+    this.updateSlide()
     this.updateIntro()
     this.updateDim()
     this.updateRecede()
     this.card?.update()
+  }
+
+  /** U2: centered while no card is open, shifted left while one is; 220 ms smoothstep between. */
+  private updateSlide(): void {
+    if (!this.slideReady) {
+      // First frame after the build: every card is closed; take the centered place at once.
+      this.slideReady = true
+      this.slide.level = 0
+      this.slide.to = 0
+      this.applySlide()
+      print(`${TAG} slide: centered at x ${this.hostPos.x.toFixed(2)} cm; shifted place x ${this.shiftedX.toFixed(2)} cm while a card is open`)
+      return
+    }
+    let open = this.card !== null && this.card.isVisible
+    for (let i = 0; i < this.cardOpenChecks.length && !open; i++) {
+      open = this.cardOpenChecks[i]()
+    }
+    const target = open ? 1 : 0
+    const now = getTime()
+    if (target !== this.slide.to) {
+      this.slide.from = this.slide.level
+      this.slide.to = target
+      this.slide.start = now
+      print(`${TAG} slide ${open ? "left (a card opened)" : "to center (the card closed)"}`)
+    }
+    if (this.stepRecede(this.slide, now)) {
+      this.applySlide()
+    }
+  }
+
+  private applySlide(): void {
+    this.hostPos.x = this.shiftedX * this.slide.level
+    this.getSceneObject().getTransform().setLocalPosition(this.hostPos)
   }
 
   /** Panel entry: 220 ms fade and 0.96 -> 1 scale, smoothstep, once after the build. */

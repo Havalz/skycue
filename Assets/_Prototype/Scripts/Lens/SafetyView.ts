@@ -66,7 +66,7 @@ import {type RaisedIssue, ShowPlayer} from "./ShowPlayer"
 import * as Theme from "./SkycueTheme"
 import {SkyView} from "./SkyView"
 import {START_VIEWPOINT_LOCAL} from "./StagePlacement"
-import {lineText} from "./PanelKit"
+import {lineText, primaryStyle} from "./PanelKit"
 import {brandLabel, findChild, fixedFrame} from "./UiLayout"
 import {RibbonMesh} from "./VenueBlueprint"
 
@@ -168,10 +168,13 @@ export class SafetyView extends BaseScriptComponent {
   /** The issue the resolve ripple plays at (it follows the swarm in the sky). */
   private lastRippleIssue: SafetyIssue | null = null
   private fixes = 0
+  private wasSliding = false
 
   onAwake(): void {
     this.createEvent("OnStartEvent").bind(() => this.start())
     this.createEvent("UpdateEvent").bind(() => this.update())
+    // U2: the console (and this card) slides; the leader's card end follows after every update has run.
+    this.createEvent("LateUpdateEvent").bind(() => this.followSlide())
   }
 
   /** True while the ring, leader and card are visible for a raised issue (tests read this). */
@@ -287,6 +290,8 @@ export class SafetyView extends BaseScriptComponent {
       this.dismissFixed("show loaded")
       this.dismissPartial("show loaded")
     })
+    // U2: the console slides left while this card is open (fading in, shown, Fixed or Partly fixed).
+    this.console.registerCardSlot(() => this.shown !== null || this.fixedScene !== null || this.partialIssue !== null)
     // ...and when Compose begins, so the prompt card has the slot.
     this.console.onComposeStart(() => {
       this.dismissFixed("Compose pressed")
@@ -361,6 +366,8 @@ export class SafetyView extends BaseScriptComponent {
     button.size = new vec3(FIX_BUTTON.w, FIX_BUTTON.h, 1)
     button.initialize()
     this.fixContent = brandLabel(this, fixObj, Copy.respace, Theme.textSize("label", d), this.font, Theme.fontWeight("label"))
+    // U2: the fix is the most prominent control on the card: cue fill and border, text at full intensity.
+    primaryStyle(button, this.fixContent, "Fix")
     button.onTriggerDown.add(() => {
       this.audio.playTick()
       this.console.notePress()
@@ -380,10 +387,12 @@ export class SafetyView extends BaseScriptComponent {
     const toLocal = stage.getTransform().getInvertedWorldTransform()
     const w = card.getTransform().getWorldTransform()
     const eye = new vec3(START_VIEWPOINT_LOCAL.x, START_VIEWPOINT_LOCAL.y, START_VIEWPOINT_LOCAL.z)
+    // The card only shows with the console at its shifted place (U2 slide): measure it there.
+    const slide = new vec3(this.console.slideOffsetXCm, 0, 0)
     const corners = [
       new vec3(CARD.widthCm / 2, CARD.heightCm / 2, 0),
       new vec3(CARD.widthCm / 2, -CARD.heightCm / 2, 0),
-    ].map((c) => toLocal.multiplyPoint(w.multiplyPoint(c)).sub(eye))
+    ].map((c) => toLocal.multiplyPoint(w.multiplyPoint(c)).sub(slide).sub(eye))
     const report = (gazeDeg: number): string => {
       const g = (gazeDeg * Math.PI) / 180
       const f = new vec3(0, Math.sin(g), -Math.cos(g))
@@ -619,6 +628,15 @@ export class SafetyView extends BaseScriptComponent {
     this.fixedScene = this.player.sceneIndexNow
     this.hideAt = -1
     print(`${TAG} resolved: ${fix.change}; ripple and chime; card "${copy.join(" / ")}" until scene ${this.fixedScene + 1} ends`)
+  }
+
+  /** Redraws the leader while the console slides (and once on the frame it stops). */
+  private followSlide(): void {
+    const sliding = this.console.isSliding
+    if ((sliding || this.wasSliding) && this.leader && this.leader.enabled) {
+      this.drawLeader()
+    }
+    this.wasSliding = sliding
   }
 
   private drawLeader(): void {

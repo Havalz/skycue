@@ -80,6 +80,18 @@ export const Intensity = {
   pillFill: 0.16,
   /** Panel hairline (UI polish): the `cue` border around the console and every card, at about 20 %. */
   hairline: 0.2,
+  /**
+   * Primary buttons (U2: Play, Fix all, Respace, Slow down): a `cue` fill and border, set through the UIKit
+   * visual's own per-state gradient setters, so the primary action is the most prominent control and never
+   * reads as disabled (UIKit's own Primary is a grey #5B615F fill with #CCCCCC text). The text uses the
+   * `text` token at full intensity (ElementContent's text color override).
+   */
+  primaryFill: 0.34,
+  primaryFillHover: 0.46,
+  primaryFillPressed: 0.22,
+  primaryBorder: 0.9,
+  primaryBorderHover: 1,
+  primaryBorderPressed: 0.6,
   /** Logos card while loading: placeholder tiles pulse slowly between these opacities. */
   loadingMin: 0.25,
   loadingMax: 0.55,
@@ -106,6 +118,11 @@ export const Typography = {
   weightTitle: 600,
   /** Lowest allowed weight. */
   weightMin: 500,
+  /**
+   * Rethink Sans 500 vertical metrics, in cap heights (cap 700 of 1000 units; ascenders are cap height;
+   * the deepest descender, g, is 232): used to center a two-line label block in a row (U2).
+   */
+  descenderCaps: 232 / 700,
   /** Cap height, degrees of visual angle from the start pose. */
   titleCapDeg: 1.15,
   /**
@@ -129,19 +146,39 @@ export const Typography = {
 export const Layout = {
   /**
    * Console Frame, cm (spec section 3: 18 x 8, grown to 21 x 10.5 for visual-angle text and row spacing
-   * after P3, and to 24 x 15 for the five-row layout of the UI polish: 14 cm was asked, 15 cm gives
-   * two-line rows at the fixed 0.68 deg label size room for descenders; the section 4 fit checks pass).
+   * after P3, to 24 x 15 for the five-row layout of the UI polish, and to 16 cm tall in U2 so the
+   * chooser's two-line rows get real inner padding at the fixed 0.68 deg label size; every card has
+   * the same height so top and bottom edges align; the section 4 fit checks pass).
    */
   consoleWidthCm: 24,
-  consoleHeightCm: 15,
+  consoleHeightCm: 16,
   /**
-   * Two label lines in one block (a title over a muted line, a badge over a reason): centers 0.9 cm
-   * above and 0.76 cm below the block's middle. At 0.68 deg (cap 1.16 cm) the 1.66 cm pitch keeps the
-   * upper line's descenders 0.15 cm clear of the lower line, and the lower line's descenders clear of a
-   * 3.5 cm row's border (UI polish, measured in the chooser screenshot).
+   * Two label lines in one block (a title over a muted line, a badge over a reason): centers 1.02 cm
+   * above and 0.64 cm below the block's middle (U2; was 0.9 / 0.76). Lens Text centers the cap height,
+   * so with the 1.66 cm pitch at 0.68 deg (cap 1.163 cm, descender 0.385 cm) this centers the glyphs
+   * from cap top to descender bottom (3.21 cm) in the block: the U1 offsets left 0.02 cm under the
+   * lower line's descenders in a 3.5 cm row.
    */
-  twoLineUpCm: 0.9,
-  twoLineDownCm: 0.76,
+  twoLineUpCm: 1.02,
+  twoLineDownCm: 0.64,
+  /** The eyebrow row at the top of the console and every card, cm. */
+  eyebrowRowCm: 1.5,
+  /**
+   * Compose chooser (U2): three rows this tall and this far apart, starting this far under the eyebrow row
+   * (0.32 cm under the eyebrow's caps). 1.5 + 0.15 + 3 x 3.85 + 2 x 0.2 = 13.6 cm, the card's inner height;
+   * each row keeps 0.32 cm above and below its two label lines.
+   */
+  chooserRowCm: 3.85,
+  chooserRowGapCm: 0.2,
+  chooserTopGapCm: 0.15,
+  /** Inside a chooser row: the left padding, the icon, then the same gap before the text column. */
+  chooserRowPadCm: 0.5,
+  /**
+   * Logos gallery (U2): a 2 x 2 grid of tiles this tall under the 3 cm header and a 0.5 cm gap, filling
+   * the card's inner height. The dot preview takes `logoPreviewShare` of the tile; the name sits below it.
+   */
+  logoTileHeightCm: 4.8,
+  logoPreviewShare: 0.6,
   /**
    * Every card in the slot right of the console (safety, prompt, chooser, Logos), cm. One width so the
    * chooser's longest muted line ("Add a client logo finale", 17.2 cm at the label size) fits on one line

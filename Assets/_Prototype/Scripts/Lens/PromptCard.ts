@@ -5,8 +5,8 @@
 // AI composes, the typing card and short messages (the AI fallback, a
 // rejected logo, logos unavailable). It sits in the console's tilted plane
 // with the console's height, so top and bottom edges align, and uses the
-// shared panel style (PanelKit): 23 x 14 cm, 1.2 cm padding, the shared
-// corner radius and cue hairline. Inner area 20.6 x 11.6 cm.
+// shared panel style (PanelKit): 23 x 16 cm (U2), 1.2 cm padding, the shared
+// corner radius and cue hairline. Inner area 20.6 x 13.6 cm.
 //
 // Hierarchy, as on the console and the safety card:
 //   eyebrow   caps, +12 % tracking, textMuted, label size  ("COMPOSE", "LOGOS")
@@ -19,16 +19,19 @@
 //   typing    COMPOSE / "Your idea" (cue) / the latest typed words (or the
 //             hint) / the counter ("214 / 280", textMuted) or "Trimmed to 280
 //             characters" in warn at the bottom (decision after P5t)
-//   chooser   COMPOSE, then a list of three 3.1 cm rows (UIKit Rectangle
-//             Secondary buttons): icon + title + one muted line each.
+//   chooser   COMPOSE, then a list of three equal 3.85 cm rows (UIKit Rectangle
+//             Secondary buttons) filling the card: icon + title + one muted
+//             line each, on one grid, 0.32 cm clear of each row's border (U2).
 //             Sample (sparkle, the next sample prompt cut with "…"), Your idea
 //             (pen, "Type a prompt"), Logos (logo grid, "Add a client logo finale").
 //   logos     Back (3 cm round icon button) beside LOGOS and "From Snap Cloud",
-//             then a 2 x 2 grid of LogoTileView tiles (10.05 x 3.8 cm, a 3.8 cm
-//             square preview of glowing gold drone dots, name over "● 106").
+//             then a 2 x 2 grid of LogoTileView tiles (10.05 x 4.8 cm, filling
+//             the card to its bottom edge; U2): the preview of glowing gold
+//             drone dots on top (60 % of the tile), the name below it.
 //             Loading: dim placeholder tiles pulsing slowly (no input). Empty:
 //             "No logos yet" over "Upload SVG files to the logos bucket".
-//             Rejected tile: warn "Rejected" badge over its reason. The picked
+//             Rejected tile: warn "Rejected" badge over its one-line reason
+//             (cut with "…"; the whole reason shows on tap), no preview. The picked
 //             tile shows a cue outline while the card leaves. Logos
 //             unavailable is a message card ("Logos unavailable" / "the show
 //             plays on") and the flow closes.
@@ -85,11 +88,15 @@ export const PROMPT_CARD = {
   /** Typing card over the limit: the latest words above the two-line "Trimmed to 280 characters" (1 line). */
   typingCharsTrimmed: 14,
   typingLinesTrimmed: 1,
-  /** Chooser list: three rows, 0.15 cm apart, from the card's bottom edge up (0.3 cm under the eyebrow at 15 cm). */
-  rowCm: 3.5,
-  rowGapCm: 0.15,
-  /** Inside a row: padding, then the icon, then the title over the muted line (Layout.twoLine*). */
-  rowPadCm: 0.5,
+  /**
+   * Chooser list (U2): three equal rows under the eyebrow row, filling the inner height to the bottom
+   * edge; each row keeps about 0.32 cm between its border and its two label lines (Layout.chooser*).
+   */
+  rowCm: Layout.chooserRowCm,
+  rowGapCm: Layout.chooserRowGapCm,
+  rowTopGapCm: Layout.chooserTopGapCm,
+  /** Inside a row: padding, then the icon, then the same gap, then the title over the muted line (Layout.twoLine*). */
+  rowPadCm: Layout.chooserRowPadCm,
   /** Logos card: header (Back and the eyebrow over the meta), then the 2 x 2 grid. */
   logosHeaderCm: Layout.iconButtonCm,
   tileGapCm: Layout.gridCm,
@@ -634,7 +641,9 @@ export class PromptCard {
    */
   private buildChooser(content: SceneObject): void {
     const root = createChildSceneObjectWithParentLayer("PromptChooser", content)
-    const y = (i: number) => -TOP + PROMPT_CARD.rowCm / 2 + (2 - i) * (PROMPT_CARD.rowCm + PROMPT_CARD.rowGapCm)
+    // Row i from the top, under the eyebrow row; the third row's bottom is the inner bottom edge.
+    const y = (i: number) =>
+      TOP - PROMPT_CARD.eyebrowCm - PROMPT_CARD.rowTopGapCm - PROMPT_CARD.rowCm / 2 - i * (PROMPT_CARD.rowCm + PROMPT_CARD.rowGapCm)
     const sample = this.listRow(root, CHOOSER_NAMES.useSample, y(0), this.icons.sparkle, "cue", Copy.sampleRow, "", this.useSampleListeners)
     this.useSampleButton = sample.button
     this.sampleLine = sample.line
@@ -739,11 +748,9 @@ export class PromptCard {
       const col = i % 2
       const row = Math.floor(i / 2)
       const x = LEFT + TILE_W / 2 + col * (TILE_W + PROMPT_CARD.tileGapCm)
+      // U2: two rows of LOGO_TILE.heightCm fill the card from the header to the inner bottom edge.
       const y = gridTop - LOGO_TILE.heightCm / 2 - row * (LOGO_TILE.heightCm + PROMPT_CARD.tileGapCm)
-      const tile = new LogoTileView(root, LOGO_CARD_NAMES.tile(i), x, y, TILE_W, d, glow, {
-        droneDot: this.icons.droneDot,
-        material: this.icons.material,
-      })
+      const tile = new LogoTileView(root, LOGO_CARD_NAMES.tile(i), x, y, TILE_W, d, glow)
       this.wireButton(tile.button, tile.lift, () => {
         if (this.visible && this.mode === "logos" && i < this.tileIds.length) {
           tile.setSelected(tile.state === "logo")
